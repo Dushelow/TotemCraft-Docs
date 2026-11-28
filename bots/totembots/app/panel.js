@@ -631,7 +631,8 @@ function rowHtml(x) {
   const accs = S && S.logged && (S.accs || []).length && (S.id !== 'qwen' || S.accs.length > 1) ? `<span class="accs">${S.accs.map((a) => accAv(accById(a))).join('')}</span>` : '';
   const main = S ? (S.captcha ? `<button class="pri sm" data-a="work">Пройти проверку</button>` : S.logged ? `<button class="sm" data-a="work">Открыть</button>` : `<button class="pri sm" data-a="login">Войти</button>`)
     : `<button class="${x.has ? '' : 'pri'} sm" data-a="key">Ключ</button>`;
-  const keyBox = x.key && keyOpen.has(x.id) ? `<div class="bkey"><div class="row"><input class="grow" data-key="${x.id}" placeholder="${x.has ? 'вставьте новый ключ' : 'вставьте ключ'}" aria-label="Ключ"><select style="width:42%" data-model="${x.id}" aria-label="Модель"></select></div><div class="muted" data-mnote="${x.id}"></div></div>` : '';
+  const clip = x.key && clipOffer && clipOffer.svc === x.id ? `<div class="vclip"><span>Скопирован ключ ${esc(x.name.replace(/ по ключу$/, ''))} ${keyTail(clipOffer.key)}</span><button class="pri sm" data-a="clipYes">Вставить</button><button class="ghost sm" data-a="clipNo">Нет</button></div>` : '';
+  const keyBox = x.key && keyOpen.has(x.id) ? `<div class="bkey">${clip}<div class="row"><input class="grow" data-key="${x.id}" placeholder="${x.has ? 'вставьте новый ключ' : 'вставьте ключ'}" aria-label="Ключ"><button class="sm" data-a="getkey">${icon('external-link', 14)}Получить ключ</button></div><div class="row" style="margin-top:var(--s2)"><select class="grow" data-model="${x.id}" aria-label="Модель"></select></div><div class="muted" data-mnote="${x.id}"></div></div>` : '';
   // настройки сайта: у Qwen - свои (режимы, модели, проект); у остальных - честно, что настроек в программе пока нет
   const sp = S && siteOpen.has(S.id) ? (S.id === 'qwen' ? '<div data-spslot="qwen"></div>'
     : `<div class="spanel"><p class="muted" style="margin:0">Режим и модель выбираются на самом сайте.</p></div>`) : '';
@@ -679,7 +680,7 @@ function renderBrainList() {
   if (boxes.some((b) => b.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName))) return;   // печатают ключ или настройку
   if (boxes.some((b) => b.querySelector('.lift'))) return;   // тащат строку - не перерисовывать под рукой
   const items = brainItems();
-  const sig = JSON.stringify([items.map((x) => [x.id, x.on, x.has, x.site && [x.site.logged, x.site.busy, x.site.captcha, x.site.accs]]), st.accounts, [...keyOpen], [...siteOpen], flt, srt]);
+  const sig = JSON.stringify([items.map((x) => [x.id, x.on, x.has, x.site && [x.site.logged, x.site.busy, x.site.captcha, x.site.accs]]), st.accounts, [...keyOpen], [...siteOpen], flt, srt, clipOffer && clipOffer.svc]);
   if (sig === brainSig) return;
   brainSig = sig;
   $('siteSettings').appendChild($('sp-qwen'));   // настройки Qwen - живой блок: убрать перед перерисовкой, иначе пропадёт
@@ -724,14 +725,17 @@ for (const L of ['brainList', 'keyList']) $(L).addEventListener('click', async (
   const row = t.closest('[data-b]'); if (!row) return;
   const id = row.dataset.b, x = brainItems().find((y) => y.id === id), S = x.site, on = curOn();
   const a = t.dataset.a;
+  if (a === 'getkey') getKey(id, t);
+  if (a === 'clipYes' && clipOffer) { const inp = $('keyList').querySelector(`[data-key="${id}"]`); if (inp) { inp.value = clipOffer.key; clipOffer = null; inp.dispatchEvent(new Event('change', { bubbles: true })); } }
+  if (a === 'clipNo') { clipOffer = null; brainSig = ''; renderBrainList(); }
   if (a === 'use') flip(() => saveOrder(combine(x.on ? on.filter((y) => y !== id) : on.concat(id))));
   if (a === 'work') openSite(S.id, 'work');
   if (a === 'login') chooseLogin(t, S.id, 'right');
   if (a === 'key') { keyOpen.has(id) ? keyOpen.delete(id) : keyOpen.add(id); brainSig = ''; if (document.activeElement) document.activeElement.blur(); renderBrainList(); const inp = $('keyList').querySelector(`[data-key="${id}"]`); if (inp) inp.focus(); }
   if (a === 'menu') {
     if (S) return siteMenu(t, S.id);
-    const r = await popMenu(t, [{ id: 'url', label: 'Где взять ключ' }, ...(x.has ? [{ id: 'del', label: 'Удалить ключ', muted: true }] : [])], 'right');
-    if (r === 'url' && x.url) T.openExternal(x.url);
+    const r = await popMenu(t, [{ id: 'url', label: 'Получить ключ' }, ...(x.has ? [{ id: 'del', label: 'Удалить ключ', muted: true }] : [])], 'right');
+    if (r === 'url') getKey(id, t);
     if (r === 'del') act(async () => { await T.brainsSave({ keys: { [id]: '-' }, models: {}, order: $('brainOrder').value }); keyOpen.delete(id); brainsFilled = false; brainSig = ''; }, null, 'ключ удалён');
   }
 });
@@ -845,8 +849,94 @@ $('pOpen').onclick = () => act(() => T.projectOpen(), $('pOpen'));
 $('pSync').onclick = () => act(() => T.projectSync(), $('pSync'), 'память обновлена');
 
 // ---------- голос
+// Раздел «Голос» (29.11) - как «Нейросети»: сверху что звучит сейчас, ниже способы по категориям (на компьютере /
+// через интернет / по ключу). Строка способа: кружок «выбран», состояние, одна главная кнопка (Скачать / Получить ключ
+// / Выбрать); настройки - под строкой (одна раскрыта за раз). Всё сохраняется сразу.
 const VOICE_NAMES = { 'ru_RU-denis-medium': 'Денис (мужской)', 'ru_RU-dmitri-medium': 'Дмитрий (мужской)', 'ru_RU-ruslan-medium': 'Руслан (мужской)', 'ru_RU-irina-medium': 'Ирина (женский)' };
-function piperText(p) { return !p ? '' : p.program && p.voice ? 'Piper скачан, голос готов' : p.program ? 'Piper скачан, этот голос нет: нажмите «Скачать»' : 'Piper не скачан: «Скачать» (около 85 МБ)'; }
+const ENG_NAME = { silero: 'Silero', piper: 'Piper', rhvoice: 'RHVoice', system: 'Голоса Windows', edge: 'Edge TTS', google: 'Google', elevenlabs: 'ElevenLabs', openai: 'OpenAI', yandex: 'Яндекс SpeechKit' };
+const CLOUD_FIELD = { elevenlabs: 'elevenVoice', openai: 'openaiVoice', yandex: 'yandexVoice' };
+const CLOUD_NOTE = { elevenlabs: 'Бесплатно около 20 000 символов в месяц (модель Flash), дальше платно.', openai: 'Платно.', yandex: 'Яндекс SpeechKit, платно. Ключ - API-ключ сервисного аккаунта Yandex Cloud.' };
+let voiceSaved = null, sapiInfo = null, elevenList = null, engOpen = '';
+const prov = () => $('vProvider').value;
+// готов ли способ и что про него сказать: [готов, текст состояния]
+function engState(p, v = voiceSaved || {}) {
+  const edgeOk = !!(v.edge && v.edge.program);
+  if (p === 'silero') return v.silero && v.silero.program && v.silero.voice ? [true, 'готов'] : [false, 'не скачан'];
+  if (p === 'piper') return v.piper && v.piper.program && v.piper.voice ? [true, 'готов'] : v.piper && v.piper.program ? [false, 'голос не скачан'] : [false, 'не скачан'];
+  if (p === 'rhvoice') { if (!sapiInfo) return [false, '...']; const n = Object.values(sapiInfo.rh.voices).filter((x) => x.installed).length; return n ? [true, `установлено голосов: ${n}`] : [false, 'не установлен']; }
+  if (p === 'system') { if (!sapiInfo) return [false, '...']; return sapiInfo.list.some((x) => /^ru/i.test(x.lang)) ? [true, 'готов'] : [false, 'нет русского голоса']; }
+  if (p === 'edge') return edgeOk ? [true, 'готов'] : [false, 'не скачан'];
+  if (p === 'google') return edgeOk ? [true, 'готов'] : [false, 'нужен пакет Edge'];
+  const c = (v.cloud || {})[p]; return c && c.has ? [true, 'ключ есть'] : [false, 'нет ключа'];
+}
+// главная кнопка строки: что сделать, чтобы способ заработал, или «Выбрать»
+function engMain(p, ready) {
+  if (ready) return p === prov() ? '' : 'Выбрать';
+  if (CLOUD_FIELD[p]) return 'Получить ключ';
+  return p === 'rhvoice' ? 'Установить' : p === 'system' ? '' : 'Скачать';
+}
+function voiceLabel(p, v = voiceSaved || {}) {
+  const sel = (id) => { const o = $(id) && $(id).selectedOptions[0]; return o ? o.textContent.replace(/ - не установлен$/, '') : ''; };
+  const name = p === 'silero' ? sel('vSileroVoice') : p === 'piper' ? sel('vPiperVoice') : p === 'rhvoice' ? sel('vRhVoice') : p === 'system' ? sel('vSystemVoice') : p === 'edge' ? sel('vEdgeVoice')
+    : CLOUD_FIELD[p] ? (p === 'elevenlabs' ? ((elevenList || []).find((x) => x.id === v.elevenVoice) || {}).name || '' : ((v.cloud || {})[p] || { voices: {} }).voices[v[CLOUD_FIELD[p]]] || '') : '';
+  return ENG_NAME[p] + (name ? ' · ' + name.replace(/ \((мужской|женский)\)$/, '') : '');
+}
+function paintVoice() {
+  const v = voiceSaved; if (!v) return;
+  const p = prov();
+  for (const row of document.querySelectorAll('.vrow')) {
+    const e = row.dataset.p, [ready, text] = engState(e), on = e === p;
+    row.classList.toggle('picked', on);
+    row.querySelector('.vsel').setAttribute('aria-checked', on);
+    const st1 = row.querySelector('.bst'); st1.textContent = on && !ready ? 'выбран, но ' + text : text; st1.className = 'bst ' + (ready ? 'ok' : on ? 'bad' : '');
+    const m = row.querySelector('[data-a=main]'), lab = engMain(e, ready);
+    m.hidden = !lab; if (lab && m.textContent !== lab) m.innerHTML = (lab === 'Получить ключ' ? icon('external-link', 14) : '') + lab;
+    m.className = 'sm ' + (lab && lab !== 'Выбрать' ? 'pri' : '');
+    const ch = row.querySelector('.vchev'); if (ch) { const open = engOpen === e; ch.innerHTML = icon(open ? 'chevron-up' : 'chevron-down', 16); ch.setAttribute('aria-expanded', open); }
+  }
+  const [ready] = engState(p);
+  $('vNow').textContent = $('vEnabled').checked ? (ready ? voiceLabel(p) : voiceLabel(p) + ' - не готов') : 'выключено';
+  $('vNow').className = $('vEnabled').checked && !ready ? 'bad' : '';
+  $('vEnabledSw').classList.toggle('on', $('vEnabled').checked); $('vEnabledSw').setAttribute('aria-checked', $('vEnabled').checked);
+  $('vFallbackSw').classList.toggle('on', $('vFallback').checked); $('vFallbackSw').setAttribute('aria-checked', $('vFallback').checked);
+  document.querySelectorAll('#vWhere button').forEach((b) => b.classList.toggle('on', $(b.dataset.w === 'local' ? 'vLocal' : 'vPlasmo').checked));
+  // кнопки установки внутри настроек: уже стоит - «Обновить», нет - «Скачать»
+  const lab = (b, ok) => { if (b && b.dataset.ok !== String(ok)) { b.dataset.ok = ok; b.innerHTML = icon(ok ? 'rotate-cw' : 'plus', 14) + (ok ? 'Обновить' : 'Скачать'); } };
+  lab($('vInstallSilero'), engState('silero')[0]); lab($('vInstallEdge'), engState('edge')[0]); lab($('vInstall'), engState('piper')[0]);
+  const pc = (x, u) => `${+x > 0 ? '+' : ''}${x}${u}`;
+  $('vEdgeRateV').textContent = pc($('vEdgeRate').value, '%'); $('vEdgePitchV').textContent = pc($('vEdgePitch').value, ' Гц');
+  $('vSapiRateV').textContent = $('vSapiRateV2').textContent = pc($('vSapiRate').value, '');
+}
+// раскрыть настройки способа под его строкой (одна за раз; у трёх «по ключу» - одна общая панель)
+function openEng(e) {
+  engOpen = engOpen === e ? '' : e;
+  for (const d of document.querySelectorAll('.vpanel')) d.hidden = true;
+  if (engOpen) {
+    const panel = document.querySelector(`.vpanel[data-eng="${CLOUD_FIELD[engOpen] ? 'cloud' : engOpen}"]`);
+    if (panel) { document.querySelector(`.vrow[data-p="${engOpen}"]`).after(panel); panel.hidden = false; }
+    if (CLOUD_FIELD[engOpen]) fillCloud();
+  }
+  paintVoice();
+}
+function fillCloud() {
+  const p = engOpen, v = voiceSaved || {}, c = (v.cloud || {})[p]; if (!c) return;
+  $('vCloudNote').textContent = CLOUD_NOTE[p] || '';
+  $('vKey').placeholder = c.has ? 'ключ есть - вставьте новый, чтобы заменить' : 'вставьте ключ';
+  const cur = v[CLOUD_FIELD[p]] || '';
+  const list = p === 'elevenlabs' ? (elevenList || []).map((x) => [x.id, x.name]) : Object.entries(c.voices || {});
+  if (p === 'elevenlabs' && !list.some((x) => x[0] === cur)) list.unshift([cur, elevenList ? 'выбранный раньше голос' : 'голос по умолчанию']);
+  $('vCloudVoice').innerHTML = list.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join('');
+  $('vCloudVoice').value = cur;
+  $('vCloudRe').hidden = p !== 'elevenlabs';
+  $('vModelRow').hidden = !c.models;
+  if (c.models) { $('vCloudModel').innerHTML = Object.entries(c.models).map(([id, n]) => `<option value="${id}">${esc(n)}</option>`).join(''); $('vCloudModel').value = v.elevenModel || 'eleven_flash_v2_5'; }
+  if (p === 'elevenlabs' && c.has && !elevenList && !fillCloud.loading) loadEleven();
+  paintClip();
+}
+async function loadEleven() {
+  fillCloud.loading = true;
+  try { elevenList = await T.voiceElevenVoices(); if (CLOUD_FIELD[engOpen]) fillCloud(); paintVoice(); } catch (e) { $('vStatus').textContent = e.message; } finally { fillCloud.loading = false; }
+}
 function fillVoice(v) {
   if (!v || !v.piper) return;
   if (!voiceFilled) {
@@ -860,105 +950,117 @@ function fillVoice(v) {
     if (v.silero) { $('vSileroVoice').innerHTML = Object.entries(v.silero.voices).map(([k, n]) => `<option value="${k}">${n}</option>`).join(''); $('vSileroVoice').value = v.sileroVoice || 'xenia'; }
     voiceFilled = true;
   }
-  showEng();
-  if (v.cloud && voiceSaved) voiceSaved = { ...voiceSaved, cloud: v.cloud };
-  if (!$('vStatus').dataset.busy) $('vStatus').textContent = engText(v);
-  // кнопка установки: уже стоит - «Обновить» (у Edge это и правда обновление пакета), нет - «Скачать»
-  const lab = (b, ok) => { if (b && b.dataset.ok !== String(ok)) { b.dataset.ok = ok; b.innerHTML = icon(ok ? 'rotate-cw' : 'plus', 14) + (ok ? 'Обновить' : 'Скачать'); } };
-  lab($('vInstallSilero'), !!(v.silero && v.silero.program && v.silero.voice)); lab($('vInstallEdge'), !!(v.edge && v.edge.program)); lab($('vInstall'), !!(v.piper && v.piper.program && v.piper.voice));
+  // состояние скачанного и ключей - каждый раз (поменялось после «Скачать» или ключа)
+  voiceSaved = { ...voiceSaved, piper: v.piper, silero: v.silero, edge: v.edge, cloud: v.cloud };
+  paintVoice();
 }
-// состояние выбранного способа одной строкой
-function engText(v) {
-  const p = $('vProvider').value;
-  if (p === 'silero') return v.silero && v.silero.program && v.silero.voice ? '' : 'Silero не установлен: «Скачать»';
-  if (p === 'edge') return v.edge && v.edge.program ? '' : 'Edge TTS не установлен: «Скачать» (около 10 МБ)';
-  if (p === 'google') return v.edge && v.edge.program ? '' : 'Нужен пакет Edge TTS: выберите Edge и нажмите «Скачать»';
-  if (p === 'piper') return piperText(v.piper);
-  if (p === 'rhvoice') return sapiInfo ? (sapiInfo.rh.voices[$('vRhVoice').value] || {}).installed ? 'этот голос RHVoice установлен' : 'этот голос RHVoice не установлен: «Установить»' : 'спрашиваю Windows о голосах...';
-  if (p === 'system') return sapiInfo ? `голосов в Windows: ${sapiInfo.list.length}` : '';
-  if (v.cloud && v.cloud[p]) return v.cloud[p].has ? '' : `нужен ключ ${v.cloud[p].name}: «Где взять»`;
-  return '';
-}
-// под выбранным способом - только его настройки
-const VDESC = { silero: 'Без интернета.', edge: 'Через интернет.',
-  google: 'Голос Google Переводчика, через интернет.', piper: 'Без интернета.',
-  rhvoice: 'Без интернета.', system: 'Голоса, установленные в Windows.',
-  elevenlabs: 'Бесплатно около 20 000 символов в месяц (модель Flash), дальше платно.', openai: 'Платно, по ключу.', yandex: 'Платно, по ключу.' };
-// голоса по ключу: одно место на три сервиса, поля - выбранного
-const CLOUD_FIELD = { elevenlabs: 'elevenVoice', openai: 'openaiVoice', yandex: 'yandexVoice' };
-let elevenList = null;
-function fillCloud() {
-  const p = $('vProvider').value, v = voiceSaved || {}, c = (v.cloud || {})[p]; if (!c) return;
-  $('vKey').placeholder = c.has ? 'ключ есть - вставьте новый, чтобы заменить' : 'вставьте ключ';
-  const cur = v[CLOUD_FIELD[p]] || '';
-  const list = p === 'elevenlabs' ? (elevenList || []).map((x) => [x.id, x.name]) : Object.entries(c.voices || {});
-  if (p === 'elevenlabs' && !list.some((x) => x[0] === cur)) list.unshift([cur, elevenList ? 'выбранный раньше голос' : 'голос по умолчанию']);
-  $('vCloudVoice').innerHTML = list.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join('');
-  $('vCloudVoice').value = cur;
-  $('vCloudRe').hidden = p !== 'elevenlabs';
-  $('vModelRow').hidden = !c.models;
-  if (c.models) { $('vCloudModel').innerHTML = Object.entries(c.models).map(([id, n]) => `<option value="${id}">${esc(n)}</option>`).join(''); $('vCloudModel').value = v.elevenModel || 'eleven_flash_v2_5'; }
-  if (p === 'elevenlabs' && c.has && !elevenList && !fillCloud.loading) loadEleven();
-}
-async function loadEleven() {
-  fillCloud.loading = true;
-  try { elevenList = await T.voiceElevenVoices(); fillCloud(); } catch (e) { $('vStatus').textContent = e.message; } finally { fillCloud.loading = false; }
-}
-function showEng() {
-  const p = $('vProvider').value, isCloud = !!CLOUD_FIELD[p];
-  $('vDesc').textContent = VDESC[p] || ''; for (const d of document.querySelectorAll('.veng')) d.hidden = d.dataset.eng !== (isCloud ? 'cloud' : p);
-  if (isCloud) fillCloud();
-  const pc = (x, u) => `${+x > 0 ? '+' : ''}${x}${u}`;
-  $('vEdgeRateV').textContent = pc($('vEdgeRate').value, '%'); $('vEdgePitchV').textContent = pc($('vEdgePitch').value, ' Гц');
-  $('vSapiRateV').textContent = $('vSapiRateV2').textContent = pc($('vSapiRate').value, ''); }
-let voiceSaved = null, sapiInfo = null;
 // голоса Windows и RHVoice: Windows отвечает 1-2 с, спрашиваем отдельно
 async function loadSapi() {
   try { sapiInfo = await T.voiceSapi(); } catch { return; }
   const v = voiceSaved || {};
   $('vRhVoice').innerHTML = Object.entries(sapiInfo.rh.voices).map(([k, x]) => `<option value="${k}">${x.name}${x.installed ? '' : ' - не установлен'}</option>`).join('');
   $('vRhVoice').value = v.rhVoice || 'Aleksandr';
-  $('vSystemVoice').innerHTML = '<option value="">Голос Windows по умолчанию</option>' + sapiInfo.list.map((x) => `<option value="${esc(x.name)}">${esc(x.name)} (${esc(x.lang)})</option>`).join('');
+  $('vSystemVoice').innerHTML = '<option value="">Первый русский голос</option>' + sapiInfo.list.filter((x) => /^ru/i.test(x.lang)).map((x) => `<option value="${esc(x.name)}">${esc(x.name.replace(/^Microsoft /, '').replace(/ Desktop$/, ''))}</option>`).join('');
   $('vSystemVoice').value = v.systemVoice || '';
-  if (!$('vStatus').dataset.busy) $('vStatus').textContent = engText(v);
+  paintVoice();
 }
-const voiceForm = () => ({ enabled: $('vEnabled').checked, provider: $('vProvider').value, fallback: $('vFallback').checked,
+const voiceForm = () => ({ enabled: $('vEnabled').checked, provider: prov(), fallback: $('vFallback').checked,
   local: $('vLocal').checked, plasmo: $('vPlasmo').checked, volume: $('vVolume').value, piperVoice: $('vPiperVoice').value, sileroVoice: $('vSileroVoice').value,
   edgeVoice: $('vEdgeVoice').value, edgeRate: $('vEdgeRate').value, edgePitch: $('vEdgePitch').value,
   rhVoice: $('vRhVoice').value || (voiceSaved || {}).rhVoice, systemVoice: $('vSystemVoice').options.length ? $('vSystemVoice').value : (voiceSaved || {}).systemVoice,
   sapiRate: $('vSapiRate').value,
-  // голоса по ключу: поле выбранного сервиса - из формы, остальные - как сохранены; ключ - только если вставили новый
-  ...Object.fromEntries(Object.entries(CLOUD_FIELD).map(([k, f]) => [f, k === $('vProvider').value && $('vCloudVoice').value ? $('vCloudVoice').value : (voiceSaved || {})[f]])),
-  elevenModel: $('vProvider').value === 'elevenlabs' && $('vCloudModel').value ? $('vCloudModel').value : (voiceSaved || {}).elevenModel,
-  keys: CLOUD_FIELD[$('vProvider').value] && $('vKey').value.trim() ? { [$('vProvider').value]: $('vKey').value.trim() } : {} });
-// сохранение сразу при изменении - без кнопки «Сохранить»
-$('sec-voice').addEventListener('change', (e) => { if (e.target.closest('input,select')) { if (e.target.id === 'vSapiRate2') $('vSapiRate').value = e.target.value; showEng(); if (voiceSaved) $('vStatus').textContent = engText(voiceSaved); act(() => T.voiceSave(voiceForm()), null, 'сохранено'); } });
-$('vKey').addEventListener('change', () => {
-  const p = $('vProvider').value; if (!$('vKey').value.trim()) return;
-  setTimeout(() => { $('vKey').value = ''; voiceSaved = { ...voiceSaved, cloud: { ...voiceSaved.cloud, [p]: { ...voiceSaved.cloud[p], has: true } } }; if (p === 'elevenlabs') { elevenList = null; } fillCloud(); $('vStatus').textContent = engText(voiceSaved); }, 300);
+  // голоса по ключу: поле раскрытого сервиса - из формы, остальные - как сохранены; ключ - только если вставили новый
+  ...Object.fromEntries(Object.entries(CLOUD_FIELD).map(([k, f]) => [f, k === engOpen && $('vCloudVoice').value ? $('vCloudVoice').value : (voiceSaved || {})[f]])),
+  elevenModel: engOpen === 'elevenlabs' && $('vCloudModel').value ? $('vCloudModel').value : (voiceSaved || {}).elevenModel,
+  keys: CLOUD_FIELD[engOpen] && $('vKey').value.trim() ? { [engOpen]: $('vKey').value.trim() } : {} });
+function voiceSaveNow(msg = 'сохранено') {
+  const f = voiceForm();
+  voiceSaved = { ...voiceSaved, ...f, keys: undefined };
+  if (f.keys[engOpen]) { $('vKey').value = ''; voiceSaved.cloud = { ...voiceSaved.cloud, [engOpen]: { ...voiceSaved.cloud[engOpen], has: true } }; if (engOpen === 'elevenlabs') elevenList = null; }
+  paintVoice(); if (CLOUD_FIELD[engOpen]) fillCloud();
+  return act(() => T.voiceSave(f), null, msg);
+}
+// выбрать способ; не готов - сначала сделать его готовым (скачать / получить ключ) и раскрыть его настройки
+function pickEng(e) {
+  const [ready] = engState(e);
+  if (!ready) { engAction(e); return; }
+  $('vProvider').value = e; if (!$('vEnabled').checked) $('vEnabled').checked = true;
+  voiceSaveNow('голос: ' + ENG_NAME[e]);
+}
+function engAction(e) {
+  const [ready] = engState(e);
+  if (ready) return pickEng(e);
+  if (engOpen !== e) openEng(e);
+  if (e === 'silero') $('vInstallSilero').click();
+  else if (e === 'piper') $('vInstall').click();
+  else if (e === 'edge' || e === 'google') $('vInstallEdge').click();
+  else if (CLOUD_FIELD[e]) getKey(e, $('vKeyUrl'));
+  // RHVoice: выбрать голос в раскрытых настройках и «Установить»; голоса Windows ставятся в самой Windows
+}
+for (const row of document.querySelectorAll('.vrow')) row.addEventListener('click', (ev) => {
+  const a = ev.target.closest('[data-a]'), e = row.dataset.p;
+  if (!a) { if (row.querySelector('.vchev')) openEng(e); return; }
+  if (a.dataset.a === 'pick') pickEng(e);
+  if (a.dataset.a === 'main') engAction(e);
+  if (a.dataset.a === 'open') openEng(e);
 });
-$('vKeyUrl').onclick = () => { const c = ((voiceSaved || {}).cloud || {})[$('vProvider').value]; if (c) T.openExternal(c.keyUrl); };
+$('vEnabledSw').onclick = () => { $('vEnabled').checked = !$('vEnabled').checked; voiceSaveNow($('vEnabled').checked ? 'озвучка включена' : 'озвучка выключена'); };
+$('vFallbackSw').onclick = () => { $('vFallback').checked = !$('vFallback').checked; voiceSaveNow(); };
+document.querySelectorAll('#vWhere button').forEach((b) => { b.onclick = () => { const c = $(b.dataset.w === 'local' ? 'vLocal' : 'vPlasmo'); c.checked = !c.checked; voiceSaveNow(); }; });
+// изменения в настройках способа - сразу сохранить
+$('sec-voice').addEventListener('change', (e) => {
+  if (!e.target.closest('.vpanel, #vVolume') || e.target.id === 'vKey') return;
+  if (e.target.id === 'vSapiRate2') $('vSapiRate').value = e.target.value;
+  voiceSaveNow();
+});
+$('sec-voice').addEventListener('input', (e) => { if (e.target.type === 'range') { if (e.target.id === 'vSapiRate2') $('vSapiRate').value = e.target.value; if (e.target.id === 'vSapiRate') $('vSapiRate2').value = e.target.value; paintVoice(); } });
+$('vKey').addEventListener('change', () => { if ($('vKey').value.trim()) voiceSaveNow('ключ сохранён'); });
+$('vKeyUrl').onclick = () => getKey(engOpen, $('vKeyUrl'));
 $('vCloudRe').onclick = () => act(() => loadEleven(), $('vCloudRe'), 'голоса загружены');
-$('sec-voice').addEventListener('input', (e) => { if (e.target.type === 'range') { if (e.target.id === 'vSapiRate2') $('vSapiRate').value = e.target.value; if (e.target.id === 'vSapiRate') $('vSapiRate2').value = e.target.value; showEng(); } });
-$('vInstallEdge').onclick = () => act(async () => {
+const installBtn = (id, call, done) => { $(id).onclick = () => act(async () => {
   await T.voiceSave(voiceForm());
   $('vStatus').dataset.busy = '1';
-  try { voiceSaved = { ...voiceSaved, edge: await T.voiceInstallEdge() }; } finally { delete $('vStatus').dataset.busy; }
-}, $('vInstallEdge'), 'Edge TTS установлен');
+  try { await call(); } finally { delete $('vStatus').dataset.busy; }
+}, $(id), done); };
+installBtn('vInstallEdge', () => T.voiceInstallEdge(), 'Edge TTS установлен');
+installBtn('vInstall', () => T.voiceInstallPiper(), 'Piper скачан');
+installBtn('vInstallSilero', () => T.voiceInstallSilero(), 'Silero установлен');
 $('vInstallRh').onclick = () => act(async () => { await T.voiceSave(voiceForm()); await T.voiceInstallRh($('vRhVoice').value); }, $('vInstallRh'));
 $('vSapiRe').onclick = $('vSapiRe2').onclick = () => act(() => loadSapi(), null, 'список голосов обновлён');
-$('vInstall').onclick = () => act(async () => {
-  await T.voiceSave(voiceForm());
-  $('vStatus').dataset.busy = '1';
-  try { await T.voiceInstallPiper(); } finally { delete $('vStatus').dataset.busy; }
-}, $('vInstall'));
-$('vInstallSilero').onclick = () => act(async () => {
-  await T.voiceSave(voiceForm());
-  $('vStatus').dataset.busy = '1';
-  try { await T.voiceInstallSilero(); } finally { delete $('vStatus').dataset.busy; }
-}, $('vInstallSilero'), 'Silero установлен');
-$('vTest').onclick = () => act(async () => { await T.voiceSave(voiceForm()); $('vKey').value = ''; await T.voiceTest(selected); }, $('vTest'), 'голос работает');
+$('vTest').onclick = () => act(async () => { await T.voiceSave(voiceForm()); await T.voiceTest(selected); }, $('vTest'), 'голос работает');
 T.onVoiceStatus((t) => { $('vStatus').textContent = t; });
+
+// ---------- ключи: «Получить ключ» открывает страницу ключей в браузере; вернулись в программу со скопированным
+// ключом этого сервиса - предложить вставить его одним нажатием (буфер читается только после такой кнопки и 15 мин)
+const KEY_LOOK = { elevenlabs: /^sk_[a-f0-9]{40,}$/, openai: /^sk-(proj-|svcacct-)?(?!ant-|or-)[A-Za-z0-9_-]{30,}$/, yandex: /^AQVN[A-Za-z0-9_-]{30,}$/,
+  groq: /^gsk_[A-Za-z0-9]{40,}$/, gemini: /^AIza[0-9A-Za-z_-]{30,}$/, openrouter: /^sk-or-v1-[a-f0-9]{40,}$/, claude: /^sk-ant-[A-Za-z0-9_-]{30,}$/,
+  xai: /^xai-[A-Za-z0-9]{30,}$/, deepseek: /^sk-[a-f0-9]{32}$/ };
+const KEY_URL = () => ({ ...Object.fromEntries(Object.entries(((voiceSaved || {}).cloud) || {}).map(([k, c]) => [k, c.keyUrl])),
+  ...Object.fromEntries(Object.entries((st.brains || {}).presets || {}).map(([k, p]) => [k, p.keyUrl])) });
+let keyWait = null, clipOffer = null;   // keyWait: { svc, until }; clipOffer: { svc, key }
+function paintKeyClip() { brainSig = ''; renderBrainList(); }
+function getKey(svc, el) {
+  const url = KEY_URL()[svc]; if (!url) return;
+  T.openExternal(url);
+  keyWait = { svc, until: Date.now() + 15 * 60000 };
+  toast('Страница ключей открыта в браузере. Скопируйте ключ - здесь его можно будет вставить одним нажатием', 'ok');
+}
+window.addEventListener('focus', async () => {
+  if (!keyWait || Date.now() > keyWait.until) return;
+  let t = ''; try { t = String(await T.clipboardText() || '').trim(); } catch { return; }
+  if (!KEY_LOOK[keyWait.svc] || !KEY_LOOK[keyWait.svc].test(t)) return;
+  clipOffer = { svc: keyWait.svc, key: t }; keyWait = null;
+  if (CLOUD_FIELD[clipOffer.svc]) { if (engOpen !== clipOffer.svc) openEng(clipOffer.svc); paintClip(); document.querySelector('#sec-voice .vpanel[data-eng=cloud]').scrollIntoView({ block: 'nearest' }); }
+  else { keyOpen.add(clipOffer.svc); brainSig = ''; renderBrainList(); paintKeyClip(); }
+});
+const keyTail = (k) => '…' + k.slice(-4);
+function paintClip() {
+  const on = clipOffer && clipOffer.svc === engOpen;
+  $('vClip').hidden = !on;
+  if (on) $('vClip').firstElementChild.textContent = `Скопирован ключ ${ENG_NAME[engOpen]} ${keyTail(clipOffer.key)}`;
+}
+$('vClipYes').onclick = () => { if (!clipOffer) return; $('vKey').value = clipOffer.key; clipOffer = null; paintClip(); voiceSaveNow('ключ сохранён'); };
+$('vClipNo').onclick = () => { clipOffer = null; paintClip(); };
 // проигрывание: реплики по очереди, не накладываются
 let audioCtx = null, playUntil = 0;
 T.onVoicePcm(({ pcm, rate, volume }) => {

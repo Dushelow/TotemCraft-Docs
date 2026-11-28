@@ -39,7 +39,7 @@ const run = async (expr) => {
       document.querySelector('#nav [data-sec=' + sec + ']').click(); await w(500);
       document.querySelectorAll('section.on details').forEach((d) => d.open = true); await w(300);
       check(sec);
-      if (sec === 'voice') for (const p of ['silero', 'edge', 'google', 'piper', 'rhvoice', 'system', 'elevenlabs', 'openai', 'yandex']) { const s = document.getElementById('vProvider'); const was = s.value; s.value = p; s.dispatchEvent(new Event('input')); window.showEng && showEng(); await w(150); check('voice/' + p); s.value = was; }
+      if (sec === 'voice') for (const p of ['silero', 'piper', 'rhvoice', 'system', 'edge', 'elevenlabs', 'openai', 'yandex']) { openEng(p); await w(150); check('voice/' + p); openEng(p); }
     }
     document.querySelector('#nav [data-sec=bots]').click(); await w(300);
     const card = () => document.querySelector('.card.bot'); if (card() && !card().classList.contains('sel')) { card().querySelector('.bothead .nm').click(); await w(400); }

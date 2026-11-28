@@ -909,6 +909,8 @@ ipcMain.handle('full-reset', (_e, scope) => {
   // перезапуск: сначала отпустить блокировку одной копии, иначе новая копия сразу закроется
   try { app.releaseSingleInstanceLock(); } catch {} fs.writeFileSync(path.join(LOCAL, 'reset.flag'), new Date().toISOString() + ' scope:' + (scope === 'memory' ? 'memory' : 'all')); app.relaunch(); app.exit(0); return true; });
 ipcMain.handle('open-transcript', (_e, name) => { const f = path.join(LOCAL, 'logs', String(name || '').replace(/[^\w.-]/g, '') + '.qwen.log'); if (fs.existsSync(f)) require('electron').shell.openPath(f); return fs.existsSync(f); });
+// буфер обмена - только по просьбе панели после «Получить ключ» (предложить вставить скопированный ключ)
+ipcMain.handle('clipboard-text', () => require('electron').clipboard.readText().slice(0, 500));
 ipcMain.handle('open-external', (_e, url) => { if (/^https:\/\/[a-z0-9.-]+\//i.test(String(url))) require('electron').shell.openExternal(String(url)); return true; });
 ipcMain.handle('brains-save', (_e, v) => {
   const b = cfg.brains = cfg.brains || {};

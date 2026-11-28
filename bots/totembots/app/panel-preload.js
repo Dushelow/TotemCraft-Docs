@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('totem', {
   startOnLaunch: call('start-on-launch'),
   brainsSave: call('brains-save'),
   openExternal: call('open-external'),
+  clipboardText: call('clipboard-text'),
   saveSettings: call('save-settings'),
   botAdd: call('bot-add'),
   botRemove: call('bot-remove'),

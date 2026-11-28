@@ -74,6 +74,22 @@
   #fab button { flex: none; }
   body.fab-on main { padding-bottom: 76px; }   /* плашка не закрывает низ списка */
   .bkey { padding: 0 0 var(--s2) 24px; }
+  /* раздел «Голос»: строки как у нейросетей, слева кружок «выбран», настройки под строкой */
+  .vrow { cursor: pointer; }
+  .vrow:hover { background: var(--surface-2); border-radius: var(--r1); }
+  .vrow .vsel { flex: none; width: 28px; height: 28px; padding: 0; border: 0; background: none; display: grid; place-items: center; cursor: pointer; }
+  .vrow .vsel::before { content: ''; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line-2); box-sizing: border-box; }
+  .vrow.picked .vsel::before { border: 4px solid var(--acc); }
+  .vrow.picked .bn { color: var(--text); }
+  .vrow .vchev, .vrow .vchev-sp { flex: none; width: 28px; }
+  .vpanel { padding: var(--s1) 0 var(--s3) 36px; border-top: 1px dashed var(--line); }
+  .vpanel > label:first-child, .vpanel > p:first-child { margin-top: 0; }
+  .vnow { display: inline-flex; align-items: center; gap: var(--s2); min-width: 0; }
+  .vnow b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 170px; }
+  .vnow b.bad { color: var(--bad); }
+  /* «скопирован ключ - вставить?» */
+  .vclip { display: flex; align-items: center; gap: var(--s2); margin: var(--s1) 0 var(--s2); padding: 6px 8px; border-radius: var(--r1); background: var(--surface-2); border: 1px solid var(--line-2); }
+  .vclip > span { flex: 1; min-width: 0; font-size: var(--f-xs); }
   /* настройки сайта под его строкой */
   .spanel { padding: var(--s2) 0 var(--s3) 24px; border-top: 1px dashed var(--line); }
   .spanel .sph { margin: var(--s3) 0 0; font-size: var(--f-xs); font-weight: 600; color: var(--text-2); text-transform: none; }
@@ -149,7 +165,7 @@
   .card > :last-child { margin-bottom: 0; }
   .muted:empty, .lead:empty { display: none; }
   .setrow + .muted, .setrow + p { margin-top: var(--s2) !important; }
-  .card h2 + .setrow { border-top: 0; }
+  .card h2 + .setrow, .card > .setrow:first-child { border-top: 0; }
   .card > h2, .card .h { display: flex; align-items: center; gap: var(--s2); margin: 0 0 var(--s2); font-size: var(--f-md); font-weight: 600; }
   .card > h2 svg, .card .h svg { color: var(--text-2); }
   /* сортировка и фильтр списка нейросетей: две маленькие кнопки-значка в заголовке (как в Linear/Notion);
@@ -577,59 +593,80 @@
 
     <!-- ГОЛОС -->
     <section id="sec-voice">
+      <!-- Голос (29.11): как «Нейросети» - сверху что звучит сейчас, ниже способы по категориям; строка - состояние и
+           одна главная кнопка, настройки способа раскрываются под его строкой. Выбранный способ - кружок слева. -->
       <div class="card">
-        <h2><i data-i="volume-2"></i>Голос ботов</h2>
-        <label class="chk"><input type="checkbox" id="vEnabled"> Озвучивать реплики ботов</label>
-        <label>Чем озвучивать</label>
-        <select id="vProvider">
-          <optgroup label="На этом компьютере"><option value="silero">Silero</option><option value="piper">Piper</option><option value="rhvoice">RHVoice</option><option value="system">Голоса Windows</option></optgroup>
-          <optgroup label="Через интернет, бесплатно"><option value="edge">Edge TTS</option><option value="google">Google</option></optgroup>
-          <optgroup label="По ключу"><option value="elevenlabs">ElevenLabs</option><option value="openai">OpenAI</option><option value="yandex">Яндекс SpeechKit</option></optgroup>
-        </select>
-        <p class="muted" id="vDesc" style="margin:4px 0 0"></p>
-        <div class="veng" data-eng="silero">
-          <label>Голос Silero</label>
-          <div class="row"><select id="vSileroVoice" class="grow"></select><button id="vInstallSilero"><i data-i="plus" data-s="14"></i>Скачать</button></div>
-          <p class="muted">Около 260 МБ, нужен Python.</p>
+        <div class="setrow"><span>Озвучивать реплики ботов</span><button class="mini" id="vEnabledSw" role="switch"></button></div>
+        <div class="setrow"><span>Сейчас звучит</span><span class="vnow"><b id="vNow"></b><button id="vTest" class="sm"><i data-i="play" data-s="14"></i>Проверить</button></span></div>
+        <div class="setrow"><span>Где звучит</span><div class="seg nowrap" id="vWhere"><button data-w="local">Колонки</button><button data-w="plasmo">В игре</button></div></div>
+        <div class="setrow"><span>Громкость</span><input type="range" id="vVolume" min="0" max="1" step="0.05" style="width:160px"></div>
+        <div class="setrow"><span>Если не работает - пробовать другие</span><button class="mini" id="vFallbackSw" role="switch"></button></div>
+        <div id="vStatus" class="muted" style="margin-top:var(--s2)"></div>
+        <input type="hidden" id="vProvider">
+        <input type="checkbox" id="vEnabled" hidden><input type="checkbox" id="vFallback" hidden><input type="checkbox" id="vLocal" hidden><input type="checkbox" id="vPlasmo" hidden>
+      </div>
+
+      <div class="card">
+        <h2><i data-i="cpu"></i>На этом компьютере</h2>
+        <div class="vlist">
+          <div class="brow vrow" data-p="silero"><button class="vsel" data-a="pick" role="radio" aria-label="Выбрать Silero"></button><span class="bn">Silero<span class="bst"></span></span><button class="sm" data-a="main"></button><button class="quiet icon sm vchev" data-a="open" aria-label="Настройки Silero"></button></div>
+          <div class="vpanel" data-eng="silero" hidden>
+            <label>Голос</label>
+            <div class="row"><select id="vSileroVoice" class="grow"></select><button id="vInstallSilero"></button></div>
+            <p class="muted">Около 260 МБ, нужен Python.</p>
+          </div>
+          <div class="brow vrow" data-p="piper"><button class="vsel" data-a="pick" role="radio" aria-label="Выбрать Piper"></button><span class="bn">Piper<span class="bst"></span></span><button class="sm" data-a="main"></button><button class="quiet icon sm vchev" data-a="open" aria-label="Настройки Piper"></button></div>
+          <div class="vpanel" data-eng="piper" hidden>
+            <label>Голос</label>
+            <div class="row"><select id="vPiperVoice" class="grow"></select><button id="vInstall"></button></div>
+          </div>
+          <div class="brow vrow" data-p="rhvoice"><button class="vsel" data-a="pick" role="radio" aria-label="Выбрать RHVoice"></button><span class="bn">RHVoice<span class="bst"></span></span><button class="sm" data-a="main"></button><button class="quiet icon sm vchev" data-a="open" aria-label="Настройки RHVoice"></button></div>
+          <div class="vpanel" data-eng="rhvoice" hidden>
+            <label>Голос</label>
+            <div class="row"><select id="vRhVoice" class="grow"></select><button id="vInstallRh"><i data-i="plus" data-s="14"></i>Установить</button><button id="vSapiRe" class="ghost icon" title="Спросить у Windows установленные голоса" aria-label="Обновить список"><i data-i="rotate-cw" data-s="14"></i></button></div>
+            <label>Скорость: <span id="vSapiRateV"></span></label><input type="range" id="vSapiRate" min="-10" max="10" step="1">
+            <p class="muted">Откроется установщик голоса: нажмите в нём «Далее» и «Установить».</p>
+          </div>
+          <div class="brow vrow" data-p="system"><button class="vsel" data-a="pick" role="radio" aria-label="Выбрать голоса Windows"></button><span class="bn">Голоса Windows<span class="bst"></span></span><button class="sm" data-a="main"></button><button class="quiet icon sm vchev" data-a="open" aria-label="Настройки голосов Windows"></button></div>
+          <div class="vpanel" data-eng="system" hidden>
+            <label>Голос</label>
+            <div class="row"><select id="vSystemVoice" class="grow"></select><button id="vSapiRe2" class="ghost icon" title="Спросить у Windows установленные голоса" aria-label="Обновить список"><i data-i="rotate-cw" data-s="14"></i></button></div>
+            <label>Скорость: <span id="vSapiRateV2"></span></label><input type="range" id="vSapiRate2" min="-10" max="10" step="1">
+          </div>
         </div>
-        <div class="veng" data-eng="edge">
-          <label>Голос Edge</label>
-          <div class="row"><select id="vEdgeVoice" class="grow"></select><button id="vInstallEdge"><i data-i="plus" data-s="14"></i>Скачать</button></div>
-          <label>Скорость: <span id="vEdgeRateV"></span></label><input type="range" id="vEdgeRate" min="-50" max="50" step="5">
-          <label>Высота голоса: <span id="vEdgePitchV"></span></label><input type="range" id="vEdgePitch" min="-30" max="30" step="2">
+      </div>
+
+      <div class="card">
+        <h2><i data-i="globe"></i>Через интернет, бесплатно</h2>
+        <div class="vlist">
+          <div class="brow vrow" data-p="edge"><button class="vsel" data-a="pick" role="radio" aria-label="Выбрать Edge TTS"></button><span class="bn">Edge TTS<span class="bst"></span></span><button class="sm" data-a="main"></button><button class="quiet icon sm vchev" data-a="open" aria-label="Настройки Edge TTS"></button></div>
+          <div class="vpanel" data-eng="edge" hidden>
+            <label>Голос</label>
+            <div class="row"><select id="vEdgeVoice" class="grow"></select><button id="vInstallEdge"></button></div>
+            <label>Скорость: <span id="vEdgeRateV"></span></label><input type="range" id="vEdgeRate" min="-50" max="50" step="5">
+            <label>Высота голоса: <span id="vEdgePitchV"></span></label><input type="range" id="vEdgePitch" min="-30" max="30" step="2">
+          </div>
+          <div class="brow vrow" data-p="google"><button class="vsel" data-a="pick" role="radio" aria-label="Выбрать Google"></button><span class="bn">Google<span class="bst"></span></span><button class="sm" data-a="main"></button><span class="vchev-sp"></span></div>
         </div>
-        <div class="veng" data-eng="google">
-          <p class="muted">Нужен пакет Edge TTS: он скачивается у голоса Edge.</p>
+      </div>
+
+      <div class="card">
+        <h2><i data-i="key-round"></i>По ключу</h2>
+        <div class="vlist">
+          <div class="brow vrow" data-p="elevenlabs"><button class="vsel" data-a="pick" role="radio" aria-label="Выбрать ElevenLabs"></button><span class="bn">ElevenLabs<span class="bst"></span></span><button class="sm" data-a="main"></button><button class="quiet icon sm vchev" data-a="open" aria-label="Настройки ElevenLabs"></button></div>
+          <div class="brow vrow" data-p="openai"><button class="vsel" data-a="pick" role="radio" aria-label="Выбрать OpenAI"></button><span class="bn">OpenAI<span class="bst"></span></span><button class="sm" data-a="main"></button><button class="quiet icon sm vchev" data-a="open" aria-label="Настройки OpenAI"></button></div>
+          <div class="brow vrow" data-p="yandex"><button class="vsel" data-a="pick" role="radio" aria-label="Выбрать Яндекс SpeechKit"></button><span class="bn">Яндекс<span class="bst"></span></span><button class="sm" data-a="main"></button><button class="quiet icon sm vchev" data-a="open" aria-label="Настройки Яндекс SpeechKit"></button></div>
+          <!-- одна панель на три сервиса: встаёт под раскрытую строку -->
+          <div class="vpanel" data-eng="cloud" hidden>
+            <p class="muted" id="vCloudNote"></p>
+            <label>Ключ</label>
+            <div class="vclip" id="vClip" hidden><span></span><button class="pri sm" id="vClipYes">Вставить</button><button class="ghost sm" id="vClipNo">Нет</button></div>
+            <div class="row"><input id="vKey" class="grow" type="password" autocomplete="off" spellcheck="false"><button id="vKeyUrl"><i data-i="external-link" data-s="14"></i>Получить ключ</button></div>
+            <label>Голос</label>
+            <div class="row"><select id="vCloudVoice" class="grow"></select><button id="vCloudRe" class="ghost icon" title="Загрузить голоса с сервиса" aria-label="Загрузить голоса"><i data-i="rotate-cw" data-s="14"></i></button></div>
+            <div id="vModelRow"><label>Модель</label><select id="vCloudModel"></select></div>
+          </div>
         </div>
-        <div class="veng" data-eng="piper">
-          <label>Голос Piper</label>
-          <div class="row"><select id="vPiperVoice" class="grow"></select><button id="vInstall"><i data-i="plus" data-s="14"></i>Скачать</button></div>
-        </div>
-        <div class="veng" data-eng="rhvoice">
-          <label>Голос RHVoice</label>
-          <div class="row"><select id="vRhVoice" class="grow"></select><button id="vInstallRh"><i data-i="plus" data-s="14"></i>Установить</button><button id="vSapiRe" class="ghost" title="Спросить у Windows установленные голоса"><i data-i="refresh-cw" data-s="14"></i></button></div>
-          <label>Скорость: <span id="vSapiRateV"></span></label><input type="range" id="vSapiRate" min="-10" max="10" step="1">
-          <p class="muted">Откроется установщик голоса: нажмите в нём «Далее» и «Установить».</p>
-        </div>
-        <div class="veng" data-eng="system">
-          <label>Голос Windows</label>
-          <div class="row"><select id="vSystemVoice" class="grow"></select><button id="vSapiRe2" class="ghost" title="Спросить у Windows установленные голоса"><i data-i="refresh-cw" data-s="14"></i></button></div>
-          <label>Скорость: <span id="vSapiRateV2"></span></label><input type="range" id="vSapiRate2" min="-10" max="10" step="1">
-        </div>
-        <div class="veng" data-eng="cloud">
-          <label>Ключ</label>
-          <div class="row"><input id="vKey" class="grow" type="password" autocomplete="off" spellcheck="false"><button id="vKeyUrl" class="ghost">Где взять</button></div>
-          <label>Голос</label>
-          <div class="row"><select id="vCloudVoice" class="grow"></select><button id="vCloudRe" class="ghost icon" title="Загрузить голоса с сервиса" aria-label="Загрузить голоса"><i data-i="rotate-cw" data-s="14"></i></button></div>
-          <div id="vModelRow"><label>Модель</label><select id="vCloudModel"></select></div>
-        </div>
-        <label class="chk"><input type="checkbox" id="vFallback"> Если выбранный голос не работает, пробовать остальные</label>
-        <label>Где звучит</label>
-        <label class="chk"><input type="checkbox" id="vLocal"> В колонках этого компьютера</label>
-        <label class="chk"><input type="checkbox" id="vPlasmo"> В игре: голосовой чат Plasmo Voice, слышно рядом с ботом</label>
-        <label>Громкость</label><input type="range" id="vVolume" min="0" max="1" step="0.05">
-        <div id="vStatus" class="muted" style="margin-top:6px"></div>
-        <div class="row" style="margin-top:var(--s4)"><button id="vTest" class="pri"><i data-i="volume-2"></i>Проверить голос</button></div>
       </div>
     </section>
 
