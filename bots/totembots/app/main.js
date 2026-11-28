@@ -418,7 +418,7 @@ ipcMain.handle('popup-menu', async (_e, d) => {
   const [w, h] = win.getContentSize();
   popup.setBounds({ x: 0, y: 0, width: w, height: h });
   win.contentView.addChildView(popup);   // поверх всего, и окна входа тоже
-  popup.webContents.send('popup-open', d);
+  popup.webContents.send('popup-open', { ...d, w, h });   // размер окна - сразу: слой только что растянут, его страница ещё не знает
   popup.webContents.focus();
   return new Promise((ok) => { popupWait = ok; });
 });
@@ -606,7 +606,11 @@ function createWindow() {
     overrideBrowserWindowOptions: { width: 520, height: 700, webPreferences: { session: qs } },
   }));
 
-  win.on('resize', layout);
+  win.on('resize', () => {
+    layout();
+    // окно поменяло размер, пока открыто меню, - закрыть его (иначе висит не там)
+    if (popupWait && popup) { const [w, h] = win.getContentSize(); popup.setBounds({ x: w + 10, y: 0, width: w, height: h }); const done = popupWait; popupWait = null; done(null); }
+  });
   layout();
 }
 

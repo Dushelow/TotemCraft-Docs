@@ -22,6 +22,8 @@
     --fast: .12s ease;
   }
   * { box-sizing: border-box; }
+  /* «спрятано» сильнее любого display у класса (29.11: у Qwen висела пустая рамка значка аккаунта) */
+  [hidden] { display: none !important; }
   /* тёмные системные элементы: выпадающие списки, галочки, ползунки, полосы прокрутки (иначе список белый с белым текстом) */
   :root { color-scheme: dark; }
   option, optgroup { background: var(--surface-2); color: var(--text); }

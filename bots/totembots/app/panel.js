@@ -84,8 +84,8 @@ function paintStrip() {
     }).join('');
     const on = $('siteTabs').querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     tabArrows();
-    paintAccPill();
   }
+  paintAccPill();   // каждый раз: аккаунт сайта меняется и без смены вкладок
   const cur = st.siteList.find((s) => s.id === v.site) || {};
   let text, cls = '';
   if (v.mode === 'mine' && !cur.logged) { text = `Ваше окно ${cur.name}: вход не выполнен. Кнопка «Войти через браузер» - в окне сайта справа.`; cls = 'bad'; }
