@@ -51,10 +51,12 @@ const SITES = {
     ready: '(!/sign_in|login/.test(location.pathname) && localStorage.getItem("userToken") && localStorage.getItem("userToken").length > 20) ? localStorage.getItem("userToken") : ""' },
 };
 
-// остальные сайты: вход = на странице есть поле ввода чата; берём куки и весь localStorage
+// остальные сайты: вход - та же проверка, что в окне программы (web-chat loggedIn: поле ввода есть, окна и кнопки
+// «Войти» нет). Раньше хватало поля ввода, а у Kimi оно есть и без входа: Chrome закрывался через 6 с с «вход
+// получен», хотя владелец не входил (28.11). Берём куки и весь localStorage
 for (const [id, s] of Object.entries(require('./web-chat').SITES)) {
   if (SITES[id]) continue;
-  SITES[id] = { url: s.home, name: s.name, all: true, ready: `(document.querySelector(${JSON.stringify(s.input)}) && !/sign_in|login|auth/.test(location.pathname)) ? JSON.stringify(Object.assign({}, localStorage)) : ''` };
+  SITES[id] = { url: s.home, name: s.name, all: true, ready: `(${s.loggedIn} && !/sign_in|login|auth/.test(location.pathname)) ? JSON.stringify(Object.assign({}, localStorage)) : ''` };
 }
 
 async function sitePage(url) {
@@ -93,7 +95,7 @@ async function loginViaChrome(profileDir, onStatus, siteId = 'qwen') {
     // В профиле входа уже может быть прошлый вход: раньше программа сразу забирала его и закрывала Chrome через
     // секунду (21.11: владелец хотел войти в другой аккаунт - лимиты). Теперь прошлый вход не берём: ждём, пока
     // вход сменится (выйти и войти в другой аккаунт). Закрыли Chrome, ничего не меняя, - остаётся прошлый вход.
-    let first;
+    let first, seen = 0;
     while (Date.now() < until) {
       await sleep(2000);
       if (proc.exitCode !== null) throw new Error(first ? 'Chrome закрыли - вход не менялся, остался прежний аккаунт' : 'Chrome закрыли до входа');
@@ -108,7 +110,9 @@ async function loginViaChrome(profileDir, onStatus, siteId = 'qwen') {
           first = token || '';
           if (first) { onStatus(`В Chrome уже есть вход в ${S.name}. Чтобы сменить аккаунт - выйдите там и войдите в другой; окно закроется само. Менять не нужно - просто закройте Chrome`); continue; }
         }
-        if (!token || token === first) continue;
+        if (!token || token === first) { seen = 0; continue; }
+        // вход подтверждён дважды подряд (2 с): страница могла на миг показать поле ввода до окна входа
+        if (++seen < 2) continue;
         const { cookies } = await c.send('Network.getCookies', S.all ? {} : { urls: [S.url] });
         onStatus('Вход получен, закрываю Chrome');
         return { cookies, token };
