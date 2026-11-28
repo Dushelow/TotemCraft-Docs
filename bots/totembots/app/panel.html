@@ -152,6 +152,10 @@
   .card h2 + .setrow { border-top: 0; }
   .card > h2, .card .h { display: flex; align-items: center; gap: var(--s2); margin: 0 0 var(--s2); font-size: var(--f-md); font-weight: 600; }
   .card > h2 svg, .card .h svg { color: var(--text-2); }
+  /* фильтр списка нейросетей: значок; выбран не «Все» - значок с названием, цветом акцента */
+  .card > h2 .flt { margin: -6px 0; font-weight: 500; font-size: var(--f-xs); }
+  .card > h2 .flt.on { width: auto; padding: 0 8px; gap: 5px; color: var(--acc); background: var(--surface-2); }
+  .card > h2 .flt.on svg { color: var(--acc); }
   .lead { color: var(--text-2); font-size: var(--f-sm); margin: 0 0 var(--s3); }
   .seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r2); flex-wrap: wrap; }
   .seg button { height: 26px; padding: 0 10px; background: none; color: var(--text-2); border-radius: 7px; font-size: var(--f-xs); }
@@ -522,12 +526,12 @@
         <div id="brainsNow" class="muted" style="margin-top:var(--s2)"></div>
       </div>
       <div class="card">
-        <h2><i data-i="globe"></i>Сайты</h2>
+        <h2><i data-i="globe"></i>Сайты<span class="grow"></span><button class="quiet icon sm flt" data-flt="site" title="Какие показывать" aria-label="Фильтр"></button></h2>
         <input id="brainOrder" type="hidden">
         <div id="brainList" class="blist" data-g="site"></div>
       </div>
       <div class="card">
-        <h2><i data-i="key-round"></i>По ключу</h2>
+        <h2><i data-i="key-round"></i>По ключу<span class="grow"></span><button class="quiet icon sm flt" data-flt="key" title="Какие показывать" aria-label="Фильтр"></button></h2>
         <div id="keyList" class="blist" data-g="key"></div>
       </div>
       <!-- настройки сайтов: вставляются под строку сайта в списке («…» - «Настройки сайта»). Пока они есть у Qwen;

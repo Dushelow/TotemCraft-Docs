@@ -148,7 +148,7 @@ async function chooseLogin(el, site, align) {
   const free = A.list.filter((a) => !on.includes(a.id));
   if (A.list.length === 1 && !used('main') && !on.length) return loginAct(() => T.siteLogin(site, 'main'), el);
   const items = [...free.map((a) => ({ id: a.id, label: a.label, color: a.color, letter: a.label[0], sub: used(a.id) ? `уже вошёл на ${used(a.id)} ${used(a.id) === 1 ? 'сайте' : 'сайтах'}` : 'ещё нигде не входил' })),
-    ...(free.length ? [{ sep: true }] : []), { id: 'new', label: 'Новый аккаунт', muted: true }];
+    ...(free.length ? [{ sep: true }] : []), { id: 'new', label: 'Добавить аккаунт', plus: true }];
   const id = await popMenu(el, items, align);
   if (id) loginAct(() => T.siteLogin(site, id), el);
 }
@@ -167,8 +167,8 @@ function paintAccPill() {
   if (!accs.length) return chooseLogin($('accPill'), cur.id);
   const A = st.accounts, free = A.list.filter((a) => !accs.includes(a.id));
   const items = [...accs.map((id) => { const a = accById(id); return { id: 'use:' + id, label: a.label, color: a.color, on: id === cur.acc }; }),
-    { sep: true }, ...free.map((a) => ({ id: 'login:' + a.id, label: `Войти как ${a.label}`, color: a.color, letter: a.label[0] })), { id: 'login:new', label: 'Ещё аккаунт', muted: true },
-    { sep: true }, { id: 'all', label: 'Все аккаунты', muted: true }];
+    { sep: true }, ...free.map((a) => ({ id: 'login:' + a.id, label: `Войти как ${a.label}`, color: a.color, letter: a.label[0] })), { id: 'login:new', label: 'Добавить аккаунт', plus: true },
+    { sep: true }, { id: 'all', label: 'Управление аккаунтами', muted: true }];
   const r = await popMenu($('accPill'), items);
   if (!r) return;
   if (r === 'all') return goSection('accounts');
@@ -626,28 +626,47 @@ function brainItems() {
 function rowHtml(x) {
   const S = x.site;
   const st1 = S ? (S.captcha ? ['bad', 'просит проверку'] : S.busy ? ['ok', 'работает'] : S.logged ? ['ok', 'вошёл'] : ['', 'нет входа']) : x.has ? ['ok', 'ключ есть'] : ['', 'нет ключа'];
-  const accs = S && (S.accs || []).length && (S.id !== 'qwen' || S.accs.length > 1) ? `<span class="accs">${S.accs.map((a) => accAv(accById(a))).join('')}</span>` : '';
+  // аватарки аккаунтов - только при входе: программа помнит вход, а сайт вышел - иначе «О» рядом с «нет входа»
+  const accs = S && S.logged && (S.accs || []).length && (S.id !== 'qwen' || S.accs.length > 1) ? `<span class="accs">${S.accs.map((a) => accAv(accById(a))).join('')}</span>` : '';
   const main = S ? (S.captcha ? `<button class="pri sm" data-a="work">Пройти проверку</button>` : S.logged ? `<button class="sm" data-a="work">Открыть</button>` : `<button class="pri sm" data-a="login">Войти</button>`)
     : `<button class="${x.has ? '' : 'pri'} sm" data-a="key">Ключ</button>`;
   const keyBox = x.key && keyOpen.has(x.id) ? `<div class="bkey"><div class="row"><input class="grow" data-key="${x.id}" placeholder="${x.has ? 'вставьте новый ключ' : 'вставьте ключ'}" aria-label="Ключ"><select style="width:42%" data-model="${x.id}" aria-label="Модель"></select></div><div class="muted" data-mnote="${x.id}"></div></div>` : '';
   // настройки сайта: у Qwen - свои (режимы, модели, проект); у остальных - честно, что настроек в программе пока нет
   const sp = S && siteOpen.has(S.id) ? (S.id === 'qwen' ? '<div data-spslot="qwen"></div>'
-    : `<div class="spanel"><p class="muted" style="margin:0 0 var(--s2)">Режим и модель выбираются на самом сайте.</p><button class="sm" data-a="mine">${icon('user', 14)}Открыть своё окно («Вы»)</button></div>`) : '';
+    : `<div class="spanel"><p class="muted" style="margin:0">Режим и модель выбираются на самом сайте.</p></div>`) : '';
   return `<div class="brow ${x.on ? '' : 'off'}" data-b="${x.id}" data-on="${x.on ? 1 : 0}"><span class="grip ${x.on ? '' : 'no'}">${icon('grip-vertical', 14)}</span>
     <button class="mini ${x.on ? 'on' : ''}" data-a="use" role="switch" aria-checked="${x.on}" title="${x.on ? 'Боты спрашивают эту нейросеть' : 'Боты её не спрашивают'}"></button>
     <span class="bn">${esc(x.key ? x.name.replace(/ по ключу$/, "") : x.name)}${accs}<span class="bst ${st1[0]}">${st1[1]}</span></span>${main}<button class="quiet icon sm" data-a="menu" title="Ещё" aria-label="Ещё">${icon('ellipsis', 16)}</button></div>${keyBox}${sp}`;
 }
+// Фильтр списков (значок в заголовке карточки): какие строки показывать. Порядок не меняется - он и есть очередь,
+// в которой боты спрашивают нейросети; лишние строки только прячутся. Выбор помнится в этом окне программы.
+const FLT = { site: [['all', 'Все'], ['on', 'Включённые'], ['in', 'Со входом'], ['out', 'Без входа']], key: [['all', 'Все'], ['on', 'Включённые'], ['has', 'С ключом']] };
+const flt = { site: 'all', key: 'all' };
+try { Object.assign(flt, JSON.parse(localStorage.getItem('brainFilter') || '{}')); } catch {}
+const pass = (x) => { const f = flt[x.key ? 'key' : 'site']; return f === 'on' ? x.on : f === 'in' ? !!(x.site && x.site.logged) : f === 'out' ? !(x.site && x.site.logged) : f === 'has' ? x.has : true; };
+function paintFlt() {
+  document.querySelectorAll('[data-flt]').forEach((b) => { const g = b.dataset.flt, v = flt[g], lab = (FLT[g].find((o) => o[0] === v) || [])[1] || '';
+    b.classList.toggle('on', v !== 'all'); b.innerHTML = icon('filter', 15) + (v !== 'all' ? `<span>${lab}</span>` : ''); });
+}
+document.querySelectorAll('[data-flt]').forEach((b) => { b.onclick = async () => {
+  const g = b.dataset.flt, r = await popMenu(b, FLT[g].map(([id, label]) => ({ id, label, on: flt[g] === id })), 'right');
+  if (!r) return;
+  flt[g] = r; try { localStorage.setItem('brainFilter', JSON.stringify(flt)); } catch {}
+  paintFlt(); brainSig = ''; renderBrainList();
+}; });
+paintFlt();
 function renderBrainList() {
   const boxes = [$('brainList'), $('keyList')]; if (!boxes[0] || !st.brains) return;
   if (boxes.some((b) => b.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName))) return;   // печатают ключ или настройку
   if (boxes.some((b) => b.querySelector('.lift'))) return;   // тащат строку - не перерисовывать под рукой
   const items = brainItems();
-  const sig = JSON.stringify([items.map((x) => [x.id, x.on, x.has, x.site && [x.site.logged, x.site.busy, x.site.captcha, x.site.accs]]), st.accounts, [...keyOpen], [...siteOpen]]);
+  const sig = JSON.stringify([items.map((x) => [x.id, x.on, x.has, x.site && [x.site.logged, x.site.busy, x.site.captcha, x.site.accs]]), st.accounts, [...keyOpen], [...siteOpen], flt]);
   if (sig === brainSig) return;
   brainSig = sig;
   $('siteSettings').appendChild($('sp-qwen'));   // настройки Qwen - живой блок: убрать перед перерисовкой, иначе пропадёт
-  $('brainList').innerHTML = items.filter((x) => !x.key).map(rowHtml).join('');
-  $('keyList').innerHTML = items.filter((x) => x.key).map(rowHtml).join('');
+  const none = '<div class="muted" style="padding:var(--s2) 0">Ничего нет</div>';
+  $('brainList').innerHTML = items.filter((x) => !x.key && pass(x)).map(rowHtml).join('') || none;
+  $('keyList').innerHTML = items.filter((x) => x.key && pass(x)).map(rowHtml).join('') || none;
   const slot = document.querySelector('[data-spslot="qwen"]'); if (slot) slot.replaceWith($('sp-qwen'));
   for (const k of keyOpen) loadKeyModels(k);
 }
@@ -687,7 +706,6 @@ for (const L of ['brainList', 'keyList']) $(L).addEventListener('click', async (
   const id = row.dataset.b, x = brainItems().find((y) => y.id === id), S = x.site, on = curOn();
   const a = t.dataset.a;
   if (a === 'use') flip(() => saveOrder(combine(x.on ? on.filter((y) => y !== id) : on.concat(id))));
-  if (a === 'mine') openSite(S.id, 'mine');
   if (a === 'work') openSite(S.id, 'work');
   if (a === 'login') chooseLogin(t, S.id, 'right');
   if (a === 'key') { keyOpen.has(id) ? keyOpen.delete(id) : keyOpen.add(id); brainSig = ''; if (document.activeElement) document.activeElement.blur(); renderBrainList(); const inp = $('keyList').querySelector(`[data-key="${id}"]`); if (inp) inp.focus(); }
@@ -736,23 +754,25 @@ for (const L of ['brainList', 'keyList']) $(L).addEventListener('pointerdown', (
     row.style.transition = 'transform .18s cubic-bezier(.22,1,.36,1)'; row.style.transform = `translateY(${target}px)`;
     setTimeout(() => {
       rows.forEach((r) => { r.style.transition = ''; r.style.transform = ''; }); row.classList.remove('lift');
-      if (to !== from) { const ids = rows.map((r) => r.dataset.b); ids.splice(to, 0, ids.splice(from, 1)[0]); saveOrder(combine(ids.concat(curOn().filter((x) => !ids.includes(x))))); }
+      if (to !== from) {
+        // видимые строки встают по новому порядку на свои же места; спрятанные фильтром и другой список не двигаются
+        const ids = rows.map((r) => r.dataset.b); ids.splice(to, 0, ids.splice(from, 1)[0]);
+        const seen = new Set(ids); let k = 0;
+        saveOrder(combine(curOn().map((x) => (seen.has(x) ? ids[k++] : x))));
+      }
     }, 180);
   };
   row.addEventListener('pointermove', move); row.addEventListener('pointerup', up); row.addEventListener('pointercancel', up);
 });
 // «…» у сайта: всё, что нужно реже главной кнопки
+// «…» у сайта - только то, чего нет в самой строке («Войти» / «Открыть» - кнопка строки)
 async function siteMenu(el, id) {
   const sObj = (st.siteList || []).find((x) => x.id === id) || {};
-  const items = [{ id: 'set', label: siteOpen.has(id) ? 'Скрыть настройки сайта' : 'Настройки сайта' }, { sep: true }, { id: 'work', label: 'Открыть окно бота' }, { id: 'mine', label: 'Открыть своё окно («Вы»)' }, { id: 'test', label: 'Проверить, отвечает ли' },
-    { sep: true }, { id: 'more', label: sObj.logged ? 'Войти ещё одним аккаунтом' : 'Войти аккаунтом...' },
-    ...(id !== 'qwen' && !sObj.logged ? [{ id: 'mark', label: 'Уже вошёл прямо в окне', muted: true }] : [])];
+  const items = [{ id: 'set', label: siteOpen.has(id) ? 'Скрыть настройки сайта' : 'Настройки сайта' },
+    ...(sObj.logged ? [{ id: 'more', label: 'Добавить аккаунт' }] : [])];
   const r = await popMenu(el, items, 'right');
   if (r === 'set') { siteOpen.has(id) ? siteOpen.delete(id) : siteOpen.add(id); brainSig = ''; renderBrainList(); }
-  if (r === 'work' || r === 'mine') openSite(id, r);
   if (r === 'more') chooseLogin(el, id, 'right');
-  if (r === 'mark') act(() => T.siteMarkLogged(id), el, 'отмечено: вошёл');
-  if (r === 'test') act(async () => { const x = id === 'qwen' ? (await T.qwenState()).loggedIn ? 'Qwen: вход выполнен' : 'Qwen: нужен вход' : await T.siteTest(id); toast(x, /ошибка|нужен/.test(x) ? 'bad' : 'ok'); }, el);
 }
 // Заполнить выпадающий список моделей ответом 'brain-models'. Сохранённой модели нет у сервиса - оставить её с пометкой,
 // чтобы человек видел и выбрал другую (молча подменять нельзя: бот вдруг станет думать иначе)

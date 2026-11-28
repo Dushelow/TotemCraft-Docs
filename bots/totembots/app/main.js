@@ -521,6 +521,10 @@ async function checkLogins() {
   const within = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(undefined), ms))]);
   await Promise.all(Object.entries(qwenViews).map(async ([a, v]) => { try { const x = await within(v.webContents.executeJavaScript('!!localStorage.getItem("token")'), 3000); if (x !== undefined) siteLogged[accounts.key('qwen', a)] = x; } catch {} }));
   await Promise.all(Object.entries(viewInfo).map(async ([k, x]) => { try { const v = await within(webChat(x.site, x.acc).loggedIn(), 3000); if (v !== undefined) siteLogged[k] = v; } catch {} }));
+  // вошли прямо в окне сайта (не через браузер) - программа замечает сама, отмечать вручную не нужно (было «Уже вошёл
+  // прямо в окне» в меню): без отметки бот этим аккаунтом не думал
+  for (const [k, x] of Object.entries(viewInfo)) if (siteLogged[k] === true && !accounts.isLogged(x.site, x.acc)) accounts.markLogged(x.site, x.acc, true);
+  for (const a of Object.keys(qwenViews)) if (a !== 'main' && siteLogged[accounts.key('qwen', a)] === true && !accounts.isLogged('qwen', a)) accounts.markLogged('qwen', a, true);
   updateOverlay().catch(() => {});
 }
 setInterval(checkLogins, 10000);

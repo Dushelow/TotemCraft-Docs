@@ -67,7 +67,7 @@ window.overlay.onStatus((t) => {
 });
 let accsNow = [];
 // Аккаунты, которых на сайте ещё нет: «войти как» (у них свой браузер со входом в Google - на сайте только выбрать
-// аккаунт). Есть такие - главная кнопка становится «Новый аккаунт», нет - «Войти через <браузер>» (новичок).
+// аккаунт). Есть такие - главная кнопка становится «Другой аккаунт», нет - «Войти через <браузер>» (новичок).
 function paintAccs(list) {
   accsNow = list;
   const E = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -87,7 +87,7 @@ $('accs').onclick = (e) => { const b = e.target.closest('[data-acc]'); if (b) do
 
 // главная кнопка называет браузер (выбор браузера - один, в «Аккаунтах»)
 let br = { list: [], current: '' };
-function paintLogin() { $('login').textContent = accsNow.length ? 'Новый аккаунт' : br.short ? `Войти через ${br.short}` : 'Войти через браузер'; }
+function paintLogin() { $('login').textContent = accsNow.length ? 'Другой аккаунт' : br.short ? `Войти через ${br.short}` : 'Войти через браузер'; }
 async function showBrowser(r) { br = r || await window.overlay.browsers(); if (!$('login').disabled) paintLogin(); }
 window.overlay.onBrowserChanged((r) => showBrowser(r));   // сменили в «Аккаунтах»
 showBrowser();
