@@ -2,6 +2,8 @@ const $ = (id) => document.getElementById(id);
 const T = window.totem;
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 let selected = '';
+// черновик характера: ушли на другую вкладку, не сохранив, - текст не пропадает (было: молча терялся)
+const personaDraft = new Map();
 let st = null;              // последнее состояние из программы
 const botTab = new Map();   // ник -> открытая вкладка карточки
 const showPass = new Set();
@@ -50,6 +52,14 @@ function toast(text, kind = '', undo) {
 // системные окна с возвратом фокуса (иначе поля ввода «мертвеют» после confirm в Electron)
 function ask(t) { const r = window.confirm(t); try { T.refocus(); } catch {} return r; }
 function tell(t) { window.alert(t); try { T.refocus(); } catch {} }
+// вход через браузер идёт долго (человек входит сам): кнопку, которая его начала, на это время делаем «Отменить
+// вход» - иначе отменить можно было только закрыв браузер
+async function loginAct(fn, btn) {
+  if (!btn) return act(fn, null);
+  const html = btn.innerHTML, old = btn.onclick;
+  btn.innerHTML = icon('x', 14) + 'Отменить вход'; btn.classList.add('ghost'); btn.onclick = (e) => { e.stopPropagation(); T.loginCancel(); };
+  try { return await act(fn, null); } finally { btn.innerHTML = html; btn.classList.remove('ghost'); btn.onclick = old; }
+}
 async function act(fn, btn, okText, undo) {
   if (btn) { btn.classList.add('loading'); btn.disabled = true; }
   try { const r = await fn(); if (okText && okText !== 'сохранено') toast(okText, 'ok', undo); await refresh(); return r; }   // «сохранено» на каждое изменение - шум: сохраняется само
@@ -136,11 +146,11 @@ async function chooseLogin(el, site, align) {
   const on = (A.sites || {})[site] || [];
   const used = (id) => Object.values(A.sites || {}).filter((arr) => arr.includes(id)).length;
   const free = A.list.filter((a) => !on.includes(a.id));
-  if (A.list.length === 1 && !used('main') && !on.length) return act(() => T.siteLogin(site, 'main'), el);
+  if (A.list.length === 1 && !used('main') && !on.length) return loginAct(() => T.siteLogin(site, 'main'), el);
   const items = [...free.map((a) => ({ id: a.id, label: a.label, color: a.color, letter: a.label[0], sub: used(a.id) ? `уже вошёл на ${used(a.id)} ${used(a.id) === 1 ? 'сайте' : 'сайтах'}` : 'ещё нигде не входил' })),
     ...(free.length ? [{ sep: true }] : []), { id: 'new', label: 'Новый аккаунт', muted: true }];
   const id = await popMenu(el, items, align);
-  if (id) act(() => T.siteLogin(site, id), el);
+  if (id) loginAct(() => T.siteLogin(site, id), el);
 }
 function paintAccPill() {
   // всегда на одном месте - полоса не прыгает; у Qwen пока один аккаунт - значок неактивный, с подсказкой
@@ -166,7 +176,7 @@ function paintAccPill() {
   if (r === 'all') return goSection('accounts');
   const [k, id] = r.split(':');
   if (k === 'use') act(async () => { await T.accUse({ site: cur.id, id }); await refresh(); });
-  if (k === 'login') act(() => T.siteLogin(cur.id, id), $('accPill'));
+  if (k === 'login') loginAct(() => T.siteLogin(cur.id, id), null);
 };
 $('moreSites').onclick = async () => {
   const rest = (st.siteList || []).filter((s) => !tabShown(s));
@@ -203,16 +213,17 @@ $('accAdd').onclick = async () => {
   const b = $('accAdd');
   const how = await popMenu(b, [{ id: 'google', label: 'Через Google', sub: 'войти один раз - потом выбирать на любом сайте' },
     { id: 'site', label: 'На сайте, любым способом', sub: 'почта и пароль, Apple, Microsoft, GitHub...' }]);
-  if (how === 'google') act(async () => { const r = await T.accCreateGoogle(); if (r && r.ok) accOpenId = r.id; }, b);
+  if (how === 'google') loginAct(async () => { const r = await T.accCreateGoogle(); if (r && r.ok) accOpenId = r.id; }, b);
   if (how === 'site') {
     const site = await popMenu(b, (st.siteList || []).filter((s) => s.id !== 'qwen').map((s) => ({ id: s.id, label: s.name })));
-    if (site) act(() => T.siteLogin(site, 'new'), b);
+    if (site) loginAct(() => T.siteLogin(site, 'new'), b);
   }
 };
 $('accList').addEventListener('keydown', (e) => {
   if (e.target.dataset.f !== 'accName') return;
   if (e.key === 'Enter') e.target.blur();
-  if (e.key === 'Escape') { accEdit = ''; accSig = ''; renderAccounts(); }
+  // Esc - отменить: сначала снять фокус (иначе список не перерисуется и поле ввода останется)
+  if (e.key === 'Escape') { accEdit = ''; accSig = ''; e.target.blur(); renderAccounts(); }
 });
 $('accList').addEventListener('focusout', (e) => { if (e.target.dataset.f === 'accName' && accEdit) { const id = accEdit, label = e.target.value.trim(); accEdit = ''; accSig = ''; if (label) act(() => T.accRename({ id, label }), null, 'сохранено'); else renderAccounts(); } });
 $('accList').addEventListener('click', (e) => {
@@ -403,7 +414,7 @@ function botCard(b) {
   const power = off && !st.running ? '' : off ? `<button data-a="start" class="go sm" title="Зайти на сервер">${icon('play', 14)}Включить</button>`
     : `<button data-a="stop" class="ghost sm" title="Бот выйдет с сервера">${icon('power', 14)}Выключить</button>`;
   const head = `<div class="bothead"><div class="ava">${esc(b.name[0] || '?').toUpperCase()}<span class="dot ${on ? 'ok' : conn ? 'warn pulse' : ''}"></span></div>
-    <div class="grow"><div class="nm">${esc(b.name)}</div><div class="sub">${esc(where)}</div></div>${power}<label class="sw" title="${b.pick ? 'Запускается кнопкой «Старт» и при автозапуске' : 'Кнопкой «Старт» не запускается: включить можно в карточке'}"><input type="checkbox" data-pick="${esc(b.name)}" ${b.pick ? 'checked' : ''}><span class="tr"><span class="th"></span></span><span class="sl">Запускать</span></label></div>`;
+    <div class="grow"><div class="nm">${esc(b.name)}</div><div class="sub">${esc(where)}</div></div>${power}<label class="sw" title="${b.pick ? 'Запускается кнопкой «Старт» и при автозапуске' : 'Кнопкой «Старт» не запускается: включить можно в карточке'}"><input type="checkbox" data-pick="${esc(b.name)}" ${b.pick ? 'checked' : ''}><span class="tr"><span class="th"></span></span><span class="sl">Запускать</span></label><span class="bchev" aria-hidden="true">${icon(b.name === selected ? 'chevron-up' : 'chevron-down', 16)}</span></div>`;
   const stats = on ? `<div class="meters">${meter('heart', s.health, 'здоровье')}${meter('drumstick', s.food, 'еда')}
     <div class="doing">${icon(s.mode === 'paused' ? 'circle-pause' : s.mode === 'hold' ? 'hand' : s.mode === 'follow' ? 'footprints' : 'activity', 14)}<b>${esc(doingText(s, on))}</b></div></div>` : '';
   // поручение: шаги с отметками - видно, где бот и что не вышло; продолжить и отменить - тут же
@@ -449,8 +460,8 @@ function botCard(b) {
     <label>Мобы</label>
     <div class="seg">${[['defend', 'Защищать', 'shield'], ['flee', 'Убегать ко мне', 'footprints'], ['off', 'Не трогать', 'hand']].map(([v, t, ic]) => `<button data-a="combat" data-v="${v}" class="${b.combat === v ? 'on' : ''}">${icon(ic, 13)}${t}</button>`).join('')}</div>`;
   if (tab === 'persona') body = `
-    <label>Характер (после сохранения начнётся новый чат)</label><textarea data-f="persona" rows="8">${esc(b.persona || '')}</textarea>
-    <div class="row" style="margin-top:var(--s3)"><button data-a="savePersona" class="pri">${icon('check', 14)}Сохранить характер</button></div>`;
+    <label>Характер (после сохранения начнётся новый чат)</label><textarea data-f="persona" rows="8">${esc(personaDraft.has(b.name) ? personaDraft.get(b.name) : b.persona || '')}</textarea>
+    <div class="row" style="margin-top:var(--s3)"><button data-a="savePersona" class="pri">${icon('check', 14)}Сохранить характер</button>${personaDraft.has(b.name) ? `<button data-a="dropPersona" class="ghost">Отменить правку</button><span class="muted">не сохранено</span>` : ''}</div>`;
   if (tab === 'map') body = `<div data-f="mapslot"></div>`;
   if (tab === 'brainv') {
     // своё правило при лимите и свой голос - поверх общих настроек; по умолчанию «как в общих»
@@ -504,7 +515,11 @@ $('bots').addEventListener('click', (e) => {
   const card = e.target.closest('.bot');
   if (!card) return;
   const name = card.dataset.name, t = e.target.closest('[data-a]'), a = t && t.dataset.a;
-  if (!a) { if (selected !== name) { selected = name; lastHtml = ''; renderBots(); } return; }
+  if (!a) {
+    // раскрытая карточка: нажатие на её шапку сворачивает (было: свернуть можно было только раскрыв другую)
+    if (selected === name) { if (e.target.closest('.bothead') && !e.target.closest('input,label,button,select')) { selected = ''; lastHtml = ''; renderBots(); } return; }
+    selected = name; lastHtml = ''; renderBots(); return;
+  }
   const f = (n) => card.querySelector(`[data-f="${n}"]`);
   const re = () => { lastHtml = ''; };
   if (a === 'tab') { botTab.set(name, t.dataset.v); re(); renderBots(); return; }
@@ -543,7 +558,8 @@ $('bots').addEventListener('click', (e) => {
   if (a === 'combat') act(async () => { await T.botCombat({ name, combat: t.dataset.v }); re(); });
   if (a === 'limit') act(async () => { await T.botLimit({ name, policy: t.dataset.v }); re(); }, null, 'сохранено');
   if (a === 'newchat') act(() => T.botNewChat(name), t, 'начнётся новый чат');
-  if (a === 'savePersona') act(async () => { await T.botPersona({ name, persona: f('persona').value }); f('persona').blur(); re(); }, t, 'характер сохранён');
+  if (a === 'savePersona') act(async () => { await T.botPersona({ name, persona: f('persona').value }); personaDraft.delete(name); f('persona').blur(); re(); }, t, 'характер сохранён');
+  if (a === 'dropPersona') { personaDraft.delete(name); re(); renderBots(); }
   if (a === 'remove' && ask(`Удалить бота ${name}? Пароль его аккаунта на сервере забудется.`)) act(() => T.botRemove(name), t);
 });
 // тумблер «в запуске» в карточке бота
@@ -564,12 +580,16 @@ $('bots').addEventListener('change', (e) => {
   const voice = f === 'vname' && vn ? vn.value : '';
   act(async () => { await T.botVoice({ name, voice: provider ? { provider, voice } : null }); lastHtml = ''; await refresh(); }, null, 'голос бота сохранён');
 });
+$('bots').addEventListener('input', (e) => { if (e.target.dataset.f === 'persona') { const n = e.target.closest('.bot').dataset.name; const had = personaDraft.has(n); personaDraft.set(n, e.target.value); if (!had) { const row = e.target.parentElement.querySelector('[data-a=savePersona]').parentElement; row.insertAdjacentHTML('beforeend', '<button data-a="dropPersona" class="ghost">Отменить правку</button><span class="muted">не сохранено</span>'); } } });
 $('bots').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.dataset.f === 'order') { e.preventDefault(); e.target.closest('.bot').querySelector('[data-a="order"]').click(); }
 });
 function addOpen(open) { $('addBox').style.display = open ? '' : 'none'; $('addToggle').style.display = open ? 'none' : ''; if (open) $('newName').focus(); }
 $('addToggle').onclick = () => addOpen(true);
-$('newName').addEventListener('keydown', (e) => { if (e.key === 'Escape') addOpen(false); if (e.key === 'Enter') $('add').click(); });
+$('newName').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('add').click(); });
+// отменить добавление: кнопка «Отмена» или Esc в любом поле формы (было: только Esc в поле ника)
+$('addCancel').onclick = () => { $('newName').value = ''; $('newPersona').value = ''; addOpen(false); };
+$('addBox').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('addCancel').click(); });
 $('add').onclick = () => act(async () => {
   const name = $('newName').value.trim();
   if (!name) throw new Error('впишите ник');
@@ -623,7 +643,7 @@ $('brainList').addEventListener('click', async (e) => {
   if (a === 'use') saveOrder(x.on ? on.filter((y) => y !== id) : on.concat(id));
   if (a === 'work') openSite(S.id, 'work');
   if (a === 'login') { if (S.id === 'qwen') act(() => T.siteLogin('qwen'), t); else chooseLogin(t, S.id, 'right'); }
-  if (a === 'key') { keyOpen.has(id) ? keyOpen.delete(id) : keyOpen.add(id); brainSig = ''; renderBrainList(); const inp = $('brainList').querySelector(`[data-key="${id}"]`); if (inp) inp.focus(); }
+  if (a === 'key') { keyOpen.has(id) ? keyOpen.delete(id) : keyOpen.add(id); brainSig = ''; if (document.activeElement) document.activeElement.blur(); renderBrainList(); const inp = $('brainList').querySelector(`[data-key="${id}"]`); if (inp) inp.focus(); }
   if (a === 'menu') {
     if (S) return siteMenu(t, S.id);
     const r = await popMenu(t, [{ id: 'url', label: 'Где взять ключ' }, ...(x.has ? [{ id: 'del', label: 'Удалить ключ', muted: true }] : [])], 'right');
@@ -1137,6 +1157,8 @@ function lifeClose() {
   setTimeout(() => { if (!LIFE.open && LIFE.wrap.isConnected) LIFE.wrap.remove(); lastHtml = ''; renderBots(); }, 220);
 }
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && LIFE.open) lifeClose(); });
+// Esc вне полей ввода - свернуть раскрытую карточку бота
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !LIFE.open && selected && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) { selected = ''; lastHtml = ''; renderBots(); } });
 setInterval(() => { if (LIFE.open) mapFetch(); }, 2000);
 // живой вид: кадр раз в ~0,4 с, пока окно открыто
 setInterval(async () => {

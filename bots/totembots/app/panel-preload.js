@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('totem', {
   accForget: call('acc-forget'),
   accCreateGoogle: call('acc-create-google'),
   stripH: call('strip-h'),
+  loginCancel: call('login-cancel'),
   limitPolicy: call('limit-policy'),
   botLimit: call('bot-limit'),
   botVoice: call('bot-voice'),

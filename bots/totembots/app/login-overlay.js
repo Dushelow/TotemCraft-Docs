@@ -5,6 +5,7 @@ let site = '', name = '';
 const busy = (on, text) => {
   $('login').disabled = on;
   if (on) $('login').innerHTML = '<span class="spin"></span>Войдите в открывшемся браузере'; else paintLogin();
+  $('cancelRow').hidden = !on;   // пока открыт браузер входа - его можно закрыть отсюда
   if (text !== undefined) { $('status').textContent = text; $('status').className = ''; }
 };
 // картинка готова к показу (раскодирована), но не дольше 150 мс - иначе показываем без неё
@@ -80,6 +81,8 @@ async function doLogin(id) {
   busy(false);
 }
 $('login').onclick = () => doLogin(accsNow.length ? 'new' : '');
+$('cancel').onclick = () => window.overlay.cancel();
+$('cancel').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); window.overlay.cancel(); } };
 $('accs').onclick = (e) => { const b = e.target.closest('[data-acc]'); if (b) doLogin(b.dataset.acc); };
 
 // главная кнопка называет браузер (выбор браузера - один, в «Аккаунтах»)

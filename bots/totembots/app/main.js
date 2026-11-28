@@ -10,7 +10,7 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 const fs = require('fs');
 const crypto = require('crypto');
-const { loginViaChrome, listBrowsers, findChrome } = require('./chrome-login');
+const { loginViaChrome, listBrowsers, findChrome, cancelLogin } = require('./chrome-login');
 const { QwenBridge } = require('./qwen-bridge');
 const { TotemBot } = require('./bot');
 const { Brain, DEFAULT_PERSONA } = require('./brain');
@@ -451,6 +451,7 @@ ipcMain.handle('acc-create-google', async () => {
     return { ok: true, id: a.id };
   } catch (e) { dropAccount(a.id); status('Аккаунт не добавлен: ' + e.message); return { ok: false, error: e.message }; }
 });
+ipcMain.handle('login-cancel', () => cancelLogin());
 ipcMain.handle('strip-h', (_e, h) => { const v = h > 50 ? 68 : 42; if (v !== TAB_H) { TAB_H = v; layout(); } return TAB_H; });
 
 // Окна лежат друг на друге: показанное - сверху, остальные продолжают работать (бот отвечает и в скрытом окне).

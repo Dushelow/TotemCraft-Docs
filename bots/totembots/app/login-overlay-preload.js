@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('overlay', {
   login: (site, id) => ipcRenderer.invoke('overlay-login', site, id),
   browsers: () => ipcRenderer.invoke('browsers'),
+  cancel: () => ipcRenderer.invoke('login-cancel'),
   browserSet: (exe) => ipcRenderer.invoke('browser-set', exe),
   browserPick: () => ipcRenderer.invoke('browser-pick'),
   onBrowserChanged: (cb) => ipcRenderer.on('browser-changed', (_e, r) => cb(r)),

@@ -93,6 +93,10 @@ async function googleAccounts() {
  * opts.exe - браузер аккаунта; opts.keep - профиль постоянный (аккаунты, 29.11): вход, что уже есть в нём, берётся
  * сразу (окно браузера мелькнёт и закроется), а не «выйдите и войдите заново».
  */
+// идущий сейчас вход: его браузер (отменить - закрыть браузер, вход завершится ошибкой «отменён»)
+let current = null, cancelled = false;
+function cancelLogin() { if (!current) return false; cancelled = true; try { current.kill(); } catch {} return true; }
+
 async function loginViaChrome(profileDir, onStatus, siteId = 'qwen', opts = {}) {
   const S = SITES[siteId];
   const own = opts.exe || process.env.TOTEMBOTS_BROWSER;   // браузер аккаунта или общий («Браузер для входа»)
@@ -115,6 +119,7 @@ async function loginViaChrome(profileDir, onStatus, siteId = 'qwen', opts = {}) 
     '--no-first-run', '--no-default-browser-check', '--disable-sync', '--disable-search-engine-choice-screen',
     '--disable-features=FedCm,SigninInterceptBubbleV2,ExplicitBrowserSigninUIOnDesktop',
     '--new-window', S.url], { detached: false, stdio: 'ignore' });
+  current = proc; cancelled = false;
   try {
     onStatus(`Войдите в ${S.name} в открывшемся окне Chrome`);
     const until = Date.now() + 10 * 60 * 1000;
@@ -124,7 +129,7 @@ async function loginViaChrome(profileDir, onStatus, siteId = 'qwen', opts = {}) 
     let first, seen = 0;
     while (Date.now() < until) {
       await sleep(2000);
-      if (proc.exitCode !== null) throw new Error(first ? 'Chrome закрыли - вход не менялся, остался прежний аккаунт' : 'Chrome закрыли до входа');
+      if (proc.exitCode !== null) throw new Error(cancelled ? 'вход отменён' : first ? 'Chrome закрыли - вход не менялся, остался прежний аккаунт' : 'Chrome закрыли до входа');
       let page;
       try { page = await sitePage(S.url, S.match); } catch { continue; }
       if (!page) continue;
@@ -149,7 +154,7 @@ async function loginViaChrome(profileDir, onStatus, siteId = 'qwen', opts = {}) 
     }
     throw new Error('не дождались входа за 10 минут');
   } finally {
-    proc.kill();
+    proc.kill(); if (current === proc) current = null;
   }
 }
 
@@ -263,4 +268,4 @@ async function loginViaFirefox(profileDir, onStatus, S, exe) {
   } finally { proc.kill(); }
 }
 
-module.exports = { loginViaChrome, findChrome: () => findChrome() || findFirefox(), listBrowsers, SITES, PORT };
+module.exports = { loginViaChrome, cancelLogin, findChrome: () => findChrome() || findFirefox(), listBrowsers, SITES, PORT };
