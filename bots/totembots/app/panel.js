@@ -153,20 +153,17 @@ async function chooseLogin(el, site, align) {
   if (id) loginAct(() => T.siteLogin(site, id), el);
 }
 function paintAccPill() {
-  // всегда на одном месте - полоса не прыгает; у Qwen пока один аккаунт - значок неактивный, с подсказкой
+  // всегда на одном месте - полоса не прыгает
   const v = st.view || {}, cur = (st.siteList || []).find((s) => s.id === v.site) || {}, pill = $('accPill');
   if (!st.accounts || !cur.id) return;
-  const qw = cur.id === 'qwen', a = accById(qw ? 'main' : cur.acc), logged = qw || (cur.accs || []).includes(cur.acc);
-  // у Qwen вместо стрелки - замок: сменить аккаунт здесь нельзя (было пустое место)
-  const chev = `<span class="chev">${icon(qw ? 'lock' : 'chevron-down', qw ? 11 : 13)}</span>`;
+  const a = accById(cur.acc), logged = (cur.accs || []).includes(cur.acc);
+  const chev = `<span class="chev">${icon('chevron-down', 13)}</span>`;
   const html = logged ? `${accAv(a)}${chev}` : `<span class="av" style="background:var(--surface-2)">${icon('user-plus', 13)}</span>${chev}`;
   if (pill.dataset.h !== html) { pill.dataset.h = html; pill.innerHTML = html; }
-  pill.classList.toggle('na', qw);
-  pill.title = qw ? 'У Qwen пока один аккаунт' : logged ? `${cur.name}: аккаунт ${a.label}. Сменить или добавить` : `${cur.name}: войти`;
+  pill.title = logged ? `${cur.name}: аккаунт ${a.label}. Сменить или добавить` : `${cur.name}: войти`;
 }$('accPill').onclick = async () => {
   const v = st.view || {}, cur = (st.siteList || []).find((s) => s.id === v.site); if (!cur) return;
   const accs = cur.accs || [];
-  if (cur.id === 'qwen') return;
   if (!accs.length) return chooseLogin($('accPill'), cur.id);
   const A = st.accounts, free = A.list.filter((a) => !accs.includes(a.id));
   const items = [...accs.map((id) => { const a = accById(id); return { id: 'use:' + id, label: a.label, color: a.color, on: id === cur.acc }; }),
@@ -629,7 +626,7 @@ function brainItems() {
 function rowHtml(x) {
   const S = x.site;
   const st1 = S ? (S.captcha ? ['bad', 'просит проверку'] : S.busy ? ['ok', 'работает'] : S.logged ? ['ok', 'вошёл'] : ['', 'нет входа']) : x.has ? ['ok', 'ключ есть'] : ['', 'нет ключа'];
-  const accs = S && S.id !== 'qwen' && (S.accs || []).length ? `<span class="accs">${S.accs.map((a) => accAv(accById(a))).join('')}</span>` : '';
+  const accs = S && (S.accs || []).length && (S.id !== 'qwen' || S.accs.length > 1) ? `<span class="accs">${S.accs.map((a) => accAv(accById(a))).join('')}</span>` : '';
   const main = S ? (S.captcha ? `<button class="pri sm" data-a="work">Пройти проверку</button>` : S.logged ? `<button class="sm" data-a="work">Открыть</button>` : `<button class="pri sm" data-a="login">Войти</button>`)
     : `<button class="${x.has ? '' : 'pri'} sm" data-a="key">Ключ</button>`;
   const keyBox = x.key && keyOpen.has(x.id) ? `<div class="bkey"><div class="row"><input class="grow" data-key="${x.id}" placeholder="${x.has ? 'вставьте новый ключ' : 'вставьте ключ'}" aria-label="Ключ"><select style="width:42%" data-model="${x.id}" aria-label="Модель"></select></div><div class="muted" data-mnote="${x.id}"></div></div>` : '';
@@ -692,7 +689,7 @@ for (const L of ['brainList', 'keyList']) $(L).addEventListener('click', async (
   if (a === 'use') flip(() => saveOrder(combine(x.on ? on.filter((y) => y !== id) : on.concat(id))));
   if (a === 'mine') openSite(S.id, 'mine');
   if (a === 'work') openSite(S.id, 'work');
-  if (a === 'login') { if (S.id === 'qwen') act(() => T.siteLogin('qwen'), t); else chooseLogin(t, S.id, 'right'); }
+  if (a === 'login') chooseLogin(t, S.id, 'right');
   if (a === 'key') { keyOpen.has(id) ? keyOpen.delete(id) : keyOpen.add(id); brainSig = ''; if (document.activeElement) document.activeElement.blur(); renderBrainList(); const inp = $('keyList').querySelector(`[data-key="${id}"]`); if (inp) inp.focus(); }
   if (a === 'menu') {
     if (S) return siteMenu(t, S.id);
@@ -748,7 +745,7 @@ for (const L of ['brainList', 'keyList']) $(L).addEventListener('pointerdown', (
 async function siteMenu(el, id) {
   const sObj = (st.siteList || []).find((x) => x.id === id) || {};
   const items = [{ id: 'set', label: siteOpen.has(id) ? 'Скрыть настройки сайта' : 'Настройки сайта' }, { sep: true }, { id: 'work', label: 'Открыть окно бота' }, { id: 'mine', label: 'Открыть своё окно («Вы»)' }, { id: 'test', label: 'Проверить, отвечает ли' },
-    ...(id !== 'qwen' ? [{ sep: true }, { id: 'more', label: sObj.logged ? 'Войти ещё одним аккаунтом' : 'Войти аккаунтом...' }] : []),
+    { sep: true }, { id: 'more', label: sObj.logged ? 'Войти ещё одним аккаунтом' : 'Войти аккаунтом...' },
     ...(id !== 'qwen' && !sObj.logged ? [{ id: 'mark', label: 'Уже вошёл прямо в окне', muted: true }] : [])];
   const r = await popMenu(el, items, 'right');
   if (r === 'set') { siteOpen.has(id) ? siteOpen.delete(id) : siteOpen.add(id); brainSig = ''; renderBrainList(); }
