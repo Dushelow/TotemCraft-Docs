@@ -25,7 +25,7 @@ spawn-limits:
   monsters: 25 # Default: 70 (текущее значение меньше стандарта на 64%)
   animals: 10 # Default: 10
   water-animals: 5 # Default: 5
-  water-ambient: 10 # Default: 20
+  water-ambient: 20 # Default: 20 (29.11.2026: было 10, фермы тропических рыб не работали)
   water-underground-creature: 3 # Default: 5
   axolotls: 5 # Default: 5
   ambient: 3 # Default: 15
