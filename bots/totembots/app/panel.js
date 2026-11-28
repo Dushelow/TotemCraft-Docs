@@ -148,7 +148,7 @@ function paintAccPill() {
   if (!st.accounts || !cur.id) return;
   const qw = cur.id === 'qwen', a = accById(qw ? 'main' : cur.acc), logged = qw || (cur.accs || []).includes(cur.acc);
   const chev = `<span class="chev">${icon('chevron-down', 13)}</span>`;   // и у Qwen (скрыта): ширина не прыгает
-  const html = logged ? `${accAv(a)}<span class="tx">${esc(a.label)}</span>${chev}` : `${icon('user-plus', 14)}<span class="tx">Войти</span>${chev}`;
+  const html = logged ? `${accAv(a)}${chev}` : `<span class="av" style="background:var(--surface-2)">${icon('user-plus', 13)}</span>${chev}`;
   if (pill.dataset.h !== html) { pill.dataset.h = html; pill.innerHTML = html; }
   pill.classList.toggle('na', qw);
   pill.title = qw ? 'У Qwen пока один аккаунт' : logged ? `${cur.name}: аккаунт ${a.label}. Сменить или добавить` : `${cur.name}: войти`;
@@ -197,7 +197,18 @@ function renderAccounts() {
   }).join('');
   const inp = $('accList').querySelector('[data-f="accName"]'); if (inp) { inp.focus(); inp.select(); }
 }
-$('accAdd').onclick = () => act(async () => { const r = await T.accCreateGoogle(); if (r && r.ok) accOpenId = r.id; }, $('accAdd'));
+// добавить аккаунт: через Google (один вход - потом выбираете его на любом сайте) или на сайте любым способом
+// (почта и пароль, Apple, Microsoft, GitHub...): аккаунт появится, когда вход получится
+$('accAdd').onclick = async () => {
+  const b = $('accAdd');
+  const how = await popMenu(b, [{ id: 'google', label: 'Через Google', sub: 'войти один раз - потом выбирать на любом сайте' },
+    { id: 'site', label: 'На сайте, любым способом', sub: 'почта и пароль, Apple, Microsoft, GitHub...' }]);
+  if (how === 'google') act(async () => { const r = await T.accCreateGoogle(); if (r && r.ok) accOpenId = r.id; }, b);
+  if (how === 'site') {
+    const site = await popMenu(b, (st.siteList || []).filter((s) => s.id !== 'qwen').map((s) => ({ id: s.id, label: s.name })));
+    if (site) act(() => T.siteLogin(site, 'new'), b);
+  }
+};
 $('accList').addEventListener('keydown', (e) => {
   if (e.target.dataset.f !== 'accName') return;
   if (e.key === 'Enter') e.target.blur();

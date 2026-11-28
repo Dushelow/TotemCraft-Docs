@@ -47,17 +47,17 @@
   button:active { transform: translateY(1px); }
   button.pri { background: var(--acc); color: #fff; } button.pri:hover { background: #6a6ff0; }
   /* строка настройки - первая в карточке без линии сверху; выпадающий список по содержимому */
-  .setrow.first { border-top: 0; padding-top: 0; }
+  .setrow.first { border-top: 0; }
   select.fit { width: auto; max-width: 60%; }
   .seg.nowrap { flex: none; flex-wrap: nowrap; white-space: nowrap; }
   .danger-zone { border-color: rgba(240,87,92,.35); }
   /* единый список нейросетей: перетаскивание, выключатель, статус, одна кнопка и «…» */
-  .brow { display: flex; align-items: center; gap: var(--s2); padding: 6px 0; border-top: 1px solid var(--line); background: var(--panel); }
+  .brow { display: flex; align-items: center; gap: var(--s2); min-height: 44px; padding: 6px 0; border-top: 1px solid var(--line); background: var(--panel); }
   .brow:first-child { border-top: 0; }
   .brow.off .bn { color: var(--text-3); }
   .brow .grip { flex: none; color: var(--text-3); cursor: grab; display: grid; place-items: center; width: 16px; }
   .brow .grip.no { visibility: hidden; }
-  .brow .bn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; font-weight: 500; overflow: hidden; white-space: nowrap; }
+  .brow .bn { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s2); font-weight: 500; overflow: hidden; white-space: nowrap; }
   .brow .bst { color: var(--text-3); font-size: var(--f-xs); font-weight: 400; }
   .brow .bst.ok { color: var(--ok); } .brow .bst.bad { color: var(--bad); }
   .brow.drag { opacity: .4; } .brow.over { box-shadow: inset 0 2px 0 var(--acc); }
@@ -69,16 +69,17 @@
   .av img, .av.ph { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
   .accrow { cursor: pointer; }
   .accrow:hover .nm { color: var(--acc-text); }
-  .accdet { padding: 0 0 var(--s3) 44px; }
-  .accdet .site1 { display: flex; align-items: center; justify-content: space-between; padding: 4px 0; }
+  .accdet { padding: 0 0 var(--s3) 44px; border-bottom: 1px solid var(--line); }
+  .accrow[aria-expanded="true"] { border-bottom: 0; }
+  .accdet .site1 { display: flex; align-items: center; justify-content: space-between; min-height: 36px; }
   /* аккаунты: значок у вкладки сайта, строки раздела «Аккаунты», кружки аккаунтов у сайтов */
-  .accpill { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; width: 150px; padding: 0 8px 0 3px; border-radius: 999px; background: var(--surface); color: var(--text); border: 1px solid var(--line-2); font-weight: 500; }
+  .accpill { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 2px; height: 28px; width: 46px; padding: 0 4px 0 3px; border-radius: 999px; background: var(--surface); color: var(--text); border: 1px solid var(--line-2); font-weight: 500; }
   .accpill:hover { background: var(--hover); }
-  .accpill .tx { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .accpill .tx { display: none; }
   .accpill .chev { flex: none; } .accpill.na .chev { visibility: hidden; }
   .av { flex: none; width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-size: 11px; font-weight: 600; }
   .av.lg { width: 32px; height: 32px; font-size: 14px; }
-  .accrow { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) 0; border-bottom: 1px solid var(--line); }
+  .accrow { display: flex; align-items: center; gap: var(--s3); min-height: 56px; padding: var(--s2) 0; border-bottom: 1px solid var(--line); }
   .accrow:last-child { border-bottom: 0; }
   .accrow .nm { font-weight: 500; }
   .accrow input { height: 28px; }
@@ -86,7 +87,8 @@
   .accs .av { width: 18px; height: 18px; font-size: 9px; }
   #nav button.icon { flex: 0 0 auto; padding: 0 10px; }
   /* строка настройки: подпись слева, выбор справа, своё меню (меню Windows выглядело чужим, 28.11) */
-  .setrow { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s2) 0; margin-bottom: var(--s3); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  /* строки настроек: одна линия между строками (было - линия сверху и снизу и отступ: двойные линии, пустоты) */
+  .setrow { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 44px; padding: 6px 0; border-top: 1px solid var(--line); }
   .setrow > span { color: var(--text); }
   button.pick { height: 28px; padding: 0 var(--s2); background: transparent; color: var(--text-2); gap: 4px; }
   button.pick:hover { background: var(--hover); color: var(--text); }
@@ -123,6 +125,11 @@
   .grow { flex: 1; min-width: 0; }
   .muted { color: var(--text-2); font-size: var(--f-xs); }
   .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r3); padding: var(--s4); margin-bottom: var(--s3); }
+  /* единый ритм: у последнего в карточке нет хвоста, пустые подсказки места не занимают, текст под строкой - с отступом */
+  .card > :last-child { margin-bottom: 0; }
+  .muted:empty, .lead:empty { display: none; }
+  .setrow + .muted, .setrow + p { margin-top: var(--s2) !important; }
+  .card h2 + .setrow { border-top: 0; }
   .card > h2, .card .h { display: flex; align-items: center; gap: var(--s2); margin: 0 0 var(--s2); font-size: var(--f-md); font-weight: 600; }
   .card > h2 svg, .card .h svg { color: var(--text-2); }
   .lead { color: var(--text-2); font-size: var(--f-sm); margin: 0 0 var(--s3); }
@@ -523,8 +530,7 @@
       <div class="card">
         <h2><i data-i="users"></i>Аккаунты</h2>
         <div id="accList"></div>
-        <div class="row" style="margin-top:var(--s3)"><button id="accAdd" class="pri"><i data-i="user-plus" data-s="14"></i>Добавить аккаунт Google</button></div>
-        <p class="muted" style="margin:6px 0 0">Аккаунт без Google - кнопкой «Войти» у сайта: там можно войти почтой и паролем.</p>
+        <div class="row" style="margin-top:var(--s3)"><button id="accAdd" class="pri" aria-haspopup="menu"><i data-i="user-plus" data-s="14"></i>Добавить аккаунт<i data-i="chevron-down" data-s="14"></i></button></div>
       </div>
       <div class="card">
         <h2><i data-i="globe"></i>Вход на сайты</h2>
