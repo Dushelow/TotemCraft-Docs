@@ -319,6 +319,7 @@ function setFavicon(site) { fetchLogo(site, logoOf(site) ? 'page' : '').catch(()
 // при запуске, по одному в фоне: нет логотипа - скачать, старше недели - проверить условным запросом
 setTimeout(() => { siteList().forEach((x, i) => setTimeout(() => fetchLogo(x.id, 'stale').catch(() => {}), i * 700)); }, 5000);
 function loginStatus(t) {
+  t = String(t).replace(/ \(сайт\)/g, '');   // «Kimi (сайт)» - служебное имя мозга, человеку - просто «Kimi»
   try { win.webContents.send('qwen-login-status', t); } catch {}
   try { if (overlay && overlayOn) overlay.webContents.send('overlay-status', t); } catch {}
 }

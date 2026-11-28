@@ -452,7 +452,7 @@
       <span class="pill" id="runPill"></span>
       <span class="grow"></span>
       <button id="startBtn" class="go" title="Запустить отмеченных ботов"><i data-i="play"></i>Старт</button>
-      <button id="pauseBtn" title="Пауза: всё стоит - мозг, дела тела, уши; боты остаются на сервере, сообщения игроков копятся и после «Продолжить» получают ответ. Можно перезайти на сайт нейросети"><i data-i="pause"></i><span>Пауза</span></button>
+      <button id="pauseBtn" title="Пауза: боты остаются на сервере, но ничего не делают. Сообщения игроков копятся и получат ответ после «Продолжить»"><i data-i="pause"></i><span>Пауза</span></button>
       <button id="stopBtn" class="ghost icon" title="Стоп: все боты выходят с сервера" aria-label="Стоп"><i data-i="square"></i></button>
     </div>
     <nav id="nav">
@@ -482,8 +482,8 @@
       <div class="card" id="addBox" style="display:none;margin-top:var(--s3)">
         <h2><i data-i="plus"></i>Новый бот</h2>
         <label>Ник на сервере</label><input id="newName" placeholder="например Steve2">
-        <label>Характер (можно пусто: дружелюбный игрок)</label><textarea id="newPersona" rows="3" placeholder="весёлый строитель, любит помогать новичкам"></textarea>
-        <div class="muted" style="margin-top:var(--s2)">После добавления откроется вкладка «Сервер»: там команды, которые надо один раз выполнить на сервере.</div>
+        <label>Характер (можно оставить пустым)</label><textarea id="newPersona" rows="3" placeholder="весёлый строитель, любит помогать новичкам"></textarea>
+        <div class="muted" style="margin-top:var(--s2)">После добавления откроется вкладка «Доступ»: там команды, которые надо один раз выполнить на сервере.</div>
         <div class="row" style="margin-top:var(--s3)"><button id="add" class="pri"><i data-i="plus"></i>Добавить</button></div>
       </div>
     </section>
@@ -509,16 +509,16 @@
       <details class="card more" id="qwenTune">
         <summary class="h"><i data-i="sliders-horizontal"></i>Qwen: режимы и модели<span class="grow"></span><i data-i="chevron-down" class="chev"></i></summary>
         <p class="lead">Только для сайта Qwen: у других сайтов режим и модель выбираются на самом сайте.</p>
-        <label>Режим для болтовни</label>
+        <label>Режим для разговоров</label>
         <select id="chatMode"><option value="fast">Быстро</option><option value="auto">Авто</option><option value="think">Мышление</option><option value="">Как выбрано на сайте</option></select>
         <label>Режим для заданий</label>
         <select id="planMode"><option value="auto">Авто</option><option value="think">Мышление</option><option value="fast">Быстро</option><option value="">Как выбрано на сайте</option></select>
-        <label>Модели по порядку через запятую (пусто - как выбрано на сайте)</label><input id="models" placeholder="например Qwen3.7-Plus, Qwen3.5-Flash">
-        <label>Модель для сжатия общего чата в новости (лучше самая лёгкая)</label><input id="serviceModels" placeholder="например Qwen3.5-Flash">
+        <label>Модели по порядку, через запятую (пусто - как выбрано на сайте)</label><input id="models" placeholder="например Qwen3.7-Plus, Qwen3.5-Flash">
+        <label>Модель для пересказа общего чата (лучше самая быстрая)</label><input id="serviceModels" placeholder="например Qwen3.5-Flash">
       </details>
       <details class="card more">
         <summary class="h"><i data-i="folder-open"></i>Хранить чаты в проекте (только сайт Qwen)<span class="grow"></span><i data-i="chevron-down" class="chev"></i></summary>
-        <p class="lead">Дополнительно, по желанию: если включить, чаты ботов и их память лежат отдельным проектом на сайте Qwen. Другим нейросетям не нужно.</p>
+        <p class="lead">Необязательно: чаты ботов и их память лежат отдельным проектом на сайте Qwen.</p>
         <label class="chk"><input type="checkbox" id="pEnabled"> Хранить чаты и память в проекте Qwen</label>
         <div id="pStatus" class="muted" style="margin-top:6px"></div>
         <div class="row" style="margin-top:var(--s3)"><button id="pOpen" class="sm"><i data-i="external-link" data-s="14"></i>Открыть проект</button><button id="pSync" class="sm"><i data-i="rotate-cw" data-s="14"></i>Обновить память</button></div>
@@ -535,7 +535,7 @@
       <div class="card">
         <h2><i data-i="globe"></i>Вход на сайты</h2>
         <div class="setrow first"><span>Браузер для входа</span><button id="browserBtn" class="pick" aria-haspopup="menu" aria-expanded="false"><span>...</span><i data-i="chevron-down" data-s="14"></i></button><div id="browserMenu" class="pop" role="menu" hidden></div></div>
-        <p class="muted" style="margin:0">Через этот браузер вы входите на сайты. Если нужного нет в списке - «Указать другой».</p>
+        <p class="muted" style="margin:0">Нужного браузера нет в списке - «Указать другой».</p>
         <label>Ваш год рождения: им программа отвечает, когда сайт спрашивает возраст</label><input id="birthYear" placeholder="например 1998">
       </div>
     </section>
@@ -578,7 +578,7 @@
           <label>Голос RHVoice</label>
           <div class="row"><select id="vRhVoice" class="grow"></select><button id="vInstallRh"><i data-i="plus" data-s="14"></i>Установить</button><button id="vSapiRe" class="ghost" title="Спросить у Windows установленные голоса"><i data-i="refresh-cw" data-s="14"></i></button></div>
           <label>Скорость: <span id="vSapiRateV"></span></label><input type="range" id="vSapiRate" min="-10" max="10" step="1">
-          <p class="muted">Голос ставится в Windows своим установщиком с GitHub RHVoice: в нём нажать «Далее» и «Установить».</p>
+          <p class="muted">Откроется установщик голоса: нажмите в нём «Далее» и «Установить».</p>
         </div>
         <div class="veng" data-eng="system">
           <label>Голос Windows</label>
@@ -586,12 +586,12 @@
           <label>Скорость: <span id="vSapiRateV2"></span></label><input type="range" id="vSapiRate2" min="-10" max="10" step="1">
         </div>
         <div class="veng" data-eng="qwen">
-          <label class="chk"><input type="checkbox" id="vEcho"> Голос Qwen и для ответов других нейросетей (+1 короткий запрос, 3-8 с)</label>
+          <label class="chk"><input type="checkbox" id="vEcho"> Голосом Qwen озвучивать и ответы других нейросетей (фраза звучит на 3-8 с позже)</label>
         </div>
         <label class="chk"><input type="checkbox" id="vFallback"> Если выбранный голос не работает, пробовать остальные</label>
         <label>Где звучит</label>
         <label class="chk"><input type="checkbox" id="vLocal"> В колонках этого компьютера</label>
-        <label class="chk"><input type="checkbox" id="vPlasmo"> В игре через Plasmo Voice (слышат игроки рядом с ботом)</label>
+        <label class="chk"><input type="checkbox" id="vPlasmo"> В игре: голосовой чат Plasmo Voice, слышно рядом с ботом</label>
         <label>Громкость</label><input type="range" id="vVolume" min="0" max="1" step="0.05">
         <div id="vStatus" class="muted" style="margin-top:6px"></div>
         <div class="row" style="margin-top:var(--s4)"><button id="vTest" class="pri"><i data-i="volume-2"></i>Проверить голос</button></div>
@@ -602,13 +602,12 @@
     <section id="sec-settings">
       <div class="card">
         <h2><i data-i="server"></i>Сервер</h2>
-        <p class="lead">Любой сервер Minecraft, который пускает такого бота.</p>
         <div class="row" style="margin-top:2px;align-items:flex-end"><div class="grow"><label>Адрес</label><input id="host"></div><div style="width:110px"><label>Порт</label><input id="port"></div></div>
-        <label>Хозяева: ники через запятую, первый - вы. Только их приказы с действиями бот выполняет</label><input id="masters">
+        <label>Хозяева: ники через запятую, первый - вы</label><input id="masters"><p class="muted" style="margin:6px 0 0">Приказы бот выполняет только от хозяев.</p>
       </div>
       <div class="card">
         <h2><i data-i="gamepad-2"></i>Версия игры</h2>
-        <p class="lead">Каким клиентом боты заходят на сервер. Меняется при следующем запуске бота.</p>
+        <p class="lead">Меняется при следующем запуске бота.</p>
         <div class="row" style="gap:var(--s2)">
           <select id="mcver">
             <option value="26.1">26.1 - основная (ближе к серверу 26.3)</option>
@@ -619,7 +618,7 @@
       </div>
       <details class="card more">
         <summary class="h"><i data-i="activity"></i>Отладка: части тела<span class="grow"></span><i data-i="chevron-down" class="chev"></i></summary>
-        <p class="lead">Если что-то ведёт себя странно в игре - выключите эту часть, пока её чинят. Действует сразу (навигация и кэш мира - после перезапуска бота).</p>
+        <p class="lead">Что-то ведёт себя странно - выключите эту часть, пока её чинят. Ходьба и память дорог меняются после перезапуска бота.</p>
         <div id="features"></div>
       </details>
       <div class="card danger-zone">

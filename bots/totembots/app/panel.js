@@ -14,8 +14,8 @@ const HUMAN = [
   [/ETIMEDOUT|timed? ?out/i, 'сервер не отвечает: проверьте интернет; если интернет есть - сервер может перезапускаться'],
   [/ECONNRESET|socket hang up|EPIPE/, 'связь с сервером оборвалась, бот переподключится сам'],
   [/ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NAME_NOT_RESOLVED/, 'нет интернета'],
-  [/No path|noPath/, 'не нашла дорогу: цель за стеной или слишком далеко'],
-  [/Took to long to decide path/, 'слишком долго искала дорогу: цель далеко или кругом препятствия'],
+  [/No path|noPath/, 'дорога не найдена: цель за стеной или слишком далеко'],
+  [/Took to long to decide path/, 'дорога ищется слишком долго: цель далеко или кругом препятствия'],
   [/goal was changed/i, 'цель поменяли по ходу'],
   [/disconnect\.quitting/, 'вышла с сервера'],
   [/duplicate_login|logged in from another location/i, 'под этим ником зашли с другого места'],
@@ -284,8 +284,8 @@ function renderStart() {
     check('ok', 'Сервер: ' + srvName(st.host), `${st.host}:${st.port}`, '<button class="ghost sm" data-go="settings">Сменить</button>'),
     cap.length ? check('bad', `${cap.map((s) => s.name).join(', ')} просит проверку «не робот»`, 'пройдите её в окне справа', '<button class="ghost sm" data-go="brains">Нейросети</button>')
       : ready.length ? check('ok', 'Нейросети: ' + ready.map((s) => s.name).join(', '), pinName ? 'выбран вручную: ' + pinName : 'по порядку, при лимите - следующий', '<button class="ghost sm" data-go="brains">Нейросети</button>')
-      : sites.some((s) => s.logged) ? check('bad', 'Вход есть, но мозг выключен', `вошли: ${sites.filter((s) => s.logged).map((s) => s.name).join(', ')} - включите галочку в разделе «Нейросети»`, '<button class="pri sm" data-go="brains">Нейросети</button>')
-      : check('bad', 'Нет ни одного мозга с входом', 'войдите хотя бы в один сайт: раздел «Нейросети»', '<button class="pri sm" data-go="brains">Войти</button>'),
+      : sites.some((s) => s.logged) ? check('bad', 'Вход есть, но нейросеть выключена', `вошли: ${sites.filter((s) => s.logged).map((s) => s.name).join(', ')} - включите галочку в разделе «Нейросети»`, '<button class="pri sm" data-go="brains">Нейросети</button>')
+      : check('bad', 'Нет ни одной нейросети со входом', 'войдите хотя бы в один сайт: раздел «Нейросети»', '<button class="pri sm" data-go="brains">Войти</button>'),
     st.bots.length ? check(picked.length ? 'ok' : 'warn', picked.length ? `Запустятся: ${picked.map((b) => b.name).join(', ')}` : 'Не выбран ни один бот', 'кого запускать - переключатель «Запускать» в карточке бота')
       : check('warn', 'Ботов нет', 'добавьте первого внизу: «Добавить бота»'),
   ];
@@ -317,14 +317,14 @@ function paintPinModel() {
   $('pinModel').disabled = !withModel; $('pinModel').style.display = $('pinModelRe').style.display = withModel ? '' : 'none'; if (!withModel) $('pinModelNote').textContent = ''; $('pinOnly').disabled = !id;
   $('pinRow').style.display = withModel ? '' : 'none';
   $('pinOnlyRow').style.display = id ? '' : 'none';
-  $('pinLead').textContent = id ? `Выбран: ${$('pinSel').selectedOptions[0].textContent}. ${withModel ? 'Можно указать модель. ' : 'Модель меняется на самом сайте («Моё окно»). '}«Только он» - не переходить на запасные при лимите.`
-    : 'Сейчас «авто»: бот спрашивает мозги по порядку ниже, при лимите или сбое - следующий. Выбрать один - в списке вверху.';
+  $('pinLead').textContent = id ? `Выбран: ${$('pinSel').selectedOptions[0].textContent}. ${withModel ? 'Можно указать модель. ' : 'Модель выбирается на самом сайте («Вы»). '}«Только он» - не переходить на запасные при лимите.`
+    : 'Боты спрашивают нейросети по порядку: при лимите или сбое - следующую.';
 }
 $('pinSel').onchange = () => {
   paintPinModel(); loadPinModels();
   const B = st.brains || {}, prev = { id: B.pin || '', only: !!B.pinOnly, model: B.pinModel };
   act(() => T.brainPin({ id: $('pinSel').value, only: $('pinOnly').checked, model: $('pinModel').disabled ? undefined : $('pinModel').value }), null,
-    $('pinSel').value ? 'мозг: ' + $('pinSel').selectedOptions[0].textContent : 'мозг: авто, по порядку', { fn: () => { pinFilled = ''; return T.brainPin(prev); }, done: 'мозг как был' });
+    $('pinSel').value ? 'мозг: ' + $('pinSel').selectedOptions[0].textContent : 'нейросеть: по порядку', { fn: () => { pinFilled = ''; return T.brainPin(prev); }, done: 'нейросеть прежняя' });
   $('pinSel').blur();
 };
 $('pinOnly').onchange = () => savePin();
@@ -333,7 +333,7 @@ $('pinModelRe').onclick = () => loadPinModels(true);
 function savePin() {
   const B = st.brains || {}, prev = { id: B.pin || '', only: !!B.pinOnly, model: B.pinModel };
   act(() => T.brainPin({ id: $('pinSel').value, only: $('pinOnly').checked, model: $('pinModel').disabled ? undefined : $('pinModel').value }), null,
-    $('pinSel').value ? 'мозг выбран: ' + $('pinSel').selectedOptions[0].textContent : 'мозг: авто', { fn: () => { pinFilled = ''; return T.brainPin(prev); }, done: 'мозг как был' });
+    $('pinSel').value ? 'нейросеть: ' + $('pinSel').selectedOptions[0].textContent : 'нейросеть: авто', { fn: () => { pinFilled = ''; return T.brainPin(prev); }, done: 'мозг как был' });
 };
 
 // ---------- «Что сейчас происходит»
@@ -342,21 +342,21 @@ function renderNow() {
   const out = [];
   const sites = st.siteList || [];
   const cap = sites.filter((s) => s.captcha);
-  if (cap.length) out.push(step('bad', `${cap.map((s) => s.name).join(', ')}: просит пройти проверку`, 'откройте вкладку сайта справа («Окно бота») и пройдите её - программа ждёт'));
-  if (st.paused) out.push(step('warn', 'Пауза', 'боты стоят на сервере и ничего не делают сами, к нейросетям не обращаются; сообщения игроков копятся. «Продолжить» вверху - ответят и продолжат'));
+  if (cap.length) out.push(step('bad', `${cap.map((s) => s.name).join(', ')}: просит пройти проверку`, 'откройте вкладку сайта справа («Бот») и пройдите её - программа ждёт'));
+  if (st.paused) out.push(step('warn', 'Пауза', 'боты на сервере, но ничего не делают; сообщения игроков копятся - после «Продолжить» ответят'));
   const logged = sites.filter((s) => s.inOrder && s.logged);
-  out.push(logged.length ? step('ok', 'Мозги готовы: ' + logged.map((s) => s.name).join(', '), st.brains && st.brains.now ? 'сейчас думает через ' + st.brains.now : 'список и вход - раздел «Нейросети»')
-    : step('bad', 'Нет ни одного мозга с входом', 'раздел «Нейросети»: войдите хотя бы в Qwen («Войти через браузер»)'));
+  out.push(logged.length ? step('ok', 'Нейросети готовы: ' + logged.map((s) => s.name).join(', '), st.brains && st.brains.now ? 'сейчас думает через ' + st.brains.now : 'список и вход - раздел «Нейросети»')
+    : step('bad', 'Нет ни одной нейросети со входом', 'раздел «Нейросети»: войдите хотя бы в одну («Войти»)'));
   if (!st.bots.length) out.push(step('warn', 'Ботов нет', 'добавьте бота ниже: «Добавить бота»'));
   for (const b of st.bots) {
     const s = b.state || {}, br = b.brain;
     if (s.status === 'connecting') { out.push(step('spin', `${b.name} заходит на сервер`, 'вход и пароль AuthMe - секунд 10')); continue; }
     if (s.status !== 'online') continue;
     if (!br) continue;
-    if (br.resting) out.push(step('bad', 'Мозг отдыхает: лимит у всех нейросетей', `снова попробует через ${br.resting} мин. Войдите в другой аккаунт или добавьте сайт или ключ в «Мозгах»`));
+    if (br.resting) out.push(step('bad', 'Нейросети отдыхают: лимит у всех', `снова попробует через ${br.resting} мин. Войдите другим аккаунтом или добавьте нейросеть в «Нейросетях»`));
     else if (br.thinking) out.push(step('spin', `Думает... ${br.thinking.secs} с`, 'о чём: ' + br.thinking.about + (br.queue ? ` · в очереди ещё ${br.queue}` : '')));
-    else if (!br.chat) out.push(step('spin', 'Мозг просыпается', 'скоро откроется его чат, и бот начнёт жить сам'));
-    else out.push(step('ok', 'Мозг на связи', br.nextFree >= 0 ? `своё дело придумает через ${br.nextFree > 60 ? Math.ceil(br.nextFree / 60) + ' мин' : br.nextFree + ' с'}, если раньше никто не позовёт` : 'свободная воля выключена'));
+    else if (!br.chat) out.push(step('spin', 'Бот просыпается', 'скоро откроется его чат, и бот начнёт жить сам'));
+    else out.push(step('ok', 'Нейросеть на связи', br.nextFree >= 0 ? `своё дело придумает через ${br.nextFree > 60 ? Math.ceil(br.nextFree / 60) + ' мин' : br.nextFree + ' с'}, если раньше никто не позовёт` : 'свободная воля выключена'));
     if (br.last) {
       const ago = Math.round((Date.now() - br.last.at) / 1000);
       const what = [br.last.say && `сказал «${br.last.say}»`, br.last.acts.length && 'делает: ' + br.last.acts.join(', ')].filter(Boolean).join('; ') || 'решил ничего не делать';
@@ -387,7 +387,7 @@ const logFilter = new Map();   // ник -> что показывать в жу�
 const LOGF = [['all', 'Всё', 'list-checks'], ['chat', 'Чат', 'message-square'], ['brain', 'Мозг', 'brain'], ['body', 'Тело', 'footprints'], ['err', 'Ошибки', 'triangle-alert']];
 function logLines(b) { const f = logFilter.get(b.name) || 'all'; return b.log.filter((l) => f === 'all' || logKind(l) === f); }
 function errCount(b) { return b.log.filter((l) => logKind(l) === 'err').length; }
-const TABS = [['life', 'Жизнь', 'heart'], ['log', 'Журнал', 'scroll-text'], ['brainv', 'Мозг и голос', 'brain'], ['behave', 'Поведение', 'smile'], ['persona', 'Характер', 'sparkles'], ['map', 'Карта', 'map'], ['server', 'Доступ', 'key-round']];
+const TABS = [['life', 'Жизнь', 'heart'], ['log', 'Журнал', 'scroll-text'], ['brainv', 'Нейросеть и голос', 'brain'], ['behave', 'Поведение', 'smile'], ['persona', 'Характер', 'sparkles'], ['map', 'Карта', 'map'], ['server', 'Доступ', 'key-round']];
 function meter(ic, val, label) {
   const v = Math.max(0, Math.min(20, +val || 0)), cls = v <= 6 ? 'bad' : v <= 12 ? 'warn' : '';
   return `<div class="meter ${cls}" title="${label} ${v} из 20">${icon(ic, 14)}<div class="bar"><i style="width:${v * 5}%"></i></div><span>${v}</span></div>`;
@@ -403,7 +403,7 @@ function botCard(b) {
   const power = off && !st.running ? '' : off ? `<button data-a="start" class="go sm" title="Зайти на сервер">${icon('play', 14)}Включить</button>`
     : `<button data-a="stop" class="ghost sm" title="Бот выйдет с сервера">${icon('power', 14)}Выключить</button>`;
   const head = `<div class="bothead"><div class="ava">${esc(b.name[0] || '?').toUpperCase()}<span class="dot ${on ? 'ok' : conn ? 'warn pulse' : ''}"></span></div>
-    <div class="grow"><div class="nm">${esc(b.name)}</div><div class="sub">${esc(where)}</div></div>${power}<label class="sw" title="${b.pick ? 'Запускается кнопкой «Запустить» и при автозапуске' : 'Кнопкой «Запустить» не запускается (включить можно вручную в карточке)'}"><input type="checkbox" data-pick="${esc(b.name)}" ${b.pick ? 'checked' : ''}><span class="tr"><span class="th"></span></span><span class="sl">Запускать</span></label></div>`;
+    <div class="grow"><div class="nm">${esc(b.name)}</div><div class="sub">${esc(where)}</div></div>${power}<label class="sw" title="${b.pick ? 'Запускается кнопкой «Старт» и при автозапуске' : 'Кнопкой «Старт» не запускается: включить можно в карточке'}"><input type="checkbox" data-pick="${esc(b.name)}" ${b.pick ? 'checked' : ''}><span class="tr"><span class="th"></span></span><span class="sl">Запускать</span></label></div>`;
   const stats = on ? `<div class="meters">${meter('heart', s.health, 'здоровье')}${meter('drumstick', s.food, 'еда')}
     <div class="doing">${icon(s.mode === 'paused' ? 'circle-pause' : s.mode === 'hold' ? 'hand' : s.mode === 'follow' ? 'footprints' : 'activity', 14)}<b>${esc(doingText(s, on))}</b></div></div>` : '';
   // поручение: шаги с отметками - видно, где бот и что не вышло; продолжить и отменить - тут же
@@ -421,7 +421,7 @@ function botCard(b) {
   // чаты с нейросетью - служебное, свёрнуто внизу «Журнала» (была отдельная вкладка)
   const chatsHtml = () => `
     <div class="muted">Текущий чат: ${b.chatId ? esc(b.chatId.slice(0, 8)) + '…' : 'нет (начнётся при первом сообщении)'}</div>
-    <div class="row" style="margin-top:var(--s2)"><button data-a="chat" class="sm" ${b.chatId ? '' : 'disabled'}>${icon('app-window', 14)}Показать</button><button data-a="rewarm" class="sm" title="повторить вводную в этом чате">${icon('sparkles', 14)}Прогреть заново</button><button data-a="newchat" class="sm">${icon('plus', 14)}Новый чат</button></div>
+    <div class="row" style="margin-top:var(--s2)"><button data-a="chat" class="sm" ${b.chatId ? '' : 'disabled'}>${icon('app-window', 14)}Показать</button><button data-a="rewarm" class="sm" title="Ещё раз рассказать нейросети, кто этот бот и что он умеет">${icon('sparkles', 14)}Напомнить, кто он</button><button data-a="newchat" class="sm">${icon('plus', 14)}Новый чат</button></div>
     <div class="row" style="margin-top:var(--s2)"><input class="grow" data-f="chatLink" placeholder="ссылка на чат Qwen https://chat.qwen.ai/c/…"><button data-a="chatUse">Взять</button></div>
     <div class="box">${(b.chats || []).map((c) => `<div class="chatrow ${c.id === b.chatId ? 'cur' : ''}" data-id="${esc(c.id)}">
       <span class="grow"><b>${esc(c.note || c.id.slice(0, 8) + '…')}</b> <span class="muted">${new Date(c.at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span></span>
@@ -469,8 +469,8 @@ function botCard(b) {
   if (tab === 'life') body = lifeTab(b);
   if (tab === 'server') body = `
     <div class="muted">Один раз выполнить на сервере (консоль или в игре от админа, с «/» в начале):</div>
-    ${[['Аккаунт AuthMe', `authme register ${b.name} ${b.password}`], ['Если аккаунт уже есть - новый пароль', `authme changepassword ${b.name} ${b.password}`],
-       ['Наш аддон античита не наказывает бота', `lp user ${b.name} permission set totemguard.bypass true`]].map(([t, c]) => `
+    ${[['Регистрация бота на сервере', `authme register ${b.name} ${b.password}`], ['Если аккаунт уже есть - новый пароль', `authme changepassword ${b.name} ${b.password}`],
+       ['Античит не трогает бота', `lp user ${b.name} permission set totemguard.bypass true`]].map(([t, c]) => `
       <label>${t}</label><div class="row" style="flex-wrap:nowrap"><span class="cmd grow">${esc(showPass.has(b.name) ? c : c.replace(b.password, '•'.repeat(8)))}</span><button data-a="copy" data-cmd="${esc(c)}" class="quiet icon sm" title="Копировать" aria-label="Копировать">${icon('copy', 14)}</button></div>`).join('')}
     <div class="muted" style="margin-top:var(--s2)">Доступ к вашим сундукам LWC даёт администратор через базу LWC.</div>
     <div class="row" style="margin-top:var(--s3)"><button data-a="pass" class="sm">${icon(showPass.has(b.name) ? 'eye-off' : 'eye', 14)}${showPass.has(b.name) ? 'Скрыть пароль' : 'Показать пароль'}</button>
@@ -509,7 +509,7 @@ $('bots').addEventListener('click', (e) => {
   const re = () => { lastHtml = ''; };
   if (a === 'tab') { botTab.set(name, t.dataset.v); re(); renderBots(); return; }
   if (a === 'lifeOpen') { lifeOpen(); return; }
-  if (a === 'fullreset' && ask('Сбросить данные бота? Он забудет всё: память, карту, людей, чаты с нейросетью, журналы. Остаются сервер, ник хозяина и вход. Копия сохранится в папке local/backup-..., программа перезапустится.')) { T.fullReset(); return; }
+  if (a === 'fullreset' && ask('Сбросить данные бота? Он забудет всё: память, карту, людей, чаты с нейросетью, журналы. Остаются сервер, ник хозяина и вход. Перед сбросом сохранится копия, программа перезапустится.')) { T.fullReset(); return; }
   if (a === 'transcript') { T.openTranscript(name).then((ok) => { if (!ok) tell('Переписки пока нет: она появится после первого ответа нейросети'); }); return; }
   if (a === 'logf') { logFilter.set(name, t.dataset.v); re(); renderBots(); const lg = $('bots').querySelector('[data-f="log"]'); if (lg) lg.scrollTop = lg.scrollHeight; return; }
   if (a === 'start') act(() => T.botStart(name), t);
@@ -685,7 +685,7 @@ async function loadPinModels(refresh) {
 function renderBrains() {
   const B = st.brains; if (!B) return;
   document.querySelectorAll('#limitSeg button').forEach((b) => b.classList.toggle('on', st.accounts && b.dataset.v === st.accounts.limitPolicy));
-  $('brainsNow').textContent = B.now ? 'сейчас думает: ' + B.now : '';
+  $('brainsNow').textContent = B.now ? 'сейчас думает: ' + B.now.replace(/ \(сайт\)/, '') : '';
   if (!brainsFilled) { brainsFilled = true; $('brainOrder').value = B.order.join(', '); }
   renderBrainList();
 }
@@ -820,7 +820,7 @@ $('birthYear').addEventListener('change', () => saveSettings());
 document.querySelectorAll('#srvSeg button').forEach((b) => b.addEventListener('click', () => saveSettings()));
 
 // ---------- части тела: выключатели (health.js)
-const PARTS = [['nav', 'Ходьба по форме блоков', 'выключить - ходьба как раньше, модулем пути'], ['passcache', 'Кэш мира (пути через невидимые места)', ''], ['senses', 'Чувства: кто приближается, угроза', ''],
+const PARTS = [['nav', 'Ходьба по форме блоков', 'выключить - ходьба по-старому'], ['passcache', 'Память дорог (ходить и там, где сейчас не видно)', ''], ['senses', 'Чувства: кто приближается, угроза', ''],
   ['hearing', 'Слух', ''], ['marks', 'Метки по ситуации', ''], ['torches', 'Факелы в пещерах', ''], ['atlas', 'Атлас: ледяные ветки, таблички', ''], ['hands', 'Что держать в руках', ''], ['reflexes', 'Рефлексы (огонь, вода, еда)', ''], ['gestures', 'Жесты: узнаёт и показывает без слов', 'двойной присед, кивок, мотание головой, «за мной», показать на блок, подарок, сесть рядом на ступеньку'], ['companion', 'Компаньон: занятия рядом, взгляд, жесты, реплики', 'когда хозяин стоит - не столбом, а у костра, верстака, книг; сама поворачивается к тому, кто заговорил'], ['balance', 'Равновесие после толчка', 'тело тянет прочь от лавы и обрыва, если отбросило']];
 let featSig = '';
 function renderFeatures() {
@@ -1185,7 +1185,7 @@ function lifeDraw() {
   }
   // справа
   lifeSet('where', esc([v.where, v.near.length ? 'рядом: ' + v.near.join(', ') : ''].filter(Boolean).join(' · ')));
-  lifeSet('thoughts', v.thoughts.length ? v.thoughts.slice(0, 4).map((x) => `<div class="lth ${x.said ? 'said' : ''}"><em>${x.said ? 'сказала' : 'думает'} · ${ago(x.t)}</em>${esc(x.x)}</div>`).join('') : '<div class="lmuted">пока молчит</div>');
+  lifeSet('thoughts', v.thoughts.length ? v.thoughts.slice(0, 4).map((x) => `<div class="lth ${x.said ? 'said' : ''}"><em>${x.said ? 'вслух' : 'мысль'} · ${ago(x.t)}</em>${esc(x.x)}</div>`).join('') : '<div class="lmuted">пока молчит</div>');
   // вкладки
   const TABS = [['inv', 'Инвентарь', v.items.length], ['quest', 'Задания', (v.quest ? 1 : 0) + (v.goal ? 1 : 0)], ['rel', 'Отношения', v.rel.length], ['log', 'Журнал', v.diary.length]];
   lifeSet('tabbar', TABS.map(([k, t, n]) => `<button data-tab="${k}" class="${LIFE.tab === k ? 'on' : ''}">${t}<i>${n}</i></button>`).join(''));
@@ -1201,7 +1201,7 @@ function lifeDraw() {
     if (v.quest) body += `<div class="lq act"><div class="lqt">${icon('list-checks', 14)} ${esc(v.quest.title || 'поручение')}</div>${v.quest.steps.map((s) => `<div class="lqs ${s.st}">${s.st === 'done' ? icon('check', 12) : s.st === 'fail' ? icon('x', 12) : '<i></i>'} ${esc(s.t)}</div>`).join('')}</div>`;
     if (v.goal) body += `<div class="lq"><div class="lqt">${icon('sparkles', 14)} Своя цель</div><div class="lqs">${esc(v.goal)}</div></div>`;
     body += `<div class="lq"><div class="lqt">${icon('map', 14)} Исследование</div><div class="lqs">мест в памяти: ${v.places}; пройдено ${Math.round(v.stats['пройдено блоков'] || 0).toLocaleString('ru-RU')} бл.</div></div>`;
-    if (!v.quest && !v.goal) body = `<div class="lmuted" style="margin-bottom:8px">Поручений сейчас нет - дайте ей задачу словами в игре.</div>` + body;
+    if (!v.quest && !v.goal) body = `<div class="lmuted" style="margin-bottom:8px">Поручений нет. Дайте задачу словами в игре.</div>` + body;
   } else if (LIFE.tab === 'rel') {
     body = v.rel.length ? v.rel.map((r) => `<div class="lrel" title="${esc(r.last || '')}"><span class="lrn">${esc(r.n)}</span><div><i style="${r.v >= 0 ? 'left:50%;width:' + r.v / 2 + '%;background:#8fc45a' : 'right:50%;width:' + -r.v / 2 + '%;background:#e0533d'}"></i></div><b>${r.v > 0 ? '+' : ''}${Math.round(r.v)}</b><em>${esc(r.last || '')}</em></div>`).join('') : '<div class="lmuted">Пока ни к кому особого отношения: оно копится по делам - подарки, приветствия, обиды.</div>';
   } else {
@@ -1242,8 +1242,8 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest && e.target.closest('[data-reset]'); if (!b) return;
   const k = b.dataset.reset;
   if (k === 'chats' && ask('Начать все чаты с нейросетью заново? Память и карта останутся.')) act(() => T.resetChats(), b, 'чаты начнутся заново со следующего сообщения');
-  if (k === 'memory' && ask('Очистить память всех ботов (места, люди, дневник, зоны, чаты)? Карта мира останется. Копия - в local/backup-..., программа перезапустится.')) T.fullReset('memory');
-  if (k === 'all' && ask('Сбросить всё у всех ботов: память, карту, чаты, журналы? Остаются сервер, хозяева, ники и пароли. Копия - в local/backup-..., программа перезапустится.')) T.fullReset('all');
+  if (k === 'memory' && ask('Очистить память всех ботов (места, люди, дневник, зоны, чаты)? Карта мира останется. Перед сбросом сохранится копия, программа перезапустится.')) T.fullReset('memory');
+  if (k === 'all' && ask('Сбросить всё у всех ботов: память, карту, чаты, журналы? Остаются сервер, хозяева, ники и пароли. Перед сбросом сохранится копия, программа перезапустится.')) T.fullReset('all');
 });
 
 // Версия игры (Настройки): каким клиентом заходят боты
@@ -1287,7 +1287,7 @@ document.addEventListener('click', (e) => {
 })();
 
 // Порядок мозгов - списком с кнопками: выше - спрашивается первым; галочка - включён (выключенные не спрашиваются)
-const BRAIN_NAMES = { qwen: 'Qwen (сайт)', deepseekweb: 'DeepSeek (сайт)', geminiweb: 'Gemini (сайт)', arenaweb: 'LM Arena (сайт)', kimiweb: 'Kimi (сайт)', glmweb: 'GLM (сайт)', mistralweb: 'Mistral (сайт)', grokweb: 'Grok (сайт)', chatgptweb: 'ChatGPT (сайт)', copilotweb: 'Copilot (сайт)', huggingweb: 'HuggingChat (сайт)', perplexityweb: 'Perplexity (сайт)', poeweb: 'Poe (сайт)', characteraiweb: 'Character AI (сайт)', claude: 'Claude (ключ)', gemini: 'Gemini (ключ)', groq: 'Groq (ключ)', openrouter: 'OpenRouter (ключ)', deepseek: 'DeepSeek (ключ)' };
+const BRAIN_NAMES = { qwen: 'Qwen', deepseekweb: 'DeepSeek', geminiweb: 'Gemini', arenaweb: 'LMArena', kimiweb: 'Kimi', glmweb: 'Z.ai GLM', mistralweb: 'Mistral', grokweb: 'Grok', chatgptweb: 'ChatGPT', copilotweb: 'Copilot', huggingweb: 'HuggingChat', perplexityweb: 'Perplexity', poeweb: 'Poe', characteraiweb: 'Character AI', claude: 'Claude по ключу', gemini: 'Gemini по ключу', groq: 'Groq по ключу', openrouter: 'OpenRouter по ключу', deepseek: 'DeepSeek по ключу' };
 
 // браузер для «Войти через браузер»: строка «Браузер для входа», справа выбранный, по нажатию своё меню
 let browsersNow = null;
