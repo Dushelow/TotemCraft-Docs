@@ -82,27 +82,9 @@ async function doLogin(id) {
 $('login').onclick = () => doLogin(accsNow.length ? 'new' : '');
 $('accs').onclick = (e) => { const b = e.target.closest('[data-acc]'); if (b) doLogin(b.dataset.acc); };
 
-// главная кнопка называет браузер; «Другой браузер» - своё меню (как в «Мозгах»)
+// главная кнопка называет браузер (выбор браузера - один, в «Аккаунтах»)
 let br = { list: [], current: '' };
 function paintLogin() { $('login').textContent = accsNow.length ? 'Новый аккаунт' : br.short ? `Войти через ${br.short}` : 'Войти через браузер'; }
 async function showBrowser(r) { br = r || await window.overlay.browsers(); if (!$('login').disabled) paintLogin(); }
-function menu(open) {
-  const m = $('menu');
-  if (!open) { m.hidden = true; return; }
-  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-  const check = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
-  m.innerHTML = br.list.map((x) => `<button role="menuitemradio" aria-checked="${x.exe === br.current}" class="${x.exe === br.current ? 'on' : ''}" data-exe="${esc(x.exe)}"><span>${esc(x.name)}</span>${x.exe === br.current ? check : ''}</button>`).join('')
-    + (br.list.length ? '<hr>' : '') + '<button role="menuitem" class="mu" data-pick="1">Указать другой...</button>';
-  m.hidden = false;
-}
-$('browser').onclick = (e) => { e.stopPropagation(); menu($('menu').hidden); };
-$('browser').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); menu($('menu').hidden); } };
-$('menu').onclick = async (e) => {
-  const it = e.target.closest('button'); if (!it) return;
-  e.stopPropagation(); menu(false);
-  showBrowser(it.dataset.pick ? await window.overlay.browserPick() : await window.overlay.browserSet(it.dataset.exe));
-};
-window.overlay.onBrowserChanged((r) => showBrowser(r));   // сменили в «Мозгах»
-document.addEventListener('click', () => menu(false));
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') menu(false); });
+window.overlay.onBrowserChanged((r) => showBrowser(r));   // сменили в «Аккаунтах»
 showBrowser();

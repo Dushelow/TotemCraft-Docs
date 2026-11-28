@@ -88,11 +88,11 @@ function paintStrip() {
   paintAccPill();   // каждый раз: аккаунт сайта меняется и без смены вкладок
   const cur = st.siteList.find((s) => s.id === v.site) || {};
   let text, cls = '';
-  if (v.mode === 'mine' && !cur.logged) { text = `Ваше окно ${cur.name}: вход не выполнен. Кнопка «Войти через браузер» - в окне сайта справа.`; cls = 'bad'; }
+  if (v.mode === 'mine' && !cur.logged) { text = `Ваше окно ${cur.name}: вход не выполнен. Войти - кнопка в окне сайта или значок аккаунта слева.`; cls = 'bad'; }
   else if (v.mode === 'mine') text = `Ваше окно ${cur.name}: бот сюда не заходит, можно писать самому.`;
   else if (cur.captcha) { text = `${cur.name} просит пройти проверку «не робот»: пройдите её прямо здесь, программа ждёт и ничего не нажимает.`; cls = 'bad'; }
   else if (cur.busy) { text = `Бот сейчас работает в этом окне: листать можно, нажимать и печатать нельзя. Писать самому - «Вы».`; cls = 'busy'; }
-  else if (!cur.logged) { text = `Окно бота ${cur.name}: вход не выполнен. Кнопка «Войти через браузер» - в окне сайта справа.`; cls = 'bad'; }
+  else if (!cur.logged) { text = `Окно бота ${cur.name}: вход не выполнен. Войти - кнопка в окне сайта или значок аккаунта слева.`; cls = 'bad'; }
   else text = `${cur.name}: здесь думает бот. Писать самому - «Вы».`;
   $('stripText').textContent = text;
   // всё в порядке - строки нет (окна сайтов поднимаются на её высоту), проблема - есть
@@ -147,7 +147,8 @@ function paintAccPill() {
   const v = st.view || {}, cur = (st.siteList || []).find((s) => s.id === v.site) || {}, pill = $('accPill');
   if (!st.accounts || !cur.id) return;
   const qw = cur.id === 'qwen', a = accById(qw ? 'main' : cur.acc), logged = qw || (cur.accs || []).includes(cur.acc);
-  const html = logged ? `${accAv(a)}<span class="tx">${esc(a.label)}</span>${qw ? '' : icon('chevron-down', 13)}` : `${icon('user-plus', 14)}<span class="tx">Войти</span>`;
+  const chev = `<span class="chev">${icon('chevron-down', 13)}</span>`;   // и у Qwen (скрыта): ширина не прыгает
+  const html = logged ? `${accAv(a)}<span class="tx">${esc(a.label)}</span>${chev}` : `${icon('user-plus', 14)}<span class="tx">Войти</span>${chev}`;
   if (pill.dataset.h !== html) { pill.dataset.h = html; pill.innerHTML = html; }
   pill.classList.toggle('na', qw);
   pill.title = qw ? 'У Qwen пока один аккаунт' : logged ? `${cur.name}: аккаунт ${a.label}. Сменить или добавить` : `${cur.name}: войти`;
@@ -222,7 +223,7 @@ function paintTop() {
   pausedNow = !!st.paused;
   // до старта - «Старт»; боты работают - «Пауза/Продолжить» и «Стоп»; рядом с названием - общее состояние
   // «Старт» вверху - только в других разделах: в «Ботах» запуск один - большая кнопка «Запустить» на стартовом экране
-  $('startBtn').style.display = st.running || section === 'bots' ? 'none' : '';
+  $('startBtn').style.display = st.running ? 'none' : '';   // всегда на месте, пока боты не запущены (было: пропадала на «Ботах»)
   $('stopBtn').style.display = st.running ? '' : 'none';
   $('pauseBtn').style.display = st.running ? '' : 'none';
   const pb = st.paused ? 'Продолжить' : 'Пауза';
@@ -279,14 +280,12 @@ function renderStart() {
   ];
   const html = out.join('');
   if ($('startChecks').dataset.html !== html) { $('startChecks').dataset.html = html; $('startChecks').innerHTML = html; }
-  $('startGo').disabled = !picked.length;
-  $('startGo').lastElementChild.textContent = picked.length > 1 ? 'Запустить всех' : picked.length ? 'Запустить ' + picked[0].name : 'Запустить';
+
   if (document.activeElement !== $('startAuto')) $('startAuto').checked = !!st.startOnLaunch;
 }
 function goSection(sec) { const b = document.querySelector(`#nav button[data-sec="${sec}"]`); if (b) b.click(); }
 $('startChecks').addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) goSection(g.dataset.go); });
 $('startChecks').addEventListener('change', (e) => { const n = e.target.dataset.pick; if (n) act(() => T.botPick({ name: n, pick: e.target.checked })); });
-$('startGo').onclick = () => act(() => T.botsStart(st.bots.filter((b) => b.pick).map((b) => b.name)), $('startGo'), 'боты заходят на сервер');
 $('startAuto').onchange = () => act(() => T.startOnLaunch($('startAuto').checked), null, $('startAuto').checked ? 'при включении программы боты зайдут сами' : 'запуск только кнопкой');
 
 // ---------- ручной выбор мозга
@@ -377,7 +376,7 @@ const logFilter = new Map();   // ник -> что показывать в жу�
 const LOGF = [['all', 'Всё', 'list-checks'], ['chat', 'Чат', 'message-square'], ['brain', 'Мозг', 'brain'], ['body', 'Тело', 'footprints'], ['err', 'Ошибки', 'triangle-alert']];
 function logLines(b) { const f = logFilter.get(b.name) || 'all'; return b.log.filter((l) => f === 'all' || logKind(l) === f); }
 function errCount(b) { return b.log.filter((l) => logKind(l) === 'err').length; }
-const TABS = [['life', 'Жизнь', 'heart'], ['log', 'Журнал', 'scroll-text'], ['brainv', 'Мозг и голос', 'brain'], ['behave', 'Поведение', 'smile'], ['chats', 'Чаты', 'message-circle'], ['persona', 'Характер', 'sparkles'], ['map', 'Карта', 'map'], ['server', 'Доступ', 'key-round']];
+const TABS = [['life', 'Жизнь', 'heart'], ['log', 'Журнал', 'scroll-text'], ['brainv', 'Мозг и голос', 'brain'], ['behave', 'Поведение', 'smile'], ['persona', 'Характер', 'sparkles'], ['map', 'Карта', 'map'], ['server', 'Доступ', 'key-round']];
 function meter(ic, val, label) {
   const v = Math.max(0, Math.min(20, +val || 0)), cls = v <= 6 ? 'bad' : v <= 12 ? 'warn' : '';
   return `<div class="meter ${cls}" title="${label} ${v} из 20">${icon(ic, 14)}<div class="bar"><i style="width:${v * 5}%"></i></div><span>${v}</span></div>`;
@@ -408,13 +407,25 @@ function botCard(b) {
   const tab = botTab.get(b.name) || 'life';
   const inv = s.items ? Object.entries(s.items).map(([k, v]) => `${k} ×${v}`).join(', ') : '';
   let body = '';
+  // чаты с нейросетью - служебное, свёрнуто внизу «Журнала» (была отдельная вкладка)
+  const chatsHtml = () => `
+    <div class="muted">Текущий чат: ${b.chatId ? esc(b.chatId.slice(0, 8)) + '…' : 'нет (начнётся при первом сообщении)'}</div>
+    <div class="row" style="margin-top:var(--s2)"><button data-a="chat" class="sm" ${b.chatId ? '' : 'disabled'}>${icon('app-window', 14)}Показать</button><button data-a="rewarm" class="sm" title="повторить вводную в этом чате">${icon('sparkles', 14)}Прогреть заново</button><button data-a="newchat" class="sm">${icon('plus', 14)}Новый чат</button></div>
+    <div class="row" style="margin-top:var(--s2)"><input class="grow" data-f="chatLink" placeholder="ссылка на чат Qwen https://chat.qwen.ai/c/…"><button data-a="chatUse">Взять</button></div>
+    <div class="box">${(b.chats || []).map((c) => `<div class="chatrow ${c.id === b.chatId ? 'cur' : ''}" data-id="${esc(c.id)}">
+      <span class="grow"><b>${esc(c.note || c.id.slice(0, 8) + '…')}</b> <span class="muted">${new Date(c.at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span></span>
+      ${c.id === b.chatId ? '<span class="pill acc">текущий</span>' : `<button data-a="chatPick" class="quiet sm" title="Сделать текущим">${icon('check', 14)}Взять</button>`}
+      <button data-a="chatOpen" class="quiet icon sm" title="Открыть в моём окне Qwen" aria-label="Открыть">${icon('external-link', 14)}</button>
+      <button data-a="chatNote" class="quiet icon sm" title="Подписать" aria-label="Подписать">${icon('pencil', 14)}</button><button data-a="chatForget" class="quiet icon sm" title="Убрать из списка (в Qwen чат останется)" aria-label="Убрать">${icon('x', 14)}</button>
+    </div>`).join('') || `<div class="empty">${icon('message-circle', 22)}чатов пока нет</div>`}</div>`;
   if (tab === 'log') {
     const n = errCount(b), f = logFilter.get(b.name) || 'all';
     body = `
-    <div class="logbar"><div class="seg">${LOGF.map(([k, t, ic]) => `<button data-a="logf" data-v="${k}" class="${f === k ? 'on' : ''}" title="${t}">${icon(ic, 13)}${t}${k === 'err' && n ? ` <span class="pill bad" style="height:16px;padding:0 5px">${n}</span>` : ''}</button>`).join('')}</div><button class="ghost sm" data-a="transcript" title="Что ушло нейросети и что она ответила - дословно, в блокноте">${icon('scroll-text', 13)}Переписка с нейросетью</button></div>
+    <div class="logbar"><div class="seg">${LOGF.map(([k, t, ic]) => `<button data-a="logf" data-v="${k}" class="${f === k ? 'on' : ''}" title="${t}">${icon(ic, 13)}${t}${k === 'err' && n ? ` <span class="pill bad" style="height:16px;padding:0 5px">${n}</span>` : ''}</button>`).join('')}</div><button class="quiet icon sm" data-a="transcript" title="Переписка с нейросетью: что ушло ей и что она ответила - дословно, в блокноте" aria-label="Переписка с нейросетью">${icon('scroll-text', 15)}</button></div>
     <div class="log" data-f="log">${logLines(b).map(logLine).join('') || '<div class="hint">здесь пока пусто</div>'}</div>
     <div class="compose"><input class="grow" data-f="order" placeholder="Приказ, как в игре: иди за мной, отнеси шерсть…"><button data-a="order" class="pri icon" title="Отправить (Enter)" aria-label="Отправить">${icon('send')}</button></div>
-    ${inv ? `<div class="muted" style="margin-top:var(--s2)">${icon('folder-open', 13)} ${esc(inv)}</div>` : ''}`;
+    ${inv ? `<div class="muted" style="margin-top:var(--s2)">${icon('folder-open', 13)} ${esc(inv)}</div>` : ''}
+    <details class="more" style="margin-top:var(--s3)"><summary class="muted">Чаты с нейросетью</summary>${chatsHtml()}</details>`;
   }
   if (tab === 'behave') body = `
     <label>На что отзывается в чате${b.attention ? ` · обращений ${b.attention.address}, рядом ${b.attention.near}, в фон ${b.attention.background}` : ''}</label>
@@ -426,16 +437,6 @@ function botCard(b) {
     <input type="range" data-f="fd" min="1.5" max="10" step="0.5" value="${b.followDist || 3}">
     <label>Мобы</label>
     <div class="seg">${[['defend', 'Защищать', 'shield'], ['flee', 'Убегать ко мне', 'footprints'], ['off', 'Не трогать', 'hand']].map(([v, t, ic]) => `<button data-a="combat" data-v="${v}" class="${b.combat === v ? 'on' : ''}">${icon(ic, 13)}${t}</button>`).join('')}</div>`;
-  if (tab === 'chats') body = `
-    <div class="muted">Текущий чат: ${b.chatId ? esc(b.chatId.slice(0, 8)) + '…' : 'нет (начнётся при первом сообщении)'}</div>
-    <div class="row" style="margin-top:var(--s2)"><button data-a="chat" class="sm" ${b.chatId ? '' : 'disabled'}>${icon('app-window', 14)}Показать</button><button data-a="rewarm" class="sm" title="повторить вводную в этом чате">${icon('sparkles', 14)}Прогреть заново</button><button data-a="newchat" class="sm">${icon('plus', 14)}Новый чат</button></div>
-    <div class="row" style="margin-top:var(--s2)"><input class="grow" data-f="chatLink" placeholder="ссылка на чат Qwen https://chat.qwen.ai/c/…"><button data-a="chatUse">Взять</button></div>
-    <div class="box">${(b.chats || []).map((c) => `<div class="chatrow ${c.id === b.chatId ? 'cur' : ''}" data-id="${esc(c.id)}">
-      <span class="grow"><b>${esc(c.note || c.id.slice(0, 8) + '…')}</b> <span class="muted">${new Date(c.at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span></span>
-      ${c.id === b.chatId ? '<span class="pill acc">текущий</span>' : `<button data-a="chatPick" class="quiet sm" title="Сделать текущим">${icon('check', 14)}Взять</button>`}
-      <button data-a="chatOpen" class="quiet icon sm" title="Открыть в моём окне Qwen" aria-label="Открыть">${icon('external-link', 14)}</button>
-      <button data-a="chatNote" class="quiet icon sm" title="Подписать" aria-label="Подписать">${icon('pencil', 14)}</button><button data-a="chatForget" class="quiet icon sm" title="Убрать из списка (в Qwen чат останется)" aria-label="Убрать">${icon('x', 14)}</button>
-    </div>`).join('') || `<div class="empty">${icon('message-circle', 22)}чатов пока нет</div>`}</div>`;
   if (tab === 'persona') body = `
     <label>Характер (после сохранения начнётся новый чат)</label><textarea data-f="persona" rows="8">${esc(b.persona || '')}</textarea>
     <div class="row" style="margin-top:var(--s3)"><button data-a="savePersona" class="pri">${icon('check', 14)}Сохранить характер</button></div>`;
@@ -717,16 +718,20 @@ function fillVoice(v) {
 // состояние выбранного способа одной строкой
 function engText(v) {
   const p = $('vProvider').value;
-  if (p === 'silero') return v.silero && v.silero.program && v.silero.voice ? 'Silero установлен' : 'Silero не установлен: «Скачать»';
-  if (p === 'edge') return v.edge && v.edge.program ? 'Edge TTS установлен' : 'Edge TTS не установлен: «Скачать» (около 10 МБ)';
-  if (p === 'google') return v.edge && v.edge.program ? 'Голос Google готов' : 'Нужен пакет Edge TTS: выберите Edge и нажмите «Скачать»';
+  if (p === 'silero') return v.silero && v.silero.program && v.silero.voice ? '' : 'Silero не установлен: «Скачать»';
+  if (p === 'edge') return v.edge && v.edge.program ? '' : 'Edge TTS не установлен: «Скачать» (около 10 МБ)';
+  if (p === 'google') return v.edge && v.edge.program ? '' : 'Нужен пакет Edge TTS: выберите Edge и нажмите «Скачать»';
   if (p === 'piper') return piperText(v.piper);
   if (p === 'rhvoice') return sapiInfo ? (sapiInfo.rh.voices[$('vRhVoice').value] || {}).installed ? 'этот голос RHVoice установлен' : 'этот голос RHVoice не установлен: «Установить»' : 'спрашиваю Windows о голосах...';
   if (p === 'system') return sapiInfo ? `голосов в Windows: ${sapiInfo.list.length}` : '';
   return '';
 }
 // под выбранным способом - только его настройки
-function showEng() { for (const d of document.querySelectorAll('.veng')) d.hidden = d.dataset.eng !== $('vProvider').value;
+const VDESC = { silero: 'Русская нейросеть на этом компьютере, без интернета.', edge: 'Голоса Microsoft через интернет, самые живые.',
+  google: 'Голос Google Переводчика, как в донатах Twitch. Через интернет.', piper: 'Нейросеть на этом компьютере, без интернета.',
+  rhvoice: 'Лёгкие русские голоса Windows, без интернета.', system: 'Голоса, что уже есть в Windows.', qwen: 'Голос из настроек сайта Qwen.' };
+function showEng() {
+  $('vDesc').textContent = VDESC[$('vProvider').value] || ''; for (const d of document.querySelectorAll('.veng')) d.hidden = d.dataset.eng !== $('vProvider').value;
   const pc = (x, u) => `${+x > 0 ? '+' : ''}${x}${u}`;
   $('vEdgeRateV').textContent = pc($('vEdgeRate').value, '%'); $('vEdgePitchV').textContent = pc($('vEdgePitch').value, ' Гц');
   $('vSapiRateV').textContent = $('vSapiRateV2').textContent = pc($('vSapiRate').value, ''); }

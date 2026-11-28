@@ -72,9 +72,10 @@
   .accdet { padding: 0 0 var(--s3) 44px; }
   .accdet .site1 { display: flex; align-items: center; justify-content: space-between; padding: 4px 0; }
   /* аккаунты: значок у вкладки сайта, строки раздела «Аккаунты», кружки аккаунтов у сайтов */
-  .accpill { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; max-width: 170px; padding: 0 8px 0 3px; border-radius: 999px; background: var(--surface); color: var(--text); border: 1px solid var(--line-2); font-weight: 500; }
+  .accpill { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; width: 150px; padding: 0 8px 0 3px; border-radius: 999px; background: var(--surface); color: var(--text); border: 1px solid var(--line-2); font-weight: 500; }
   .accpill:hover { background: var(--hover); }
-  .accpill .tx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .accpill .tx { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .accpill .chev { flex: none; } .accpill.na .chev { visibility: hidden; }
   .av { flex: none; width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-size: 11px; font-weight: 600; }
   .av.lg { width: 32px; height: 32px; font-size: 14px; }
   .accrow { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) 0; border-bottom: 1px solid var(--line); }
@@ -210,7 +211,9 @@
   .tabs2 button:hover { color: var(--text); background: none; }
   .tabs2 button.on { color: var(--text); border-bottom-color: var(--acc); }
   .logbar { display: flex; align-items: center; gap: var(--s2); }
-  .logbar .seg button { padding: 0 8px; gap: 4px; }
+  .logbar { flex-wrap: nowrap; justify-content: space-between; }
+  .logbar .seg { flex-wrap: nowrap; }
+  .logbar .seg button { padding: 0 7px; gap: 3px; white-space: nowrap; }
   .log { margin-top: var(--s2); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r2); padding: var(--s2) 10px; height: max(240px, calc(100vh - 560px)); overflow: auto;
     font: 12px/1.55 "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; word-break: break-word; contain: content; }
   .log > div { padding: 1px 0; }
@@ -267,7 +270,7 @@
   #strip .r2.bad { color: #ffb3b5; background: var(--bad-soft); } #strip .r2.bad svg { color: var(--bad); }
   #strip .r2 .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #modeSeg button { gap: 5px; }
-  #siteTabs { flex: 1; min-width: 0; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  #siteTabs { flex: 0 1 auto; min-width: 0; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
   #siteTabs::-webkit-scrollbar { display: none; }
   #siteTabs button { flex: none; height: 30px; gap: 7px; background: transparent; color: var(--text-2); padding: 0 10px; }
   #siteTabs button:hover { background: var(--surface); color: var(--text); }
@@ -424,6 +427,7 @@
     <div id="siteTabs"></div>
     <button id="tabsRight" class="quiet icon tabarr" aria-label="Листать сайты вправо" title="Листать вправо"><i data-i="chevron-right" data-s="16"></i></button>
     <button id="moreSites" class="quiet icon" aria-label="Другие сайты" title="Другие сайты"><i data-i="plus" data-s="16"></i></button>
+    <span style="flex:1"></span>
     <div id="nav2">
       <button id="navBack" class="quiet icon" title="Назад" aria-label="Назад"><i data-i="arrow-left"></i></button>
       <button id="navReload" class="quiet icon" title="Обновить страницу" aria-label="Обновить страницу"><i data-i="rotate-cw"></i></button>
@@ -459,7 +463,7 @@
       <div class="card start" id="startCard" style="display:none">
         <h2><i data-i="play"></i>Запуск</h2>
         <div id="startChecks"></div>
-        <button id="startGo" class="go big" style="width:100%;margin-top:var(--s3)"><i data-i="play" data-s="18"></i><span>Запустить</span></button>
+
         <label class="chk" title="При включении программы отмеченные боты зайдут сами, без этого экрана"><input type="checkbox" id="startAuto"> Запускать сразу при включении программы</label>
       </div>
       <div class="card" id="nowCard">
@@ -537,14 +541,15 @@
         <label class="chk"><input type="checkbox" id="vEnabled"> Озвучивать реплики ботов</label>
         <label>Чем озвучивать</label>
         <select id="vProvider">
-          <option value="silero">Silero: русская нейросеть на компьютере, без интернета</option>
-          <option value="edge">Edge TTS: голоса Microsoft через интернет, самые живые</option>
-          <option value="google">Google: голос как в донатах Twitch, через интернет</option>
-          <option value="piper">Piper: нейросеть на компьютере, без интернета</option>
-          <option value="rhvoice">RHVoice: лёгкие русские голоса, без интернета</option>
-          <option value="system">Голоса Windows</option>
-          <option value="qwen">Qwen: голос из настроек сайта Qwen</option>
+          <option value="silero">Silero</option>
+          <option value="edge">Edge TTS</option>
+          <option value="google">Google</option>
+          <option value="piper">Piper</option>
+          <option value="rhvoice">RHVoice</option>
+          <option value="system">Windows</option>
+          <option value="qwen">Qwen</option>
         </select>
+        <p class="muted" id="vDesc" style="margin:4px 0 0"></p>
         <div class="veng" data-eng="silero">
           <label>Голос Silero</label>
           <div class="row"><select id="vSileroVoice" class="grow"></select><button id="vInstallSilero"><i data-i="plus" data-s="14"></i>Скачать</button></div>
@@ -555,7 +560,6 @@
           <div class="row"><select id="vEdgeVoice" class="grow"></select><button id="vInstallEdge"><i data-i="plus" data-s="14"></i>Скачать</button></div>
           <label>Скорость: <span id="vEdgeRateV"></span></label><input type="range" id="vEdgeRate" min="-50" max="50" step="5">
           <label>Высота голоса: <span id="vEdgePitchV"></span></label><input type="range" id="vEdgePitch" min="-30" max="30" step="2">
-          <p class="muted">Голоса Microsoft, которые сейчас читают по-русски.</p>
         </div>
         <div class="veng" data-eng="google">
           <p class="muted">Голос Google Переводчика. Нужен пакет Edge TTS: если голос Edge ещё не скачан, выберите Edge и нажмите «Скачать».</p>
