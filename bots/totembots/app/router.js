@@ -9,6 +9,8 @@ const PRESETS = {
   // Claude (Anthropic): официальный SDK; Haiku 5.5 - быстро и дёшево, Sonnet 5.5 - умнее (вписать моделью claude-sonnet-5-5)
   claude: { name: 'Claude', claude: true, model: 'claude-haiku-5-5', keyUrl: 'https://platform.claude.com/settings/keys' },
   gemini: { name: 'Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-2.5-flash', keyUrl: 'https://aistudio.google.com/apikey' },
+  // Grok (xAI, 29.11): платный ключ, бесплатных кредитов нет; grok-4.3 - самая дешёвая текстовая ($1,25 / $2,50 за 1 млн токенов)
+  xai: { name: 'Grok', url: 'https://api.x.ai/v1/chat/completions', model: 'grok-4.3', keyUrl: 'https://console.x.ai/team/default/api-keys' },
   groq: { name: 'Groq', url: 'https://api.groq.com/openai/v1/chat/completions', model: 'llama-3.3-70b-versatile', keyUrl: 'https://console.groq.com/keys' },
   // 28.11: deepseek-chat-v3-0324:free у OpenRouter больше нет; openrouter/free - их же выбор из бесплатных моделей
   openrouter: { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions', model: 'openrouter/free', keyUrl: 'https://openrouter.ai/keys' },

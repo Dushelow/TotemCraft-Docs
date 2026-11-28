@@ -1464,7 +1464,7 @@ document.addEventListener('click', (e) => {
 })();
 
 // Порядок мозгов - списком с кнопками: выше - спрашивается первым; галочка - включён (выключенные не спрашиваются)
-const BRAIN_NAMES = { qwen: 'Qwen', deepseekweb: 'DeepSeek', geminiweb: 'Gemini', arenaweb: 'LMArena', kimiweb: 'Kimi', glmweb: 'Z.ai GLM', mistralweb: 'Mistral', grokweb: 'Grok', chatgptweb: 'ChatGPT', copilotweb: 'Copilot', huggingweb: 'HuggingChat', perplexityweb: 'Perplexity', poeweb: 'Poe', characteraiweb: 'Character AI', claude: 'Claude по ключу', gemini: 'Gemini по ключу', groq: 'Groq по ключу', openrouter: 'OpenRouter по ключу', deepseek: 'DeepSeek по ключу' };
+const BRAIN_NAMES = { qwen: 'Qwen', deepseekweb: 'DeepSeek', geminiweb: 'Gemini', arenaweb: 'LMArena', kimiweb: 'Kimi', glmweb: 'Z.ai GLM', mistralweb: 'Mistral', grokweb: 'Grok', chatgptweb: 'ChatGPT', copilotweb: 'Copilot', huggingweb: 'HuggingChat', perplexityweb: 'Perplexity', poeweb: 'Poe', characteraiweb: 'Character AI', claude: 'Claude по ключу', gemini: 'Gemini по ключу', xai: 'Grok по ключу', groq: 'Groq по ключу', openrouter: 'OpenRouter по ключу', deepseek: 'DeepSeek по ключу' };
 
 // браузер для «Войти через браузер»: строка «Браузер для входа», справа выбранный, по нажатию своё меню
 let browsersNow = null;
