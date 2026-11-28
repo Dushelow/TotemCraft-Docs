@@ -46,6 +46,9 @@ function cdp(wsUrl) {
 
 // сайты: где войти, какой ключ в localStorage - признак входа (Qwen - token, DeepSeek - userToken не на странице входа)
 const SITES = {
+  // добавить аккаунт Google: вход на accounts.google.com, после входа Google уводит на myaccount.google.com
+  google: { url: 'https://accounts.google.com/AddSession?continue=https%3A%2F%2Fmyaccount.google.com%2F', name: 'Google', match: /(^|\.)google\.com$/,
+    ready: 'location.hostname === "myaccount.google.com" ? "ok" : ""' },
   qwen: { url: QWEN, name: 'Qwen', key: 'token', ready: 'localStorage.getItem("token")' },
   deepseek: { url: 'https://chat.deepseek.com/', name: 'DeepSeek', key: 'userToken',
     ready: '(!/sign_in|login/.test(location.pathname) && localStorage.getItem("userToken") && localStorage.getItem("userToken").length > 20) ? localStorage.getItem("userToken") : ""' },
@@ -61,11 +64,11 @@ for (const [id, s] of Object.entries(require('./web-chat').SITES)) {
 
 // вкладка сайта в Chrome - по адресу сайта, а не по точному началу ссылки: после входа Mistral открылся не на
 // /chat, и программа его не видела, пока владелец не закрыл Chrome (28.11)
-async function sitePage(url) {
+async function sitePage(url, match) {
   const list = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
   const host = new URL(url).hostname;
   const hostOf = (u) => { try { return new URL(u).hostname; } catch { return ''; } };
-  return list.find((t) => t.type === 'page' && t.url.startsWith(url)) || list.find((t) => t.type === 'page' && hostOf(t.url) === host);
+  return list.find((t) => t.type === 'page' && t.url.startsWith(url)) || list.find((t) => t.type === 'page' && (match ? match.test(hostOf(t.url)) : hostOf(t.url) === host));
 }
 
 /**
@@ -81,7 +84,7 @@ async function googleAccounts() {
     try {
       const r = await c.send('Runtime.evaluate', { expression: 'document.body ? document.body.innerText : ""', returnByValue: true });
       const j = JSON.parse(r.result.value || '[]');
-      return (j[1] || []).filter((x) => x && x[3]).map((x) => ({ name: x[2] || '', email: x[3] }));
+      return (j[1] || []).filter((x) => x && x[3]).map((x) => ({ name: x[2] || '', email: x[3], photo: /^https:/.test(x[4] || '') ? x[4] : '' }));
     } finally { c.close(); fetch(`http://127.0.0.1:${PORT}/json/close/${t.id}`).catch(() => {}); }
   } catch { return []; }
 }
@@ -123,7 +126,7 @@ async function loginViaChrome(profileDir, onStatus, siteId = 'qwen', opts = {}) 
       await sleep(2000);
       if (proc.exitCode !== null) throw new Error(first ? 'Chrome закрыли - вход не менялся, остался прежний аккаунт' : 'Chrome закрыли до входа');
       let page;
-      try { page = await sitePage(S.url); } catch { continue; }
+      try { page = await sitePage(S.url, S.match); } catch { continue; }
       if (!page) continue;
       const c = await cdp(page.webSocketDebuggerUrl);
       try {

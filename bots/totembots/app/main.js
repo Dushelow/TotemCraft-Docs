@@ -24,7 +24,7 @@ const { Accounts } = require('./accounts');
 const { WebChat, SITES } = require('./web-chat');
 
 const PANEL_WIDTH = 440;
-const TAB_H = 68;   // полоска над окнами сайтов: «Окна бота / Мои окна», вкладки сайтов, подсказка
+let TAB_H = 42;   // полоска над окнами сайтов: вкладки; +26 - строка подсказки, когда есть что сказать (панель)
 const QWEN_URL = 'https://chat.qwen.ai/';
 
 // Google не пускает вход во встроенные браузеры по метке «Electron» в user agent: показываем обычный Chrome.
@@ -426,12 +426,31 @@ ipcMain.handle('popup-menu', async (_e, d) => {
 ipcMain.handle('overlay-login', async (_e, site, id) => loginTo(site, id));
 async function loginTo(site, id) {
   if (site === 'qwen') { const r = await loginQwen(); await checkLogins(); return r; }
+  // новый аккаунт - черновик, пока не вошли: не вошли (закрыли браузер) - его нет, ничего не осталось
   const a = id === 'new' ? accounts.add().id : id || accOf(site);
   const r = await loginSite(site, a);
   if (r && r.ok) { accounts.setActive(site, a); showView(view.mode, view.site); }
+  else if (id === 'new') dropAccount(a);
   await checkLogins();
   return r;
 }
+function dropAccount(id) { accounts.remove(id); try { fs.rmSync(path.join(app.getPath('userData'), 'accounts', id), { recursive: true, force: true }); } catch {} }
+// аватарка Google - в data: URL (панель не грузит картинки из интернета)
+async function photoData(url) { try { const r = await require('electron').net.fetch(url.replace(/=s\d+(-c)?$/, '') + '=s96-c'); if (!r.ok) return ''; const b = Buffer.from(await r.arrayBuffer()); return `data:${r.headers.get('content-type') || 'image/jpeg'};base64,${b.toString('base64')}`; } catch { return ''; } }
+// «Добавить аккаунт Google»: браузер нового аккаунта на входе в Google; вошли - аккаунт с почтой и аватаркой,
+// не вошли - его нет
+ipcMain.handle('acc-create-google', async () => {
+  const a = accounts.add();
+  const status = (t) => loginStatus(t);
+  try {
+    const { google } = await loginViaChrome(accounts.profileDir(a.id), status, 'google', { keep: true });
+    for (const g of google || []) if (g.photo) g.photoData = await photoData(g.photo);
+    accounts.confirm(a.id, google);
+    status('Готово: аккаунт ' + accounts.get(a.id).label + ' добавлен');
+    return { ok: true, id: a.id };
+  } catch (e) { dropAccount(a.id); status('Аккаунт не добавлен: ' + e.message); return { ok: false, error: e.message }; }
+});
+ipcMain.handle('strip-h', (_e, h) => { const v = h > 50 ? 68 : 42; if (v !== TAB_H) { TAB_H = v; layout(); } return TAB_H; });
 
 // Окна лежат друг на друге: показанное - сверху, остальные продолжают работать (бот отвечает и в скрытом окне).
 // «Моё окно» сайта - отдельная страница с тем же входом: там владелец меняет настройки, голос, пишет сам, а бот
@@ -729,7 +748,6 @@ ipcMain.handle('site-login', (_e, site, id) => loginTo(site, id));
 // --- аккаунты (accounts.js): панель - раздел «Аккаунты», значок аккаунта у вкладки сайта, окно входа
 ipcMain.handle('acc-add', (_e, label) => accounts.add(label || ''));
 ipcMain.handle('acc-rename', (_e, { id, label }) => accounts.rename(id, label));
-ipcMain.handle('acc-browser', (_e, { id, exe }) => accounts.setBrowser(id, exe && fs.existsSync(exe) ? exe : ''));
 // удалить аккаунт: его окна сайтов закрываются, входы (профиль браузера и сессии окон) стираются с диска
 ipcMain.handle('acc-remove', async (_e, id) => {
   if (id === 'main' || !accounts.get(id)) return false;
@@ -749,16 +767,6 @@ ipcMain.handle('acc-forget', async (_e, { site, id }) => {
   try { await session.fromPartition(accounts.part(site, id)).clearStorageData(); } catch {}
   delete siteLogged[accounts.key(site, id)];
   if (view.site === site) { view.acc = ''; showView(view.mode, site); }
-  return true;
-});
-// открыть браузер аккаунта (добавить туда аккаунты Google, войти куда-то самому): без ожидания входа
-ipcMain.handle('acc-open', (_e, id) => {
-  const a = accounts.get(id); if (!a) return false;
-  const exe = a.browser || cfg.browserPath || findChrome();
-  if (!exe) return false;
-  const dir = accounts.profileDir(id);
-  const gecko = /firefox|zen|librewolf|waterfox|floorp/i.test(path.basename(exe));
-  require('child_process').spawn(exe, gecko ? ['-profile', dir + '-firefox', '-no-remote', 'https://accounts.google.com/'] : [`--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', 'https://accounts.google.com/'], { detached: true, stdio: 'ignore' }).unref();
   return true;
 });
 ipcMain.handle('limit-policy', (_e, p) => { accounts.setLimitPolicy(p); return accounts.limitPolicy(); });
@@ -1165,7 +1173,7 @@ async function loginSite(site, a) {
   if (!SITES[site]) return { ok: false };
   const acc = accounts.get(a) || {};
   try {
-    const { cookies, token, ua, google } = await loginViaChrome(accounts.profileDir(a), status, site, { keep: true, exe: acc.browser || '' });
+    const { cookies, token, ua, google } = await loginViaChrome(accounts.profileDir(a), status, site, { keep: true });
     const k = keyOf(site, a), v = webView(site, a), ses = v.webContents.session;
     cfg.siteUA = { ...(cfg.siteUA || {}), [k]: ua || '' }; saveCfg();
     ses.setUserAgent(ua || CHROME_UA);
@@ -1175,7 +1183,8 @@ async function loginSite(site, a) {
     else { try { const ls = JSON.parse(token); for (const [kk, val] of Object.entries(ls)) await v.webContents.executeJavaScript(`localStorage.setItem(${JSON.stringify(kk)}, ${JSON.stringify(val)})`); } catch {} }
     await v.webContents.loadURL(SITES[site].home);
     accounts.markLogged(site, a, true);
-    if (acc.auto && google && google[0]) accounts.rename(a, google[0].email);
+    for (const g of google || []) if (g.photo && !(accounts.get(a) || {}).photo) g.photoData = await photoData(g.photo);
+    accounts.confirm(a, google);
     // 23.11: вошёл в DeepSeek, пока Qwen без лимитов - а бот так и сидел на Qwen до перезапуска; после перезапуска
     // DeepSeek начал «снова в игре» в пустом чате без вводной
     const bid = a === 'main' ? site + 'web' : `${site}web~${a}`;

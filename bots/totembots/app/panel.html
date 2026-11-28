@@ -46,6 +46,31 @@
   button:hover { background: var(--hover); }
   button:active { transform: translateY(1px); }
   button.pri { background: var(--acc); color: #fff; } button.pri:hover { background: #6a6ff0; }
+  /* строка настройки - первая в карточке без линии сверху; выпадающий список по содержимому */
+  .setrow.first { border-top: 0; padding-top: 0; }
+  select.fit { width: auto; max-width: 60%; }
+  .seg.nowrap { flex: none; flex-wrap: nowrap; white-space: nowrap; }
+  .danger-zone { border-color: rgba(240,87,92,.35); }
+  /* единый список нейросетей: перетаскивание, выключатель, статус, одна кнопка и «…» */
+  .brow { display: flex; align-items: center; gap: var(--s2); padding: 6px 0; border-top: 1px solid var(--line); background: var(--panel); }
+  .brow:first-child { border-top: 0; }
+  .brow.off .bn { color: var(--text-3); }
+  .brow .grip { flex: none; color: var(--text-3); cursor: grab; display: grid; place-items: center; width: 16px; }
+  .brow .grip.no { visibility: hidden; }
+  .brow .bn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; font-weight: 500; overflow: hidden; white-space: nowrap; }
+  .brow .bst { color: var(--text-3); font-size: var(--f-xs); font-weight: 400; }
+  .brow .bst.ok { color: var(--ok); } .brow .bst.bad { color: var(--bad); }
+  .brow.drag { opacity: .4; } .brow.over { box-shadow: inset 0 2px 0 var(--acc); }
+  .bkey { padding: 0 0 var(--s2) 24px; }
+  .mini { flex: none; width: 30px; height: 18px; border-radius: 999px; background: var(--line-2); position: relative; cursor: pointer; border: 0; padding: 0; }
+  .mini::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: left .12s ease; }
+  .mini.on { background: var(--ok-btn); } .mini.on::after { left: 14px; }
+  .accpill.na { opacity: .5; cursor: default; }
+  .av img, .av.ph { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+  .accrow { cursor: pointer; }
+  .accrow:hover .nm { color: var(--acc-text); }
+  .accdet { padding: 0 0 var(--s3) 44px; }
+  .accdet .site1 { display: flex; align-items: center; justify-content: space-between; padding: 4px 0; }
   /* аккаунты: значок у вкладки сайта, строки раздела «Аккаунты», кружки аккаунтов у сайтов */
   .accpill { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; max-width: 170px; padding: 0 8px 0 3px; border-radius: 999px; background: var(--surface); color: var(--text); border: 1px solid var(--line-2); font-weight: 500; }
   .accpill:hover { background: var(--hover); }
@@ -234,7 +259,7 @@
   .toast .undo { height: 24px; padding: 0 8px; background: var(--surface-2); color: var(--acc-text); font-size: var(--f-xs); }
 
   /* ---------- полоска над окнами сайтов (справа) */
-  #strip { position: fixed; left: 440px; right: 0; top: 0; height: 68px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  #strip { position: fixed; left: 440px; right: 0; top: 0; height: 42px; background: var(--panel); border-bottom: 1px solid var(--line); }
   #strip .r1 { height: 42px; display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s2); }
   #strip .r2 { height: 26px; display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s3); font-size: var(--f-xs); color: var(--text-2); border-top: 1px solid var(--line); }
   #strip .r2 svg { color: var(--text-3); }
@@ -391,10 +416,10 @@
 
 <div id="strip">
   <div class="r1">
-    <div class="seg" id="modeSeg" title="«Бот» - окно, через которое думает бот (смотреть можно, мешать нельзя). «Я» - тот же сайт для вас: писать самому, менять настройки">
-      <button data-mode="work"><i data-i="bot" data-s="14"></i>Бот</button><button data-mode="mine"><i data-i="user" data-s="14"></i>Я</button>
+    <div class="seg" id="modeSeg" title="«Бот» - окно, через которое думает бот (смотреть можно, мешать нельзя). «Вы» - тот же сайт для вас: писать самому, менять настройки">
+      <button data-mode="work"><i data-i="bot" data-s="14"></i>Бот</button><button data-mode="mine"><i data-i="user" data-s="14"></i>Вы</button>
     </div>
-    <button id="accPill" class="accpill" title="Каким аккаунтом открыт этот сайт" hidden></button>
+    <button id="accPill" class="accpill" title="Каким аккаунтом открыт этот сайт"></button>
     <button id="tabsLeft" class="quiet icon tabarr" aria-label="Листать сайты влево" title="Листать влево"><i data-i="chevron-left" data-s="16"></i></button>
     <div id="siteTabs"></div>
     <button id="tabsRight" class="quiet icon tabarr" aria-label="Листать сайты вправо" title="Листать вправо"><i data-i="chevron-right" data-s="16"></i></button>
@@ -405,7 +430,7 @@
       <button id="navHome" class="quiet icon" title="На главную сайта" aria-label="На главную сайта"><i data-i="house"></i></button>
     </div>
   </div>
-  <div class="r2" id="stripHint"><i data-i="info" data-s="14"></i><span class="t" id="stripText"></span></div>
+  <div class="r2" id="stripHint" hidden><i data-i="info" data-s="14"></i><span class="t" id="stripText"></span></div>
 </div>
 
 <div id="side">
@@ -418,12 +443,6 @@
       <button id="startBtn" class="go" title="Запустить отмеченных ботов"><i data-i="play"></i>Старт</button>
       <button id="pauseBtn" title="Пауза: всё стоит - мозг, дела тела, уши; боты остаются на сервере, сообщения игроков копятся и после «Продолжить» получают ответ. Можно перезайти на сайт нейросети"><i data-i="pause"></i><span>Пауза</span></button>
       <button id="stopBtn" class="ghost icon" title="Стоп: все боты выходят с сервера" aria-label="Стоп"><i data-i="square"></i></button>
-    </div>
-    <div class="ctx">
-      <div class="field" id="srvChip" title="Сервер, на который заходят боты. Нажмите, чтобы сменить"></div>
-      <div class="field grow" title="Каким мозгом думает бот. Авто - по порядку из раздела «Нейросети», при лимите или сбое сам переходит к следующему">
-        <i data-i="cpu" data-s="14"></i><span>Мозг</span><select id="pinSel"></select>
-      </div>
     </div>
     <nav id="nav">
       <button data-sec="bots" class="on"><i data-i="bot"></i>Боты</button>
@@ -461,18 +480,20 @@
     <!-- МОЗГИ -->
     <section id="sec-brains">
       <div class="card">
-        <h2><i data-i="cpu"></i>Какой мозг думает</h2>
-        <p class="lead" id="pinLead" style="margin:0"></p>
-        <div class="row" id="pinRow" style="margin-top:var(--s3)">
-          <select id="pinModel" class="grow" title="Модели, которые есть у этого сервиса сейчас. У сайтов модель выбирается на самом сайте: «Моё окно»"></select>
-          <button id="pinModelRe" class="sm" title="Спросить у сервиса список моделей заново">Обновить список</button>
-          <label class="chk" style="margin:0" title="Только выбранный: без перехода на запасные"><input type="checkbox" id="pinOnly">только он</label>
-        </div>
-        <p class="muted" id="pinModelNote" style="margin:4px 0 0"></p>
+        <div class="setrow first"><span>Чем думают боты</span><select id="pinSel" class="fit"></select></div>
+        <div id="pinRow" class="setrow"><span>Модель</span><div class="row" style="flex:1;justify-content:flex-end;gap:6px">
+          <select id="pinModel" class="fit" title="Модели, которые есть у этого сервиса сейчас"></select>
+          <button id="pinModelRe" class="quiet icon sm" title="Спросить у сервиса список моделей заново" aria-label="Обновить список"><i data-i="rotate-cw" data-s="14"></i></button></div></div>
+        <label class="chk" id="pinOnlyRow" title="Не переходить на другие нейросети, даже при лимите"><input type="checkbox" id="pinOnly">Только эта нейросеть</label>
+        <p class="muted" id="pinModelNote" style="margin:4px 0 0"></p><p id="pinLead" hidden></p>
+        <div class="setrow"><span>При лимите</span><div class="seg nowrap" id="limitSeg"><button data-v="account">Другой аккаунт</button><button data-v="site">Другой сайт</button></div></div>
       </div>
       <div class="card">
-        <h2 style="display:flex;align-items:center;gap:8px"><i data-i="globe"></i>Сайты нейросетей</h2>
-        <div id="siteList"></div>
+        <h2><i data-i="list-checks"></i>Нейросети</h2>
+        <p class="muted" style="margin:0 0 var(--s2)">Боты спрашивают их сверху вниз. Порядок - перетаскиванием.</p>
+        <input id="brainOrder" type="hidden">
+        <div id="brainList"></div>
+        <div id="brainsNow" class="muted" style="margin-top:var(--s2)"></div>
       </div>
       <details class="card more" id="qwenTune">
         <summary class="h"><i data-i="sliders-horizontal"></i>Qwen: режимы и модели<span class="grow"></span><i data-i="chevron-down" class="chev"></i></summary>
@@ -491,35 +512,20 @@
         <div id="pStatus" class="muted" style="margin-top:6px"></div>
         <div class="row" style="margin-top:var(--s3)"><button id="pOpen" class="sm"><i data-i="external-link" data-s="14"></i>Открыть проект</button><button id="pSync" class="sm"><i data-i="rotate-cw" data-s="14"></i>Обновить память</button></div>
       </details>
-      <details class="card more">
-        <summary class="h"><i data-i="key-round"></i>Нейросети по ключу<span class="grow"></span><i data-i="chevron-down" class="chev"></i></summary>
-        <p class="lead">Быстрее сайтов и без капч. Вставьте ключ - появится список моделей, всё сохранится само. Ключ хранится только на этом компьютере.</p>
-        <div id="brainKeys"></div>
-      </details>
-      <details class="card more">
-        <summary class="h"><i data-i="list-checks"></i>Порядок нейросетей<span class="grow"></span><i data-i="chevron-down" class="chev"></i></summary>
-        <input id="brainOrder" type="hidden"><div id="brainOrderList" style="display:flex;flex-direction:column;gap:4px"></div>
-        <div id="brainsNow" class="muted" style="margin-top:var(--s2)"></div>
-      </details>
     </section>
 
     <!-- АККАУНТЫ -->
     <section id="sec-accounts">
       <div class="card">
         <h2><i data-i="users"></i>Аккаунты</h2>
-        <p class="lead">У каждого аккаунта свой браузер и свои входы. В Google входите один раз, на других сайтах просто выбираете его.</p>
         <div id="accList"></div>
-        <div class="row" style="margin-top:var(--s3)"><button id="accAdd" class="ghost"><i data-i="user-plus" data-s="14"></i>Новый аккаунт</button></div>
-      </div>
-      <div class="card">
-        <h2><i data-i="repeat"></i>Когда сайт упёрся в лимит</h2>
-        <div class="seg" id="limitSeg"><button data-v="account">Другой аккаунт этого сайта</button><button data-v="site">Сразу другой сайт</button></div>
-        <p class="muted" style="margin:6px 0 0">У бота можно задать своё - в его карточке, «Мозг и голос».</p>
+        <div class="row" style="margin-top:var(--s3)"><button id="accAdd" class="pri"><i data-i="user-plus" data-s="14"></i>Добавить аккаунт Google</button></div>
+        <p class="muted" style="margin:6px 0 0">Аккаунт без Google - кнопкой «Войти» у сайта: там можно войти почтой и паролем.</p>
       </div>
       <div class="card">
         <h2><i data-i="globe"></i>Вход на сайты</h2>
-        <div class="setrow"><span>Браузер для входа</span><button id="browserBtn" class="pick" aria-haspopup="menu" aria-expanded="false"><span>...</span><i data-i="chevron-down" data-s="14"></i></button><div id="browserMenu" class="pop" role="menu" hidden></div></div>
-        <p class="muted" style="margin:0">У аккаунта может быть свой браузер - в меню аккаунта.</p>
+        <div class="setrow first"><span>Браузер для входа</span><button id="browserBtn" class="pick" aria-haspopup="menu" aria-expanded="false"><span>...</span><i data-i="chevron-down" data-s="14"></i></button><div id="browserMenu" class="pop" role="menu" hidden></div></div>
+        <p class="muted" style="margin:0">Через этот браузер вы входите на сайты. Если нужного нет в списке - «Указать другой».</p>
         <label>Ваш год рождения: им программа отвечает, когда сайт спрашивает возраст</label><input id="birthYear" placeholder="например 1998">
       </div>
     </section>
@@ -585,7 +591,13 @@
     <!-- НАСТРОЙКИ -->
     <section id="sec-settings">
       <div class="card">
-        <h2><i data-i="database"></i>Версия игры</h2>
+        <h2><i data-i="server"></i>Сервер</h2>
+        <p class="lead">Любой сервер Minecraft, который пускает такого бота.</p>
+        <div class="row" style="margin-top:2px;align-items:flex-end"><div class="grow"><label>Адрес</label><input id="host"></div><div style="width:110px"><label>Порт</label><input id="port"></div></div>
+        <label>Хозяева: ники через запятую, первый - вы. Только их приказы с действиями бот выполняет</label><input id="masters">
+      </div>
+      <div class="card">
+        <h2><i data-i="gamepad-2"></i>Версия игры</h2>
         <p class="lead">Каким клиентом боты заходят на сервер. Меняется при следующем запуске бота.</p>
         <div class="row" style="gap:var(--s2)">
           <select id="mcver">
@@ -595,25 +607,19 @@
           <span id="mcver-st" class="lead"></span>
         </div>
       </div>
-      <div class="card">
-        <h2><i data-i="database"></i>Данные ботов</h2>
-        <p class="lead">Очистка с копией в local/backup-... Сервер, хозяева, ники и пароли не трогаются.</p>
+      <details class="card more">
+        <summary class="h"><i data-i="activity"></i>Отладка: части тела<span class="grow"></span><i data-i="chevron-down" class="chev"></i></summary>
+        <p class="lead">Если что-то ведёт себя странно в игре - выключите эту часть, пока её чинят. Действует сразу (навигация и кэш мира - после перезапуска бота).</p>
+        <div id="features"></div>
+      </details>
+      <div class="card danger-zone">
+        <h2><i data-i="triangle-alert"></i>Сбросить данные ботов</h2>
+        <p class="lead">Перед сбросом программа делает копию. Сервер, хозяева, ники и пароли не трогаются.</p>
         <div class="row" style="flex-wrap:wrap;gap:var(--s2)">
           <button class="ghost" data-reset="chats" title="Новые чаты с нейросетью; память и карта остаются">Начать чаты заново</button>
           <button class="ghost" data-reset="memory" title="Места, люди, дневник, зоны, чаты; карта мира остаётся">Очистить память</button>
           <button class="danger" data-reset="all" title="Память, карта, чаты, журналы">Сбросить всё</button>
         </div>
-      </div>
-      <div class="card">
-        <h2><i data-i="server"></i>Сервер</h2>
-        <p class="lead">Любой сервер Minecraft, который пускает такого бота.</p>
-        <div class="row" style="margin-top:2px;align-items:flex-end"><div class="grow"><label>Адрес</label><input id="host"></div><div style="width:110px"><label>Порт</label><input id="port"></div></div>
-        <label>Хозяева: ники через запятую, первый - вы. Только их приказы с действиями бот выполняет</label><input id="masters">
-      </div>
-      <div class="card">
-        <h2><i data-i="activity"></i>Части тела</h2>
-        <p class="lead">Если что-то ведёт себя странно в игре - выключите эту часть, пока её чинят. Действует сразу (навигация и кэш мира - после перезапуска бота).</p>
-        <div id="features"></div>
       </div>
     </section>
   </main>

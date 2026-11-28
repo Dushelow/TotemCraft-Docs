@@ -24,24 +24,37 @@ class Accounts {
     // DeepSeek до аккаунтов считался вошедшим всегда (отдельный вход) - он тоже «Основной»
     if (!c.accDeepseek) { if (!c.siteAccounts.deepseek) c.siteAccounts.deepseek = ['main']; c.accDeepseek = true; }
     c.activeAcc = c.activeAcc || {};
+    // пустые аккаунты (создан, но ни разу не вошли - до 29.11 аккаунт появлялся сразу по нажатию) и брошенные
+    // черновики - убрать: аккаунт теперь появляется только после входа
+    const used = (id) => Object.values(c.siteAccounts).some((arr) => arr.includes(id));
+    c.accounts = c.accounts.filter((a) => a.id === 'main' || a.email || used(a.id));
     if (!['account', 'site'].includes(c.limitPolicy)) c.limitPolicy = 'account';
     this.save();
   }
 
-  list() { return this.cfg().accounts; }
-  get(id) { return this.list().find((a) => a.id === id) || null; }
+  /** Аккаунты без черновиков: черновик - аккаунт, в который ещё не вошли (виден только после первого входа). */
+  list() { return this.cfg().accounts.filter((a) => !a.draft); }
+  get(id) { return this.cfg().accounts.find((a) => a.id === id) || null; }
 
   /** Новый аккаунт: имя - «Аккаунт N», после входа в Google станет его почтой (если не переименован). */
   add(label) {
     const c = this.cfg();
-    let n = c.accounts.length + 1, id;
+    let n = c.accounts.filter((a) => !a.draft).length + 1, id;
     do { id = 'a' + Math.random().toString(36).slice(2, 8); } while (this.get(id));
-    const a = { id, label: label || `Аккаунт ${n}`, color: COLORS[(c.accounts.length) % COLORS.length], browser: '', auto: !label };
+    const a = { id, label: label || `Аккаунт ${n}`, color: COLORS[(c.accounts.length) % COLORS.length], auto: !label, draft: true };
     c.accounts.push(a); this.save();
     return a;
   }
   rename(id, label) { const a = this.get(id); if (a && label) { a.label = String(label).slice(0, 60); a.auto = false; this.save(); } return a; }
-  setBrowser(id, exe) { const a = this.get(id); if (a) { a.browser = exe || ''; this.save(); } return a; }
+  /** Вошли - аккаунт настоящий: имя по почте Google (если не переименован), аватарка. */
+  confirm(id, google) {
+    const a = this.get(id); if (!a) return null;
+    a.draft = false;
+    const g = (google || [])[0];
+    if (g) { if (a.auto) { a.label = g.email; a.auto = false; } a.email = g.email; if (g.photoData) a.photo = g.photoData; }
+    this.save();
+    return a;
+  }
   /** Удалить аккаунт из программы (профиль браузера - на диске, в корзину не идёт: папку убирает main). */
   remove(id) {
     if (id === 'main') return false;
