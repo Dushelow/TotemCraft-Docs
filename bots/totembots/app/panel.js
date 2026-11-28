@@ -543,6 +543,7 @@ function engText(v) {
   const p = $('vProvider').value;
   if (p === 'silero') return v.silero && v.silero.program && v.silero.voice ? 'Silero установлен' : 'Silero не установлен: «Скачать»';
   if (p === 'edge') return v.edge && v.edge.program ? 'Edge TTS установлен' : 'Edge TTS не установлен: «Скачать» (около 10 МБ)';
+  if (p === 'google') return v.edge && v.edge.program ? 'Голос Google готов' : 'Нужен пакет Edge TTS: выберите Edge и нажмите «Скачать»';
   if (p === 'piper') return piperText(v.piper);
   if (p === 'rhvoice') return sapiInfo ? (sapiInfo.rh.voices[$('vRhVoice').value] || {}).installed ? 'этот голос RHVoice установлен' : 'этот голос RHVoice не установлен: «Установить»' : 'спрашиваю Windows о голосах...';
   if (p === 'system') return sapiInfo ? `голосов в Windows: ${sapiInfo.list.length}` : '';

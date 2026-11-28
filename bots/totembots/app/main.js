@@ -826,7 +826,7 @@ ipcMain.handle('bot-combat', (_e, { name, combat }) => {
   return true;
 });
 ipcMain.handle('voice-save', (_e, v) => {
-  const PROVIDERS = ['qwen', 'silero', 'edge', 'piper', 'rhvoice', 'system'];
+  const PROVIDERS = ['qwen', 'silero', 'edge', 'google', 'piper', 'rhvoice', 'system'];
   const num = (x, lo, hi) => Math.max(lo, Math.min(hi, Math.round(+x || 0)));
   cfg.voice = {
     enabled: !!v.enabled, fallback: !!v.fallback, local: !!v.local, plasmo: !!v.plasmo, echo: v.echo !== false,
@@ -851,9 +851,10 @@ ipcMain.handle('voice-install-silero', async () => voice.installSilero((t) => wi
 ipcMain.handle('voice-test', async (_e, name) => {
   const b = cfg.bots.find((x) => x.name === name) || { name: name || 'проверка', chatId: '' };
   if (!live.get(b.name)) live.set(b.name, { log: [] });
-  const was = cfg.voice && cfg.voice.enabled;
-  cfg.voice = { ...(cfg.voice || {}), enabled: true };
-  try { await voice.speak('Привет! Это проверка голоса бота.', b); } finally { cfg.voice.enabled = was; }
+  // проверку слышно всегда в колонках этого компьютера, даже если галочка «в колонках» снята (28.11: молчало)
+  const was = cfg.voice && cfg.voice.enabled, wasLocal = cfg.voice && cfg.voice.local;
+  cfg.voice = { ...(cfg.voice || {}), enabled: true, local: true };
+  try { await voice.speak('Привет! Это проверка голоса бота.', b); } finally { cfg.voice.enabled = was; cfg.voice.local = wasLocal; }
   return true;
 });
 ipcMain.handle('project-sync', () => projectSync(true));

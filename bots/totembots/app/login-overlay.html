@@ -26,11 +26,11 @@
   @keyframes in { from { opacity: 0; transform: translateY(calc(-50% + 6px)); } }
   .logo { width: 56px; height: 56px; margin: 0 auto var(--s4); border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line-2);
     display: grid; place-items: center; overflow: hidden; font: 600 24px/1 "Segoe UI", system-ui; color: var(--acc-text); }
-  .logo img { width: 34px; height: 34px; object-fit: contain; }
-  /* логотип со своим фоном (квадрат без прозрачности) - как есть, во всю плитку, без нашей подложки */
-  .logo.full { background: transparent; border-color: transparent; }
-  .logo.full img { width: 56px; height: 56px; object-fit: cover; }
-  /* прозрачный тёмный логотип на тёмной карточке не виден - светлая подложка; светлый - на тёмной */
+  .logo img { width: 100%; height: 100%; display: block; }
+  /* логотип со своим фоном: квадрат - во всю плитку со скруглением; круг или своя фигура - как есть, без подложки */
+  .logo.square, .logo.shape { background: transparent; border-color: transparent; }
+  .logo.shape { border-radius: 0; overflow: visible; }
+  /* рисунок без фона: тёмный - на светлой подложке, светлый - на тёмной (поля уже внутри картинки) */
   .logo.light { background: #f4f4f6; border-color: transparent; }
   /* прячется и появляется целиком и плавно: снимок, логотип и надписи - одновременно */
   .card, #shot { transition: opacity .12s ease; }

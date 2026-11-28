@@ -480,6 +480,7 @@
         <select id="vProvider">
           <option value="silero">Silero: русская нейросеть на компьютере, без интернета</option>
           <option value="edge">Edge TTS: голоса Microsoft через интернет, самые живые</option>
+          <option value="google">Google: голос как в донатах Twitch, через интернет</option>
           <option value="piper">Piper: нейросеть на компьютере, без интернета</option>
           <option value="rhvoice">RHVoice: лёгкие русские голоса, без интернета</option>
           <option value="system">Голоса Windows</option>
@@ -496,6 +497,9 @@
           <label>Скорость: <span id="vEdgeRateV"></span></label><input type="range" id="vEdgeRate" min="-50" max="50" step="5">
           <label>Высота голоса: <span id="vEdgePitchV"></span></label><input type="range" id="vEdgePitch" min="-30" max="30" step="2">
           <p class="muted">Многоязычные голоса Microsoft читают и по-русски. Русские Дмитрий и Светлана сейчас русский текст не читают. Кнопка «Скачать» также обновляет пакет, если Microsoft что-то поменял.</p>
+        </div>
+        <div class="veng" data-eng="google">
+          <p class="muted">Голос Google Переводчика. Нужен пакет Edge TTS: если голос Edge ещё не скачан, выберите Edge и нажмите «Скачать».</p>
         </div>
         <div class="veng" data-eng="piper">
           <label>Голос Piper</label>

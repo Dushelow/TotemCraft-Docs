@@ -16,7 +16,7 @@ const PIPER_VOICES = {
 };
 const VOICE_URL = (name) => `https://huggingface.co/rhasspy/piper-voices/resolve/main/${PIPER_VOICES[name]}/${name}`;
 
-const ORDER = ['qwen', 'silero', 'edge', 'piper', 'rhvoice', 'system'];
+const ORDER = ['qwen', 'silero', 'edge', 'google', 'piper', 'rhvoice', 'system'];
 // Silero: русская нейросеть на этом компьютере (Python + torch CPU, модель v4_ru ~ 60 МБ). Голоса: женские xenia,
 // baya, kseniya; мужские aidar, eugene. Ставится кнопкой в разделе «Голос» в папку программы local/silero.
 const SILERO_VOICES = { xenia: 'Ксения (женский)', baya: 'Байя (женский)', kseniya: 'Ксения 2 (женский)', aidar: 'Айдар (мужской)', eugene: 'Евгений (мужской)' };
@@ -302,6 +302,11 @@ class Voice {
           this.play(await this.silero(text), botCfg.name, how);
         } else if (how === 'edge') {
           this.play(await this.edge(text), botCfg.name, how);
+        } else if (how === 'google') {
+          // голос Google Переводчика (как в донатах Twitch): тот же помощник, что у Edge (нужен его пакет miniaudio)
+          if (!this.edgeState().program) throw new Error('для голоса Google нужен пакет Edge TTS (кнопка «Скачать» у Edge)');
+          this.ew = this.ew || new PyWorker(pyScript('edge_tts_pcm.py'), { EDGE_DIR: this.edgeDir() }, 'Edge TTS');
+          this.play({ pcm: await this.ew.ask({ google: true, text: String(text).replace(/\s+/g, ' '), lang: 'ru' }), rate: 24000 }, botCfg.name, how);
         } else if (how === 'rhvoice') {
           const list = this.sapiList || (this.sapiList = await this.sapiVoices());
           const v = this.rhFind(list, s.rhVoice || 'Aleksandr');

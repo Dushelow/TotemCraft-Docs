@@ -29,24 +29,35 @@ window.overlay.onHide(() => { showSeq++; document.querySelector('.card').classLi
 // Прозрачный - подложка по яркости рисунка: тёмный рисунок на светлой, светлый на тёмной (28.11: чёрный квадрат
 // на белой подложке выглядел уродливо).
 function placeLogo(logo, src, img) {
-  {
-    let full = false, light = false;
-    try {
-      const n = 48, c = document.createElement('canvas'); c.width = c.height = n;
-      const g = c.getContext('2d'); g.drawImage(img, 0, 0, n, n);
-      const px = g.getImageData(0, 0, n, n).data, a = (x, y) => px[(y * n + x) * 4 + 3];
-      // свой фон: углы непрозрачные или почти вся картинка залита (скруглённый квадрат Grok, Poe, Perplexity)
-      let op = 0; for (let i = 3; i < px.length; i += 4) if (px[i] > 200) op++;
-      full = [[1, 1], [n - 2, 1], [1, n - 2], [n - 2, n - 2]].every(([x, y]) => a(x, y) > 230) || op / (n * n) > 0.72;
-      if (!full) {
-        let sum = 0, cnt = 0;
-        for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 128) { sum += 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]; cnt++; }
-        light = cnt > 0 && sum / cnt < 110;   // тёмный рисунок
-      }
-    } catch {}
-    logo.className = 'logo' + (full ? ' full' : light ? ' light' : '');
-    logo.dataset.src = src; logo.replaceChildren(img);
-  }
+  // Логотип выравнивается по самому рисунку: прозрачные поля вокруг срезаются, рисунок ставится ровно по центру
+  // (28.11: часть логотипов стояла криво, круглые обрезались - картинки с полями разной ширины, растянутые cover).
+  let kind = 'glyph', light = false, out = src;
+  try {
+    const n = 128, c = document.createElement('canvas'); c.width = c.height = n;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0, n, n);
+    const px = g.getImageData(0, 0, n, n).data, a = (x, y) => px[(y * n + x) * 4 + 3];
+    let x0 = n, y0 = n, x1 = -1, y1 = -1, op = 0, sum = 0, cnt = 0;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const k = (y * n + x) * 4;
+      if (px[k + 3] > 72) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      if (px[k + 3] > 200) op++;
+      if (px[k + 3] > 128) { sum += 0.2126 * px[k] + 0.7152 * px[k + 1] + 0.0722 * px[k + 2]; cnt++; }
+    }
+    if (x1 < 0) throw 0;
+    const w = x1 - x0 + 1, h = y1 - y0 + 1, side = Math.max(w, h);
+    const corners = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].every(([x, y]) => a(x, y) > 230);
+    // свой фон: квадрат без прозрачности (как есть, во всю плитку) или залитая фигура - круг, скруглённый квадрат
+    kind = corners ? 'square' : op / (w * h) > 0.72 ? 'shape' : 'glyph';
+    light = kind === 'glyph' && cnt > 0 && sum / cnt < 110;   // тёмный рисунок без фона - на светлую подложку
+    const S = 112, pad = kind === 'glyph' ? 0.2 : 0;           // у рисунка без фона - поля, у фигуры - нет
+    const o = document.createElement('canvas'); o.width = o.height = S;
+    const sc = (S * (1 - 2 * pad)) / side, iw = img.naturalWidth / n, ih = img.naturalHeight / n;
+    o.getContext('2d').drawImage(img, x0 * iw, y0 * ih, w * iw, h * ih, (S - w * sc) / 2, (S - h * sc) / 2, w * sc, h * sc);
+    out = o.toDataURL('image/png');
+  } catch {}
+  const im = new Image(); im.alt = ''; im.src = out;
+  logo.className = 'logo ' + kind + (light ? ' light' : '');
+  logo.dataset.src = src; logo.replaceChildren(im);
 }
 window.overlay.onStatus((t) => {
   $('status').textContent = t;
