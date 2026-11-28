@@ -133,7 +133,8 @@ function openSite(site, mode) { T.viewShow({ mode, site }).then((v) => { st.view
 // ---------- аккаунты
 const accById = (id) => ((st.accounts || {}).list || []).find((a) => a.id === id) || { id, label: id, color: '#555' };
 const accAv = (a, cls = '') => a.photo ? `<span class="av ${cls}" title="${esc(a.label)}"><img src="${esc(a.photo)}" alt=""></span>` : `<span class="av ${cls}" style="background:${esc(a.color)}" title="${esc(a.label)}">${esc((a.label || '?')[0].toUpperCase())}</span>`;
-const tabShown = (s) => s.id === 'qwen' || s.logged || (s.accs || []).length || s.id === (st.view || {}).site;
+// вкладка в шапке: Qwen, сайты с действующим входом и открытый сейчас; вход потерян (сайт разлогинил) - под «+» (29.11)
+const tabShown = (s) => s.id === 'qwen' || s.logged || s.id === (st.view || {}).site;
 // всплывающее меню поверх окон сайтов (popup.html) у элемента el; ответ - id пункта или null
 function popMenu(el, items, align = 'left') {
   const r = el.getBoundingClientRect();
