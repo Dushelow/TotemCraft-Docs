@@ -157,7 +157,8 @@ function paintAccPill() {
   const v = st.view || {}, cur = (st.siteList || []).find((s) => s.id === v.site) || {}, pill = $('accPill');
   if (!st.accounts || !cur.id) return;
   const qw = cur.id === 'qwen', a = accById(qw ? 'main' : cur.acc), logged = qw || (cur.accs || []).includes(cur.acc);
-  const chev = `<span class="chev">${icon('chevron-down', 13)}</span>`;   // и у Qwen (скрыта): ширина не прыгает
+  // у Qwen вместо стрелки - замок: сменить аккаунт здесь нельзя (было пустое место)
+  const chev = `<span class="chev">${icon(qw ? 'lock' : 'chevron-down', qw ? 11 : 13)}</span>`;
   const html = logged ? `${accAv(a)}${chev}` : `<span class="av" style="background:var(--surface-2)">${icon('user-plus', 13)}</span>${chev}`;
   if (pill.dataset.h !== html) { pill.dataset.h = html; pill.innerHTML = html; }
   pill.classList.toggle('na', qw);
