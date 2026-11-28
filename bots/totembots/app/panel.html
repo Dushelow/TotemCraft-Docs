@@ -152,10 +152,16 @@
   .card h2 + .setrow { border-top: 0; }
   .card > h2, .card .h { display: flex; align-items: center; gap: var(--s2); margin: 0 0 var(--s2); font-size: var(--f-md); font-weight: 600; }
   .card > h2 svg, .card .h svg { color: var(--text-2); }
-  /* фильтр списка нейросетей: значок; выбран не «Все» - значок с названием, цветом акцента */
-  .card > h2 .flt { margin: -6px 0; font-weight: 500; font-size: var(--f-xs); }
-  .card > h2 .flt.on { width: auto; padding: 0 8px; gap: 5px; color: var(--acc); background: var(--surface-2); }
-  .card > h2 .flt.on svg { color: var(--acc); }
+  /* сортировка и фильтр списка нейросетей: две маленькие кнопки-значка в заголовке (как в Linear/Notion);
+     выбрано не по умолчанию - значок цвета акцента с точкой, что выбрано - в подсказке и галочкой в меню */
+  .vtools { display: inline-flex; gap: 2px; margin: -4px -4px -4px 0; }
+  .vt { position: relative; width: 26px; height: 26px; padding: 0; color: var(--text-3); border-radius: var(--r1); }
+  .vt:hover { color: var(--text-1); background: var(--surface-2); }
+  .vt.on { color: var(--acc); }
+  .vt.on::after { content: ''; position: absolute; top: 4px; right: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--acc); }
+  .blist.nodrag .brow { cursor: default; }
+  .blist.nodrag .brow:hover { background: none; }
+  .blist.nodrag .grip { visibility: hidden; }
   .lead { color: var(--text-2); font-size: var(--f-sm); margin: 0 0 var(--s3); }
   .seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r2); flex-wrap: wrap; }
   .seg button { height: 26px; padding: 0 10px; background: none; color: var(--text-2); border-radius: 7px; font-size: var(--f-xs); }
@@ -526,12 +532,12 @@
         <div id="brainsNow" class="muted" style="margin-top:var(--s2)"></div>
       </div>
       <div class="card">
-        <h2><i data-i="globe"></i>Сайты<span class="grow"></span><button class="quiet icon sm flt" data-flt="site" title="Какие показывать" aria-label="Фильтр"></button></h2>
+        <h2><i data-i="globe"></i>Сайты<span class="grow"></span><span class="vtools"><button class="quiet vt" data-srt="site" aria-label="Сортировка"></button><button class="quiet vt" data-flt="site" aria-label="Фильтр"></button></span></h2>
         <input id="brainOrder" type="hidden">
         <div id="brainList" class="blist" data-g="site"></div>
       </div>
       <div class="card">
-        <h2><i data-i="key-round"></i>По ключу<span class="grow"></span><button class="quiet icon sm flt" data-flt="key" title="Какие показывать" aria-label="Фильтр"></button></h2>
+        <h2><i data-i="key-round"></i>По ключу<span class="grow"></span><span class="vtools"><button class="quiet vt" data-srt="key" aria-label="Сортировка"></button><button class="quiet vt" data-flt="key" aria-label="Фильтр"></button></span></h2>
         <div id="keyList" class="blist" data-g="key"></div>
       </div>
       <!-- настройки сайтов: вставляются под строку сайта в списке («…» - «Настройки сайта»). Пока они есть у Qwen;
@@ -576,13 +582,9 @@
         <label class="chk"><input type="checkbox" id="vEnabled"> Озвучивать реплики ботов</label>
         <label>Чем озвучивать</label>
         <select id="vProvider">
-          <option value="silero">Silero</option>
-          <option value="edge">Edge TTS</option>
-          <option value="google">Google</option>
-          <option value="piper">Piper</option>
-          <option value="rhvoice">RHVoice</option>
-          <option value="system">Windows</option>
-          <option value="qwen">Qwen</option>
+          <optgroup label="На этом компьютере"><option value="silero">Silero</option><option value="piper">Piper</option><option value="rhvoice">RHVoice</option><option value="system">Голоса Windows</option></optgroup>
+          <optgroup label="Через интернет, бесплатно"><option value="edge">Edge TTS</option><option value="google">Google</option></optgroup>
+          <optgroup label="По ключу"><option value="elevenlabs">ElevenLabs</option><option value="openai">OpenAI</option><option value="yandex">Яндекс SpeechKit</option></optgroup>
         </select>
         <p class="muted" id="vDesc" style="margin:4px 0 0"></p>
         <div class="veng" data-eng="silero">
@@ -614,8 +616,12 @@
           <div class="row"><select id="vSystemVoice" class="grow"></select><button id="vSapiRe2" class="ghost" title="Спросить у Windows установленные голоса"><i data-i="refresh-cw" data-s="14"></i></button></div>
           <label>Скорость: <span id="vSapiRateV2"></span></label><input type="range" id="vSapiRate2" min="-10" max="10" step="1">
         </div>
-        <div class="veng" data-eng="qwen">
-          <label class="chk"><input type="checkbox" id="vEcho"> Голосом Qwen озвучивать и ответы других нейросетей (фраза звучит на 3-8 с позже)</label>
+        <div class="veng" data-eng="cloud">
+          <label>Ключ</label>
+          <div class="row"><input id="vKey" class="grow" type="password" autocomplete="off" spellcheck="false"><button id="vKeyUrl" class="ghost">Где взять</button></div>
+          <label>Голос</label>
+          <div class="row"><select id="vCloudVoice" class="grow"></select><button id="vCloudRe" class="ghost icon" title="Загрузить голоса с сервиса" aria-label="Загрузить голоса"><i data-i="rotate-cw" data-s="14"></i></button></div>
+          <div id="vModelRow"><label>Модель</label><select id="vCloudModel"></select></div>
         </div>
         <label class="chk"><input type="checkbox" id="vFallback"> Если выбранный голос не работает, пробовать остальные</label>
         <label>Где звучит</label>

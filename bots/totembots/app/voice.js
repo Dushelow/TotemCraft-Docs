@@ -1,8 +1,9 @@
-// Голос ботов. Три способа озвучки, каждый может подстраховать другой (по порядку, если включено «запасные»):
-//  qwen   - кнопка «Read aloud» в Qwen, голос из настроек Qwen (основной);
-//  piper  - нейросетевой голос на этом компьютере, без интернета (rhasspy/piper, голоса ru_RU), скачивается по кнопке;
-//  system - голоса Windows через движок окна (только в колонки, последний запасной).
-// Куда звучит: колонки этого компьютера; Plasmo Voice на сервере - следующий шаг (аддон на сервере).
+// Голос ботов. Способы озвучки (каждый может подстраховать другой, если включено «пробовать остальные»):
+//  на этом компьютере - silero, piper (нейросети), rhvoice, system (голоса Windows);
+//  через интернет - edge (Microsoft), google (Переводчик);
+//  по ключу владельца - elevenlabs, openai, yandex (CLOUD ниже, 29.11).
+// Голос Qwen («Прочитать вслух» на сайте) убран 29.11: он читал только ответ самого Qwen слово в слово, в журнале
+// владельца не сработал ни разу из 311 фраз. Куда звучит: колонки этого компьютера и Plasmo Voice на сервере.
 const fs = require('fs');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
@@ -16,7 +17,27 @@ const PIPER_VOICES = {
 };
 const VOICE_URL = (name) => `https://huggingface.co/rhasspy/piper-voices/resolve/main/${PIPER_VOICES[name]}/${name}`;
 
-const ORDER = ['qwen', 'silero', 'edge', 'google', 'piper', 'rhvoice', 'system'];
+const ORDER = ['silero', 'edge', 'google', 'elevenlabs', 'openai', 'yandex', 'piper', 'rhvoice', 'system'];
+// Голоса по ключу: ключ владельца хранится в настройках программы на этом компьютере и уходит только своему сервису.
+// Форматы - по документации сервисов (29.11): у всех сырой звук 16 бит моно, без сжатия.
+const CLOUD = {
+  elevenlabs: { name: 'ElevenLabs', keyUrl: 'https://elevenlabs.io/app/settings/api-keys', voice: 'JBFqnCBsd6RMkjVDRZzb',
+    models: { eleven_flash_v2_5: 'Flash 2.5 - быстрый, вдвое дешевле', eleven_multilingual_v2: 'Multilingual 2 - качественнее', eleven_v3: 'v3 - самый живой' },
+    voices: {} },   // голоса - список с сервиса по ключу (voices())
+  openai: { name: 'OpenAI', keyUrl: 'https://platform.openai.com/api-keys', voice: 'alloy',
+    voices: Object.fromEntries(['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer', 'verse', 'marin', 'cedar'].map((v) => [v, v[0].toUpperCase() + v.slice(1)])) },
+  yandex: { name: 'Яндекс SpeechKit', keyUrl: 'https://aistudio.yandex.ru/', voice: 'marina',
+    voices: { marina: 'Марина (женский)', jane: 'Джейн (женский)', omazh: 'Омаж (женский)', filipp: 'Филипп (мужской)', ermil: 'Ермил (мужской)', zahar: 'Захар (мужской)', madi_ru: 'Мади (мужской)' } },
+};
+const VOICE_FIELD = { silero: 'sileroVoice', edge: 'edgeVoice', piper: 'piperVoice', rhvoice: 'rhVoice', system: 'systemVoice', elevenlabs: 'elevenVoice', openai: 'openaiVoice', yandex: 'yandexVoice' };
+// ответ сервиса с ошибкой - человеческими словами
+function cloudErr(name, status, body) {
+  let m = ''; try { const j = JSON.parse(body); m = (j.detail && (j.detail.message || j.detail.status)) || (j.error && (j.error.message || j.error)) || j.message || ''; } catch { m = body; }
+  m = String(m || '').replace(/\s+/g, ' ').slice(0, 140);
+  if (status === 401 || status === 403 || /api.?key/i.test(m)) return `${name}: ключ не подходит${m ? ' (' + m + ')' : ''}`;
+  if (status === 402 || status === 429) return `${name}: закончился лимит или нужен платный тариф${m ? ' (' + m + ')' : ''}`;
+  return `${name}: ошибка ${status}${m ? ' - ' + m : ''}`;
+}
 // Silero: русская нейросеть на этом компьютере (Python + torch CPU, модель v4_ru ~ 60 МБ). Голоса: женские xenia,
 // baya, kseniya; мужские aidar, eugene. Ставится кнопкой в разделе «Голос» в папку программы local/silero.
 const SILERO_VOICES = { xenia: 'Ксения (женский)', baya: 'Байя (женский)', kseniya: 'Ксения 2 (женский)', aidar: 'Айдар (мужской)', eugene: 'Евгений (мужской)' };
@@ -102,7 +123,46 @@ class Voice {
   }
 
   settings() {
-    return { enabled: false, provider: 'qwen', fallback: true, local: true, plasmo: false, volume: 0.9, piperVoice: 'ru_RU-denis-medium', sileroVoice: 'xenia', echo: true, edgeVoice: 'en-US-BrianMultilingualNeural', edgeRate: 0, edgePitch: 0, rhVoice: 'Aleksandr', systemVoice: '', sapiRate: 0, ...(this.cfg().voice || {}) };
+    const s = { enabled: false, provider: 'edge', fallback: true, local: true, plasmo: false, volume: 0.9, piperVoice: 'ru_RU-denis-medium', sileroVoice: 'xenia', echo: true, edgeVoice: 'en-US-BrianMultilingualNeural', edgeRate: 0, edgePitch: 0, rhVoice: 'Aleksandr', systemVoice: '', sapiRate: 0,
+      elevenVoice: CLOUD.elevenlabs.voice, elevenModel: 'eleven_flash_v2_5', openaiVoice: 'alloy', yandexVoice: 'marina', keys: {}, ...(this.cfg().voice || {}) };
+    if (!ORDER.includes(s.provider)) s.provider = 'edge';   // был голос Qwen (убран 29.11)
+    return s;
+  }
+
+  // --- голоса по ключу (ElevenLabs, OpenAI, Яндекс)
+  cloudKey(k, s = this.settings()) { return (s.keys || {})[k] || process.env['TB_KEY_' + k.toUpperCase()] || ''; }
+  cloudState() { const s = this.settings(); return Object.fromEntries(Object.entries(CLOUD).map(([k, c]) => [k, { name: c.name, keyUrl: c.keyUrl, has: !!this.cloudKey(k, s), voices: c.voices, models: c.models || null }])); }
+  /** Голоса ElevenLabs этого аккаунта (готовые и добавленные из библиотеки): [{ id, name }]. */
+  async elevenVoices() {
+    const key = this.cloudKey('elevenlabs'); if (!key) throw new Error('ElevenLabs: нет ключа');
+    const r = await fetch('https://api.elevenlabs.io/v2/voices?page_size=100', { headers: { 'xi-api-key': key }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error(cloudErr('ElevenLabs', r.status, await r.text().catch(() => '')));
+    const j = await r.json();
+    return (j.voices || []).map((v) => ({ id: v.voice_id, name: v.name + (v.labels && v.labels.gender ? ` (${v.labels.gender === 'female' ? 'женский' : v.labels.gender === 'male' ? 'мужской' : v.labels.gender})` : '') }));
+  }
+  async cloud(k, text, over) {
+    const c = CLOUD[k], s = { ...this.settings(), ...(over || {}) }, key = this.cloudKey(k, s);
+    if (!c) throw new Error('нет такого сервиса голоса');
+    if (!key) throw new Error(`${c.name}: нет ключа (вставьте его в разделе «Голос»)`);
+    const t = String(text).replace(/\s+/g, ' ').trim(), signal = AbortSignal.timeout(20000);
+    let r, rate = 24000;
+    if (k === 'elevenlabs') {
+      const model = (c.models[s.elevenModel] && s.elevenModel) || 'eleven_flash_v2_5';
+      r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(s.elevenVoice || c.voice)}?output_format=pcm_24000`, { method: 'POST', signal,
+        headers: { 'xi-api-key': key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: t, model_id: model, ...(model === 'eleven_flash_v2_5' ? { language_code: 'ru', apply_text_normalization: 'on' } : {}) }) });
+    } else if (k === 'openai') {
+      r = await fetch('https://api.openai.com/v1/audio/speech', { method: 'POST', signal, headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: 'gpt-4o-mini-tts', voice: c.voices[s.openaiVoice] ? s.openaiVoice : c.voice, input: t, response_format: 'pcm' }) });
+    } else {
+      rate = 48000;   // у SpeechKit v1 сырой звук бывает 48000, 16000 или 8000 Гц
+      r = await fetch('https://tts.api.cloud.yandex.net/speech/v1/tts:synthesize', { method: 'POST', signal, headers: { Authorization: 'Api-Key ' + key },
+        body: new URLSearchParams({ text: t, lang: 'ru-RU', voice: c.voices[s.yandexVoice] ? s.yandexVoice : c.voice, format: 'lpcm', sampleRateHertz: String(rate) }) });
+    }
+    if (!r.ok) throw new Error(cloudErr(c.name, r.status, await r.text().catch(() => '')));
+    const pcm = Buffer.from(await r.arrayBuffer());
+    if (pcm.length < rate / 10) throw new Error(`${c.name}: пустой звук`);
+    return { pcm, rate };
   }
 
   // --- Silero
@@ -184,10 +244,23 @@ class Voice {
     return this.piperState();
   }
 
+  /**
+   * Голоса Piper 1.5 (Денис, Дмитрий) в описании звуков держат составные звуки английского («aɪ» - две буквы), а
+   * программа Piper 2023.11 такие не понимает и падает (код 3221226505, 29.11: «голоса не все работают»). Русская речь
+   * их не использует - убрать из описания один раз, прежнее сохраняется рядом (.orig).
+   */
+  piperFix(v) {
+    const f = this.voiceFile(v) + '.json', meta = JSON.parse(fs.readFileSync(f, 'utf8')), map = meta.phoneme_id_map || {};
+    const bad = Object.keys(map).filter((k) => [...k].length !== 1);
+    if (bad.length) { if (!fs.existsSync(f + '.orig')) fs.copyFileSync(f, f + '.orig'); for (const k of bad) delete map[k]; fs.writeFileSync(f, JSON.stringify(meta, null, 2)); }
+    return meta;
+  }
+
   piper(text, voiceName) {
     const v = voiceName || this.settings().piperVoice;
-    if (!fs.existsSync(this.piperExe()) || !fs.existsSync(this.voiceFile(v))) throw new Error('Piper не скачан (кнопка в настройках голоса)');
-    const meta = JSON.parse(fs.readFileSync(this.voiceFile(v) + '.json', 'utf8'));
+    if (!fs.existsSync(this.piperExe())) throw new Error('Piper не скачан (кнопка «Скачать» у Piper в разделе «Голос»)');
+    if (!fs.existsSync(this.voiceFile(v))) throw new Error(`голос Piper «${v}» не скачан (выберите его у Piper и нажмите «Скачать»)`);
+    const meta = this.piperFix(v);
     const rate = (meta.audio && meta.audio.sample_rate) || 22050;
     return new Promise((ok, fail) => {
       const p = spawn(this.piperExe(), ['--model', this.voiceFile(v), '--output-raw', '--quiet'], { cwd: path.dirname(this.piperExe()), windowsHide: true });
@@ -225,6 +298,13 @@ class Voice {
     const s = { ...this.settings(), ...(over || {}) };
     const pct = (v, unit) => `${v >= 0 ? '+' : ''}${Math.round(v)}${unit}`;
     return { pcm: await this.ew.ask({ text: String(text).replace(/\s+/g, ' '), voice: s.edgeVoice, rate: pct(+s.edgeRate || 0, '%'), pitch: pct(+s.edgePitch || 0, 'Hz') }), rate: 24000 };
+  }
+
+  /** Голос Google Переводчика: тот же помощник на Python, что у Edge (нужен его пакет). */
+  async google(text) {
+    if (!this.edgeState().program) throw new Error('для голоса Google нужен пакет Edge TTS (кнопка «Скачать» у Edge)');
+    this.ew = this.ew || new PyWorker(pyScript('edge_tts_pcm.py'), { EDGE_DIR: this.edgeDir() }, 'Edge TTS');
+    return { pcm: await this.ew.ask({ google: true, text: String(text).replace(/\s+/g, ' '), lang: 'ru' }), rate: 24000 };
   }
 
   // --- голоса Windows (SAPI): свои голоса Windows и RHVoice
@@ -271,10 +351,11 @@ class Voice {
   // --- озвучить реплику бота
   async speak(text, botCfg, o = {}) {
     // у бота может быть свой голос (карточка бота, «Голос»): способ и голос поверх общих настроек (29.11)
-    const own = botCfg && botCfg.voice && botCfg.voice.provider ? botCfg.voice : null;
-    const FIELD = { silero: 'sileroVoice', edge: 'edgeVoice', piper: 'piperVoice', rhvoice: 'rhVoice', system: 'systemVoice' };
+    const own = botCfg && botCfg.voice && ORDER.includes(botCfg.voice.provider) ? botCfg.voice : null;
+    const FIELD = VOICE_FIELD;
     const s = { ...this.settings(), ...(own ? { provider: own.provider, ...(FIELD[own.provider] && own.voice ? { [FIELD[own.provider]]: own.voice } : {}) } : {}) };
-    if (!s.enabled || !text) return;
+    if (!s.enabled || !text) return { ok: false, error: 'озвучка выключена' };
+    let lastErr = '';
     // голос Windows - только если выбран сам; запасным не включается (звучит плохо - владелец 15.11)
     // Запасной голос - только если выбранный не работает несколько раз подряд: одна осечка - фраза без звука (текст
     // и так в чате), иначе бот говорит то своим голосом, то чужим (22.11: «сначала не тот голос»)
@@ -283,33 +364,13 @@ class Voice {
     const order = useFallback ? [s.provider, ...ORDER.filter((x) => x !== s.provider && x !== 'system')] : [s.provider];
     for (const how of order) {
       try {
-        if (how === 'qwen') {
-          // номер чата у бота - логический (router.js); читать вслух нужно в настоящем чате Qwen, и только ответ Qwen
-          // «Прочитать вслух» у Qwen читает весь его ответ: с приставкой «рядом:», лишними словами. Ответ дословно
-          // не та фраза, что ушла в игру, - озвучить через «дикторский» чат ровно её (22.11: «рядом» в начале фраз)
-          // Отдельный «дикторский» чат на каждую фразу убран (22.11, владелец: лишний чат и трата запросов, и он держал
-          // очередь Qwen по несколько секунд - бот дольше отвечал). Ответ Qwen не ровно та фраза (приставка «рядом:»,
-          // лишние слова) - эта фраза без голоса Qwen: «Прочитать вслух» прочёл бы и приставку. Текст в чате есть.
-          const plain = (t) => String(t || '').replace(/```[\s\S]*?```/g, ' ').replace(/^\s*!\w+\(.*\)\s*$/gm, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase();
-          const same = !o.raw || plain(o.raw) === plain(text);
-          let qid = !same ? null : this.qwenChat ? this.qwenChat(botCfg.chatId) : botCfg.chatId;
-          if (!same) throw new Error('ответ Qwen длиннее сказанной фразы - эту фразу без голоса (дикторский чат отключён)');
-          // ответ дала другая нейросеть (DeepSeek...): голосом Qwen через «голосовой» чат - Qwen повторяет фразу слово
-          // в слово, её и озвучиваем. Тратит один короткий запрос Qwen на фразу, задержка несколько секунд (галочка)
-          if (!qid && s.echo && this.bridge.ask && !this.bridge.resting && !this.bridge.captcha) qid = await this.echo(text, botCfg);
-          if (!qid) throw new Error('этот ответ дал не Qwen - озвучить нечем (включите «голос Qwen и для других нейросетей»)');
-          const a = await this.bridge.readAloud(qid);
-          if (!a.pcm.length) throw new Error('Qwen вернул пустой звук');
-          this.play(a, botCfg.name, how);
-        } else if (how === 'silero') {
+        if (how === 'silero') {
           this.play(await this.silero(text, s.sileroVoice), botCfg.name, how);
         } else if (how === 'edge') {
           this.play(await this.edge(text, s), botCfg.name, how);
         } else if (how === 'google') {
           // голос Google Переводчика (как в донатах Twitch): тот же помощник, что у Edge (нужен его пакет miniaudio)
-          if (!this.edgeState().program) throw new Error('для голоса Google нужен пакет Edge TTS (кнопка «Скачать» у Edge)');
-          this.ew = this.ew || new PyWorker(pyScript('edge_tts_pcm.py'), { EDGE_DIR: this.edgeDir() }, 'Edge TTS');
-          this.play({ pcm: await this.ew.ask({ google: true, text: String(text).replace(/\s+/g, ' '), lang: 'ru' }), rate: 24000 }, botCfg.name, how);
+          this.play(await this.google(text), botCfg.name, how);
         } else if (how === 'rhvoice') {
           const list = this.sapiList || (this.sapiList = await this.sapiVoices());
           const v = this.rhFind(list, s.rhVoice || 'Aleksandr');
@@ -319,24 +380,18 @@ class Voice {
           this.play(await this.piper(text, s.piperVoice), botCfg.name, how);
         } else if (how === 'system') {
           this.play(await this.sapi(text, s.systemVoice || ''), botCfg.name, how);
+        } else if (CLOUD[how]) {
+          this.play(await this.cloud(how, text, s), botCfg.name, how);
         }
         if (how === s.provider) this.fails[how] = 0;
-        return;
+        return { ok: true, how };
       } catch (e) {
         if (how === s.provider) this.fails[how] = (this.fails[how] || 0) + 1;
+        if (!lastErr) lastErr = e.message;
         this.log(botCfg.name, `голос ${how} не сработал: ${e.message}${how === s.provider && !useFallback && s.fallback ? ' - эту фразу без звука, запасной голос - если не выйдет ещё раз' : ''}`);
       }
     }
-  }
-
-  /** Голосовой чат Qwen: попросить повторить фразу дословно, вернуть номер чата для «прочитать вслух». */
-  async echo(text, botCfg) {
-    const ask = (id, t) => this.bridge.ask(id, t, { mode: 'fast' });
-    const intro = 'Ты - диктор. На каждое моё сообщение отвечай только его текстом, слово в слово, без кавычек, пояснений и добавлений. Ответь: ок';
-    if (!botCfg.voiceChat) { const r = await ask('', intro); botCfg.voiceChat = r.chatId; }
-    try { await ask(botCfg.voiceChat, String(text).slice(0, 300)); }
-    catch (e) { if (!/PARENT_NOT_FOUND|CHAT_IN_PROGRESS/.test(e.message)) throw e; const r = await ask('', intro); botCfg.voiceChat = r.chatId; await ask(botCfg.voiceChat, String(text).slice(0, 300)); }
-    return botCfg.voiceChat;
+    return { ok: false, error: lastErr };
   }
 
   play({ pcm, rate }, name, how) {
@@ -347,4 +402,4 @@ class Voice {
   }
 }
 
-module.exports = { Voice, PIPER_VOICES, SILERO_VOICES, EDGE_VOICES, RH_VOICES };
+module.exports = { Voice, PIPER_VOICES, SILERO_VOICES, EDGE_VOICES, RH_VOICES, CLOUD };

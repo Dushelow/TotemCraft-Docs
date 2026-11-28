@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('totem', {
   limitPolicy: call('limit-policy'),
   botLimit: call('bot-limit'),
   botVoice: call('bot-voice'),
+  voiceElevenVoices: call('voice-eleven-voices'),
   popupMenu: call('popup-menu'),
   brainPin: call('brain-pin'),
   brainModels: call('brain-models'),

@@ -14,7 +14,7 @@ const { loginViaChrome, listBrowsers, findChrome, cancelLogin } = require('./chr
 const { QwenBridge } = require('./qwen-bridge');
 const { TotemBot } = require('./bot');
 const { Brain, DEFAULT_PERSONA } = require('./brain');
-const { Voice, PIPER_VOICES, EDGE_VOICES, RH_VOICES } = require('./voice');
+const { Voice, PIPER_VOICES, EDGE_VOICES, RH_VOICES, CLOUD } = require('./voice');
 const { Memory } = require('./memory');
 const { WorldMap } = require('./worldmap');
 const { Travel } = require('./travel');
@@ -199,7 +199,7 @@ function stateForPanel() {
       choices: [{ id: 'qwen', name: 'Qwen' }, ...Object.entries(SITES).map(([k, x]) => ({ id: k + 'web', name: x.name.replace(/ \(сайт\)$/, '') })),
         ...Object.entries(PRESETS).filter(([k]) => ((cfg.brains || {}).keys || {})[k]).map(([k, p]) => ({ id: k, name: p.name + ' (ключ)' }))],
       now: router ? (router.order().find((b) => b.id === router.lastBrain) || {}).name || '' : '', active: router ? router.order().map((b) => b.name + (router.isResting(b.id) ? ' (отдыхает)' : '')) : [] }, birthYear: cfg.birthYear || '', qwen: cfg.qwen || {}, botBusy: !!(bridge && bridge.busy), captcha: !!(bridge && bridge.captcha),
-    voice: voice ? { ...voice.settings(), piper: voice.piperState(), silero: voice.sileroState(), edge: voice.edgeState() } : {},
+    voice: voice ? { ...voice.settings(), keys: undefined, piper: voice.piperState(), silero: voice.sileroState(), edge: voice.edgeState(), cloud: voice.cloudState() } : {},
     background: { waiting: background.lines.length, status: background.status, news: ([...memories.values()][0] ? [...memories.values()][0].data.news || [] : []).slice(-3).map((n) => n.text) },
     project: { enabled: projectEnabled(), id: project ? project.id : '', name: PROJECT_NAME, status: projectState.status },
     bots: cfg.bots.map((b) => {
@@ -642,7 +642,6 @@ function createWindow() {
   // startProjectSync();
   voice = new Voice({ cfg: () => cfg, bridge, dir: app.getPath('userData'), toPanel: (ch, d) => win.webContents.send(ch, d),
     log: (name, t) => logTo(name, t) });
-  voice.qwenChat = (id) => router.qwenIdOf(id);
   voice.emitPcm = (name, pcm, rate) => {
     const l = live.get(name);
     if (l && l.body) l.body.sendVoice(pcm, rate).then((ok) => logTo(name, ok ? 'голос отправлен в Plasmo Voice' : 'голос в Plasmo Voice: бот не на сервере')).catch((e) => logTo(name, 'голос в Plasmo Voice: ' + e.message));
@@ -1009,11 +1008,14 @@ ipcMain.handle('bot-combat', (_e, { name, combat }) => {
   return true;
 });
 ipcMain.handle('voice-save', (_e, v) => {
-  const PROVIDERS = ['qwen', 'silero', 'edge', 'google', 'piper', 'rhvoice', 'system'];
+  const PROVIDERS = ['silero', 'edge', 'google', 'elevenlabs', 'openai', 'yandex', 'piper', 'rhvoice', 'system'];
+  // ключи голосов: пусто - прежний, «-» - удалить; в панель ключи не уходят (только «есть ключ»)
+  const keys = { ...((cfg.voice || {}).keys || {}) };
+  for (const [k, x] of Object.entries(v.keys || {})) { if (!CLOUD[k]) continue; const t = String(x || '').trim(); if (t === '-') delete keys[k]; else if (t) keys[k] = t.slice(0, 300); }
   const num = (x, lo, hi) => Math.max(lo, Math.min(hi, Math.round(+x || 0)));
   cfg.voice = {
     enabled: !!v.enabled, fallback: !!v.fallback, local: !!v.local, plasmo: !!v.plasmo, echo: v.echo !== false,
-    provider: PROVIDERS.includes(v.provider) ? v.provider : 'qwen',
+    provider: PROVIDERS.includes(v.provider) ? v.provider : 'edge',
     volume: Math.max(0, Math.min(1, +v.volume || 0)),
     piperVoice: PIPER_VOICES[v.piperVoice] ? v.piperVoice : 'ru_RU-denis-medium',
     sileroVoice: /^(xenia|baya|kseniya|aidar|eugene)$/.test(v.sileroVoice) ? v.sileroVoice : 'xenia',
@@ -1021,6 +1023,10 @@ ipcMain.handle('voice-save', (_e, v) => {
     edgeRate: num(v.edgeRate, -50, 50), edgePitch: num(v.edgePitch, -30, 30),
     rhVoice: RH_VOICES[v.rhVoice] ? v.rhVoice : 'Aleksandr',
     systemVoice: String(v.systemVoice || '').slice(0, 200), sapiRate: num(v.sapiRate, -10, 10),
+    elevenVoice: /^\w{8,40}$/.test(v.elevenVoice || '') ? v.elevenVoice : CLOUD.elevenlabs.voice,
+    elevenModel: CLOUD.elevenlabs.models[v.elevenModel] ? v.elevenModel : 'eleven_flash_v2_5',
+    openaiVoice: CLOUD.openai.voices[v.openaiVoice] ? v.openaiVoice : 'alloy', yandexVoice: CLOUD.yandex.voices[v.yandexVoice] ? v.yandexVoice : 'marina',
+    keys,
   };
   saveCfg();
   return true;
@@ -1030,6 +1036,7 @@ ipcMain.handle('voice-install-edge', async () => voice.installEdge((t) => win.we
 ipcMain.handle('voice-install-rh', async (_e, name) => voice.installRh(name, (t) => win.webContents.send('voice-status', t)));
 // голоса Windows и RHVoice (спрашивать у Windows ~1-2 с, поэтому отдельно от state, по открытию раздела «Голос»)
 ipcMain.handle('voice-sapi', async () => { voice.sapiList = await voice.sapiVoices(); return { list: voice.sapiList, rh: voice.rhState(voice.sapiList) }; });
+ipcMain.handle('voice-eleven-voices', () => voice.elevenVoices());
 ipcMain.handle('voice-install-silero', async () => voice.installSilero((t) => win.webContents.send('voice-status', t)));
 ipcMain.handle('voice-test', async (_e, name) => {
   const b = cfg.bots.find((x) => x.name === name) || { name: name || 'проверка', chatId: '' };
@@ -1037,8 +1044,11 @@ ipcMain.handle('voice-test', async (_e, name) => {
   // проверку слышно всегда в колонках этого компьютера, даже если галочка «в колонках» снята (28.11: молчало)
   const was = cfg.voice && cfg.voice.enabled, wasLocal = cfg.voice && cfg.voice.local;
   cfg.voice = { ...(cfg.voice || {}), enabled: true, local: true };
-  try { await voice.speak('Привет! Это проверка голоса бота.', b); } finally { cfg.voice.enabled = was; cfg.voice.local = wasLocal; }
-  return true;
+  let r;
+  try { r = await voice.speak('Привет! Это проверка голоса бота.', b); } finally { cfg.voice.enabled = was; cfg.voice.local = wasLocal; }
+  // не прозвучало - сказать почему (раньше проверка молчала, причина была только в журнале бота)
+  if (!r || !r.ok) throw new Error('голос не сработал: ' + ((r && r.error) || 'причина в журнале бота'));
+  return r.how;
 });
 ipcMain.handle('project-sync', () => projectSync(true));
 ipcMain.handle('project-open', () => { if (project.id) openMine(`${QWEN_URL}p/${project.id}`); return true; });

@@ -464,9 +464,10 @@ function botCard(b) {
   if (tab === 'brainv') {
     // своё правило при лимите и свой голос - поверх общих настроек; по умолчанию «как в общих»
     const V = st.voice || {}, bv = b.voice || {}, prov = bv.provider || '';
-    const PROV = [['', 'Как в разделе «Голос»'], ['silero', 'Silero'], ['edge', 'Edge TTS'], ['google', 'Google'], ['piper', 'Piper'], ['rhvoice', 'RHVoice'], ['system', 'Голоса Windows']];
+    const PROV = [['', 'Как в разделе «Голос»'], ['silero', 'Silero'], ['piper', 'Piper'], ['rhvoice', 'RHVoice'], ['system', 'Голоса Windows'], ['edge', 'Edge TTS'], ['google', 'Google'], ['elevenlabs', 'ElevenLabs'], ['openai', 'OpenAI'], ['yandex', 'Яндекс SpeechKit']];
     const voices = prov === 'silero' ? Object.entries((V.silero || {}).voices || {}) : prov === 'edge' ? Object.entries((V.edge || {}).voices || {})
-      : prov === 'piper' ? ((V.piper || {}).voices || []).map((n) => [n, n]) : prov === 'rhvoice' ? [['Aleksandr', 'Александр'], ['Irina', 'Ирина'], ['Anna', 'Анна'], ['Elena', 'Елена']] : [];
+      : prov === 'piper' ? ((V.piper || {}).voices || []).map((n) => [n, VOICE_NAMES[n] || n]) : prov === 'rhvoice' ? [['Aleksandr', 'Александр'], ['Irina', 'Ирина'], ['Anna', 'Анна'], ['Elena', 'Елена']]
+      : prov === 'elevenlabs' ? (elevenList || []).map((x) => [x.id, x.name]) : (V.cloud || {})[prov] ? Object.entries(V.cloud[prov].voices || {}) : [];
     body = `
     <label>Когда сайт упёрся в лимит</label>
     <div class="seg">${[['', 'Как в «Аккаунтах»'], ['account', 'Другой аккаунт'], ['site', 'Другой сайт']].map(([v, t]) => `<button data-a="limit" data-v="${v}" class="${(b.limitPolicy || '') === v ? 'on' : ''}">${t}</button>`).join('')}</div>
@@ -644,14 +645,32 @@ const FLT = { site: [['all', 'Все'], ['on', 'Включённые'], ['in', '
 const flt = { site: 'all', key: 'all' };
 try { Object.assign(flt, JSON.parse(localStorage.getItem('brainFilter') || '{}')); } catch {}
 const pass = (x) => { const f = flt[x.key ? 'key' : 'site']; return f === 'on' ? x.on : f === 'in' ? !!(x.site && x.site.logged) : f === 'out' ? !(x.site && x.site.logged) : f === 'has' ? x.has : true; };
-function paintFlt() {
-  document.querySelectorAll('[data-flt]').forEach((b) => { const g = b.dataset.flt, v = flt[g], lab = (FLT[g].find((o) => o[0] === v) || [])[1] || '';
-    b.classList.toggle('on', v !== 'all'); b.innerHTML = icon('filter', 15) + (v !== 'all' ? `<span>${lab}</span>` : ''); });
+// Сортировка (только показ): «Очередь» - порядок, в котором боты спрашивают нейросети, в нём можно перетаскивать;
+// в других видах перетаскивание выключено - иначе непонятно, что двигаешь.
+const SRT = { site: [['queue', 'Очередь ботов'], ['name', 'По названию'], ['in', 'Сначала со входом'], ['on', 'Сначала включённые']],
+  key: [['queue', 'Очередь ботов'], ['name', 'По названию'], ['has', 'Сначала с ключом'], ['on', 'Сначала включённые']] };
+const srt = { site: 'queue', key: 'queue' };
+try { Object.assign(srt, JSON.parse(localStorage.getItem('brainSort') || '{}')); } catch {}
+function sortItems(list, g) {
+  const s = srt[g], up = (f) => list.map((x, i) => [x, i]).sort((a, b) => (f(b[0]) - f(a[0])) || a[1] - b[1]).map((p) => p[0]);
+  if (s === 'name') return [...list].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  if (s === 'in') return up((x) => (x.site && x.site.logged ? 1 : 0));
+  if (s === 'has') return up((x) => (x.has ? 1 : 0));
+  if (s === 'on') return up((x) => (x.on ? 1 : 0));
+  return list;
 }
-document.querySelectorAll('[data-flt]').forEach((b) => { b.onclick = async () => {
-  const g = b.dataset.flt, r = await popMenu(b, FLT[g].map(([id, label]) => ({ id, label, on: flt[g] === id })), 'right');
+function paintFlt() {
+  const lab = (L, v) => (L.find((o) => o[0] === v) || [])[1] || '';
+  document.querySelectorAll('[data-flt]').forEach((b) => { const g = b.dataset.flt, v = flt[g];
+    b.classList.toggle('on', v !== 'all'); b.innerHTML = icon('list-filter', 14); b.title = 'Показать: ' + lab(FLT[g], v).toLowerCase(); });
+  document.querySelectorAll('[data-srt]').forEach((b) => { const g = b.dataset.srt, v = srt[g];
+    b.classList.toggle('on', v !== 'queue'); b.innerHTML = icon('arrow-up-down', 14); b.title = 'Сортировка: ' + lab(SRT[g], v).toLowerCase(); });
+  $('brainList').classList.toggle('nodrag', srt.site !== 'queue'); $('keyList').classList.toggle('nodrag', srt.key !== 'queue');
+}
+document.querySelectorAll('[data-srt]').forEach((b) => { b.onclick = async () => {
+  const g = b.dataset.srt, r = await popMenu(b, [{ title: 'Сортировка' }, ...SRT[g].map(([id, label]) => ({ id, label, on: srt[g] === id }))], 'right');
   if (!r) return;
-  flt[g] = r; try { localStorage.setItem('brainFilter', JSON.stringify(flt)); } catch {}
+  srt[g] = r; try { localStorage.setItem('brainSort', JSON.stringify(srt)); } catch {}
   paintFlt(); brainSig = ''; renderBrainList();
 }; });
 paintFlt();
@@ -660,13 +679,13 @@ function renderBrainList() {
   if (boxes.some((b) => b.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName))) return;   // печатают ключ или настройку
   if (boxes.some((b) => b.querySelector('.lift'))) return;   // тащат строку - не перерисовывать под рукой
   const items = brainItems();
-  const sig = JSON.stringify([items.map((x) => [x.id, x.on, x.has, x.site && [x.site.logged, x.site.busy, x.site.captcha, x.site.accs]]), st.accounts, [...keyOpen], [...siteOpen], flt]);
+  const sig = JSON.stringify([items.map((x) => [x.id, x.on, x.has, x.site && [x.site.logged, x.site.busy, x.site.captcha, x.site.accs]]), st.accounts, [...keyOpen], [...siteOpen], flt, srt]);
   if (sig === brainSig) return;
   brainSig = sig;
   $('siteSettings').appendChild($('sp-qwen'));   // настройки Qwen - живой блок: убрать перед перерисовкой, иначе пропадёт
   const none = '<div class="muted" style="padding:var(--s2) 0">Ничего нет</div>';
-  $('brainList').innerHTML = items.filter((x) => !x.key && pass(x)).map(rowHtml).join('') || none;
-  $('keyList').innerHTML = items.filter((x) => x.key && pass(x)).map(rowHtml).join('') || none;
+  $('brainList').innerHTML = sortItems(items.filter((x) => !x.key && pass(x)), 'site').map(rowHtml).join('') || none;
+  $('keyList').innerHTML = sortItems(items.filter((x) => x.key && pass(x)), 'key').map(rowHtml).join('') || none;
   const slot = document.querySelector('[data-spslot="qwen"]'); if (slot) slot.replaceWith($('sp-qwen'));
   for (const k of keyOpen) loadKeyModels(k);
 }
@@ -726,7 +745,7 @@ for (const L of ['brainList', 'keyList']) $(L).addEventListener('change', async 
 // перенос начинается после сдвига на 4 px (простое нажатие - не перенос). Строка едет за курсором, соседи плавно
 // расступаются, отпустили - встаёт на место. Только включённые нейросети (их порядок и спрашивают боты).
 for (const L of ['brainList', 'keyList']) $(L).addEventListener('pointerdown', (e) => {
-  if (e.button !== 0 || e.target.closest('button, input, select, a, .bkey, .spanel')) return;
+  if (e.button !== 0 || e.target.closest('button, input, select, a, .bkey, .spanel, .nodrag')) return;
   const row = e.target.closest('.brow'); if (!row || row.dataset.on !== '1') return;
   const box = row.closest('.blist'), rows = [...box.querySelectorAll('.brow')].filter((r) => r.dataset.on === '1');
   const from = rows.indexOf(row); if (from < 0) return;
@@ -831,7 +850,7 @@ function piperText(p) { return !p ? '' : p.program && p.voice ? 'Piper скач�
 function fillVoice(v) {
   if (!v || !v.piper) return;
   if (!voiceFilled) {
-    $('vEnabled').checked = !!v.enabled; $('vProvider').value = v.provider; $('vFallback').checked = !!v.fallback; $('vEcho').checked = v.echo !== false;
+    $('vEnabled').checked = !!v.enabled; $('vProvider').value = v.provider; $('vFallback').checked = !!v.fallback;
     $('vLocal').checked = !!v.local; $('vPlasmo').checked = !!v.plasmo; $('vVolume').value = v.volume;
     $('vPiperVoice').innerHTML = v.piper.voices.map((n) => `<option value="${n}">${VOICE_NAMES[n] || n}</option>`).join('');
     $('vPiperVoice').value = v.piperVoice;
@@ -842,6 +861,7 @@ function fillVoice(v) {
     voiceFilled = true;
   }
   showEng();
+  if (v.cloud && voiceSaved) voiceSaved = { ...voiceSaved, cloud: v.cloud };
   if (!$('vStatus').dataset.busy) $('vStatus').textContent = engText(v);
   // кнопка установки: уже стоит - «Обновить» (у Edge это и правда обновление пакета), нет - «Скачать»
   const lab = (b, ok) => { if (b && b.dataset.ok !== String(ok)) { b.dataset.ok = ok; b.innerHTML = icon(ok ? 'rotate-cw' : 'plus', 14) + (ok ? 'Обновить' : 'Скачать'); } };
@@ -856,14 +876,38 @@ function engText(v) {
   if (p === 'piper') return piperText(v.piper);
   if (p === 'rhvoice') return sapiInfo ? (sapiInfo.rh.voices[$('vRhVoice').value] || {}).installed ? 'этот голос RHVoice установлен' : 'этот голос RHVoice не установлен: «Установить»' : 'спрашиваю Windows о голосах...';
   if (p === 'system') return sapiInfo ? `голосов в Windows: ${sapiInfo.list.length}` : '';
+  if (v.cloud && v.cloud[p]) return v.cloud[p].has ? '' : `нужен ключ ${v.cloud[p].name}: «Где взять»`;
   return '';
 }
 // под выбранным способом - только его настройки
 const VDESC = { silero: 'Без интернета.', edge: 'Через интернет.',
   google: 'Голос Google Переводчика, через интернет.', piper: 'Без интернета.',
-  rhvoice: 'Без интернета.', system: 'Голоса, установленные в Windows.', qwen: 'Голос из настроек сайта Qwen.' };
+  rhvoice: 'Без интернета.', system: 'Голоса, установленные в Windows.',
+  elevenlabs: 'Бесплатно около 20 000 символов в месяц (модель Flash), дальше платно.', openai: 'Платно, по ключу.', yandex: 'Платно, по ключу.' };
+// голоса по ключу: одно место на три сервиса, поля - выбранного
+const CLOUD_FIELD = { elevenlabs: 'elevenVoice', openai: 'openaiVoice', yandex: 'yandexVoice' };
+let elevenList = null;
+function fillCloud() {
+  const p = $('vProvider').value, v = voiceSaved || {}, c = (v.cloud || {})[p]; if (!c) return;
+  $('vKey').placeholder = c.has ? 'ключ есть - вставьте новый, чтобы заменить' : 'вставьте ключ';
+  const cur = v[CLOUD_FIELD[p]] || '';
+  const list = p === 'elevenlabs' ? (elevenList || []).map((x) => [x.id, x.name]) : Object.entries(c.voices || {});
+  if (p === 'elevenlabs' && !list.some((x) => x[0] === cur)) list.unshift([cur, elevenList ? 'выбранный раньше голос' : 'голос по умолчанию']);
+  $('vCloudVoice').innerHTML = list.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join('');
+  $('vCloudVoice').value = cur;
+  $('vCloudRe').hidden = p !== 'elevenlabs';
+  $('vModelRow').hidden = !c.models;
+  if (c.models) { $('vCloudModel').innerHTML = Object.entries(c.models).map(([id, n]) => `<option value="${id}">${esc(n)}</option>`).join(''); $('vCloudModel').value = v.elevenModel || 'eleven_flash_v2_5'; }
+  if (p === 'elevenlabs' && c.has && !elevenList && !fillCloud.loading) loadEleven();
+}
+async function loadEleven() {
+  fillCloud.loading = true;
+  try { elevenList = await T.voiceElevenVoices(); fillCloud(); } catch (e) { $('vStatus').textContent = e.message; } finally { fillCloud.loading = false; }
+}
 function showEng() {
-  $('vDesc').textContent = VDESC[$('vProvider').value] || ''; for (const d of document.querySelectorAll('.veng')) d.hidden = d.dataset.eng !== $('vProvider').value;
+  const p = $('vProvider').value, isCloud = !!CLOUD_FIELD[p];
+  $('vDesc').textContent = VDESC[p] || ''; for (const d of document.querySelectorAll('.veng')) d.hidden = d.dataset.eng !== (isCloud ? 'cloud' : p);
+  if (isCloud) fillCloud();
   const pc = (x, u) => `${+x > 0 ? '+' : ''}${x}${u}`;
   $('vEdgeRateV').textContent = pc($('vEdgeRate').value, '%'); $('vEdgePitchV').textContent = pc($('vEdgePitch').value, ' Гц');
   $('vSapiRateV').textContent = $('vSapiRateV2').textContent = pc($('vSapiRate').value, ''); }
@@ -878,13 +922,23 @@ async function loadSapi() {
   $('vSystemVoice').value = v.systemVoice || '';
   if (!$('vStatus').dataset.busy) $('vStatus').textContent = engText(v);
 }
-const voiceForm = () => ({ enabled: $('vEnabled').checked, provider: $('vProvider').value, fallback: $('vFallback').checked, echo: $('vEcho').checked,
+const voiceForm = () => ({ enabled: $('vEnabled').checked, provider: $('vProvider').value, fallback: $('vFallback').checked,
   local: $('vLocal').checked, plasmo: $('vPlasmo').checked, volume: $('vVolume').value, piperVoice: $('vPiperVoice').value, sileroVoice: $('vSileroVoice').value,
   edgeVoice: $('vEdgeVoice').value, edgeRate: $('vEdgeRate').value, edgePitch: $('vEdgePitch').value,
   rhVoice: $('vRhVoice').value || (voiceSaved || {}).rhVoice, systemVoice: $('vSystemVoice').options.length ? $('vSystemVoice').value : (voiceSaved || {}).systemVoice,
-  sapiRate: $('vSapiRate').value });
+  sapiRate: $('vSapiRate').value,
+  // голоса по ключу: поле выбранного сервиса - из формы, остальные - как сохранены; ключ - только если вставили новый
+  ...Object.fromEntries(Object.entries(CLOUD_FIELD).map(([k, f]) => [f, k === $('vProvider').value && $('vCloudVoice').value ? $('vCloudVoice').value : (voiceSaved || {})[f]])),
+  elevenModel: $('vProvider').value === 'elevenlabs' && $('vCloudModel').value ? $('vCloudModel').value : (voiceSaved || {}).elevenModel,
+  keys: CLOUD_FIELD[$('vProvider').value] && $('vKey').value.trim() ? { [$('vProvider').value]: $('vKey').value.trim() } : {} });
 // сохранение сразу при изменении - без кнопки «Сохранить»
 $('sec-voice').addEventListener('change', (e) => { if (e.target.closest('input,select')) { if (e.target.id === 'vSapiRate2') $('vSapiRate').value = e.target.value; showEng(); if (voiceSaved) $('vStatus').textContent = engText(voiceSaved); act(() => T.voiceSave(voiceForm()), null, 'сохранено'); } });
+$('vKey').addEventListener('change', () => {
+  const p = $('vProvider').value; if (!$('vKey').value.trim()) return;
+  setTimeout(() => { $('vKey').value = ''; voiceSaved = { ...voiceSaved, cloud: { ...voiceSaved.cloud, [p]: { ...voiceSaved.cloud[p], has: true } } }; if (p === 'elevenlabs') { elevenList = null; } fillCloud(); $('vStatus').textContent = engText(voiceSaved); }, 300);
+});
+$('vKeyUrl').onclick = () => { const c = ((voiceSaved || {}).cloud || {})[$('vProvider').value]; if (c) T.openExternal(c.keyUrl); };
+$('vCloudRe').onclick = () => act(() => loadEleven(), $('vCloudRe'), 'голоса загружены');
 $('sec-voice').addEventListener('input', (e) => { if (e.target.type === 'range') { if (e.target.id === 'vSapiRate2') $('vSapiRate').value = e.target.value; if (e.target.id === 'vSapiRate') $('vSapiRate2').value = e.target.value; showEng(); } });
 $('vInstallEdge').onclick = () => act(async () => {
   await T.voiceSave(voiceForm());
@@ -903,7 +957,7 @@ $('vInstallSilero').onclick = () => act(async () => {
   $('vStatus').dataset.busy = '1';
   try { await T.voiceInstallSilero(); } finally { delete $('vStatus').dataset.busy; }
 }, $('vInstallSilero'), 'Silero установлен');
-$('vTest').onclick = () => act(async () => { await T.voiceSave(voiceForm()); await T.voiceTest(selected); }, $('vTest'));
+$('vTest').onclick = () => act(async () => { await T.voiceSave(voiceForm()); $('vKey').value = ''; await T.voiceTest(selected); }, $('vTest'), 'голос работает');
 T.onVoiceStatus((t) => { $('vStatus').textContent = t; });
 // проигрывание: реплики по очереди, не накладываются
 let audioCtx = null, playUntil = 0;
