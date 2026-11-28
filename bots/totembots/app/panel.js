@@ -632,7 +632,7 @@ function rowHtml(x) {
   const main = S ? (S.captcha ? `<button class="pri sm" data-a="work">Пройти проверку</button>` : S.logged ? `<button class="sm" data-a="work">Открыть</button>` : `<button class="pri sm" data-a="login">Войти</button>`)
     : `<button class="${x.has ? '' : 'pri'} sm" data-a="key">Ключ</button>`;
   const clip = x.key && clipOffer && clipOffer.svc === x.id ? `<div class="vclip"><span>Скопирован ключ ${esc(x.name.replace(/ по ключу$/, ''))} ${keyTail(clipOffer.key)}</span><button class="pri sm" data-a="clipYes">Вставить</button><button class="ghost sm" data-a="clipNo">Нет</button></div>` : '';
-  const keyBox = x.key && keyOpen.has(x.id) ? `<div class="bkey">${clip}<div class="row"><input class="grow" data-key="${x.id}" placeholder="${x.has ? 'вставьте новый ключ' : 'вставьте ключ'}" aria-label="Ключ"><button class="sm" data-a="getkey">${icon('external-link', 14)}Получить ключ</button></div><div class="row" style="margin-top:var(--s2)"><select class="grow" data-model="${x.id}" aria-label="Модель"></select></div><div class="muted" data-mnote="${x.id}"></div></div>` : '';
+  const keyBox = x.key && keyOpen.has(x.id) ? `<div class="bkey">${clip}<div class="row"><span class="pw grow"><input type="password" autocomplete="off" spellcheck="false" data-key="${x.id}" placeholder="${x.has ? 'вставьте новый ключ' : 'вставьте ключ'}" aria-label="Ключ"><button type="button" class="quiet icon eye" data-eye aria-label="Показать ключ" title="Показать ключ">${icon('eye', 15)}</button></span><button class="sm" data-a="getkey">${icon('external-link', 14)}Получить ключ</button></div><div class="row" style="margin-top:var(--s2)"><select class="grow" data-model="${x.id}" aria-label="Модель"></select></div><div class="muted" data-mnote="${x.id}"></div></div>` : '';
   // настройки сайта: у Qwen - свои (режимы, модели, проект); у остальных - честно, что настроек в программе пока нет
   const sp = S && siteOpen.has(S.id) ? (S.id === 'qwen' ? '<div data-spslot="qwen"></div>'
     : `<div class="spanel"><p class="muted" style="margin:0">Режим и модель выбираются на самом сайте.</p></div>`) : '';
@@ -1038,6 +1038,16 @@ const KEY_LOOK = { elevenlabs: /^sk_[a-f0-9]{40,}$/, openai: /^sk-(proj-|svcacct
 const KEY_URL = () => ({ ...Object.fromEntries(Object.entries(((voiceSaved || {}).cloud) || {}).map(([k, c]) => [k, c.keyUrl])),
   ...Object.fromEntries(Object.entries((st.brains || {}).presets || {}).map(([k, p]) => [k, p.keyUrl])) });
 let keyWait = null, clipOffer = null;   // keyWait: { svc, until }; clipOffer: { svc, key }
+// «глаз» у поля ключа: показать / скрыть ключ (одно место на все поля ключей); фокус остаётся в поле
+document.addEventListener('mousedown', (e) => { if (e.target.closest('[data-eye]')) e.preventDefault(); });
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-eye]'); if (!b) return;
+  e.stopPropagation();
+  const inp = b.parentElement.querySelector('input'), show = inp.type === 'password';
+  inp.type = show ? 'text' : 'password';
+  b.classList.toggle('on', show); b.innerHTML = icon(show ? 'eye-off' : 'eye', 15);
+  b.title = b.ariaLabel = show ? 'Скрыть ключ' : 'Показать ключ';
+}, true);
 function paintKeyClip() { brainSig = ''; renderBrainList(); }
 function getKey(svc, el) {
   const url = KEY_URL()[svc]; if (!url) return;

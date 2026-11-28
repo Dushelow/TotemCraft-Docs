@@ -74,6 +74,11 @@
   #fab button { flex: none; }
   body.fab-on main { padding-bottom: 76px; }   /* плашка не закрывает низ списка */
   .bkey { padding: 0 0 var(--s2) 24px; }
+  /* поле ключа с «глазом»: ключ скрыт точками, глаз показывает его по желанию (как в OBS) */
+  .pw { position: relative; display: flex; min-width: 0; }
+  .pw input { flex: 1; min-width: 0; padding-right: 36px; }
+  .pw .eye { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; color: var(--text-3); }
+  .pw .eye:hover, .pw .eye.on { color: var(--text); }
   /* раздел «Голос»: строки как у нейросетей, слева кружок «выбран», настройки под строкой */
   .vrow { cursor: pointer; }
   .vrow:hover { background: var(--surface-2); border-radius: var(--r1); }
@@ -661,7 +666,7 @@
             <p class="muted" id="vCloudNote"></p>
             <label>Ключ</label>
             <div class="vclip" id="vClip" hidden><span></span><button class="pri sm" id="vClipYes">Вставить</button><button class="ghost sm" id="vClipNo">Нет</button></div>
-            <div class="row"><input id="vKey" class="grow" type="password" autocomplete="off" spellcheck="false"><button id="vKeyUrl"><i data-i="external-link" data-s="14"></i>Получить ключ</button></div>
+            <div class="row"><span class="pw grow"><input id="vKey" type="password" autocomplete="off" spellcheck="false"><button type="button" class="quiet icon eye" data-eye aria-label="Показать ключ" title="Показать ключ"><i data-i="eye" data-s="15"></i></button></span><button id="vKeyUrl"><i data-i="external-link" data-s="14"></i>Получить ключ</button></div>
             <label>Голос</label>
             <div class="row"><select id="vCloudVoice" class="grow"></select><button id="vCloudRe" class="ghost icon" title="Загрузить голоса с сервиса" aria-label="Загрузить голоса"><i data-i="rotate-cw" data-s="14"></i></button></div>
             <div id="vModelRow"><label>Модель</label><select id="vCloudModel"></select></div>
