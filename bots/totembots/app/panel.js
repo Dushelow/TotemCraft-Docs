@@ -89,11 +89,11 @@ function paintStrip() {
   const cur = st.siteList.find((s) => s.id === v.site) || {};
   let text, cls = '';
   if (v.mode === 'mine' && !cur.logged) { text = `Ваше окно ${cur.name}: вход не выполнен. Кнопка «Войти через браузер» - в окне сайта справа.`; cls = 'bad'; }
-  else if (v.mode === 'mine') text = `Ваше окно ${cur.name}: тот же вход, бот сюда не заходит. Здесь можно писать, менять настройки и голос.`;
+  else if (v.mode === 'mine') text = `Ваше окно ${cur.name}: бот сюда не заходит, можно писать самому.`;
   else if (cur.captcha) { text = `${cur.name} просит пройти проверку «не робот»: пройдите её прямо здесь, программа ждёт и ничего не нажимает.`; cls = 'bad'; }
   else if (cur.busy) { text = `Бот сейчас работает в этом окне: листать можно, нажимать и печатать нельзя. Писать самому - «Я».`; cls = 'busy'; }
   else if (!cur.logged) { text = `Окно бота ${cur.name}: вход не выполнен. Кнопка «Войти через браузер» - в окне сайта справа.`; cls = 'bad'; }
-  else text = `Окно бота ${cur.name}: бот может начать работу в любой момент. Писать самому - «Я».`;
+  else text = `${cur.name}: здесь думает бот. Писать самому - «Я».`;
   $('stripText').textContent = text;
   if ($('stripHint').className !== 'r2 ' + cls) {
     $('stripHint').className = 'r2 ' + cls;
@@ -235,10 +235,11 @@ function paintTop() {
   if ($('runPill').innerHTML !== rp) { $('runPill').innerHTML = rp; $('runPill').className = 'pill ' + run[0]; }
   const srv = `${icon('server', 14)}<span>Сервер</span><b>${esc(srvName(st.host))}</b>`;
   if ($('srvChip').innerHTML !== srv) $('srvChip').innerHTML = srv;
-  const need = (st.siteList || []).filter((s) => s.inOrder && !s.logged).length + ((st.siteList || []).some((s) => s.captcha) ? 1 : 0);
+  // красный кружок - только то, что ждёт человека сейчас (проверка «не робот»), а не «сайты без входа» (было 10)
+  const need = (st.siteList || []).filter((s) => s.captcha).length;
   $('brainsBadge').style.display = need ? '' : 'none';
   $('brainsBadge').textContent = need;
-  $('brainsBadge').title = 'сайты из порядка без входа или с проверкой';
+  $('brainsBadge').title = 'сайт просит пройти проверку «не робот»';
 }
 $('srvChip').onclick = () => goSection('settings');
 $('pauseBtn').onclick = () => act(() => T.pause(!pausedNow), $('pauseBtn'));
@@ -269,7 +270,7 @@ function renderStart() {
   const out = [
     check('ok', 'Сервер: ' + srvName(st.host), `${st.host}:${st.port}`, '<button class="ghost sm" data-go="settings">Сменить</button>'),
     cap.length ? check('bad', `${cap.map((s) => s.name).join(', ')} просит проверку «не робот»`, 'пройдите её в окне справа', '<button class="ghost sm" data-go="brains">Нейросети</button>')
-      : ready.length ? check('ok', 'Мозги: ' + ready.map((s) => s.name).join(', '), pinName ? 'выбран вручную: ' + pinName : 'по порядку, при лимите - следующий', '<button class="ghost sm" data-go="brains">Нейросети</button>')
+      : ready.length ? check('ok', 'Нейросети: ' + ready.map((s) => s.name).join(', '), pinName ? 'выбран вручную: ' + pinName : 'по порядку, при лимите - следующий', '<button class="ghost sm" data-go="brains">Нейросети</button>')
       : sites.some((s) => s.logged) ? check('bad', 'Вход есть, но мозг выключен', `вошли: ${sites.filter((s) => s.logged).map((s) => s.name).join(', ')} - включите галочку в разделе «Нейросети»`, '<button class="pri sm" data-go="brains">Нейросети</button>')
       : check('bad', 'Нет ни одного мозга с входом', 'войдите хотя бы в один сайт: раздел «Нейросети»', '<button class="pri sm" data-go="brains">Войти</button>'),
     st.bots.length ? check(picked.length ? 'ok' : 'warn', picked.length ? `Запустятся: ${picked.map((b) => b.name).join(', ')}` : 'Не выбран ни один бот', 'кого запускать - переключатель «Запускать» в карточке бота')
@@ -304,6 +305,7 @@ function paintPinModel() {
   const id = $('pinSel').value, withModel = id === 'qwen' || (id && !/web$/.test(id));
   $('pinModel').disabled = !withModel; $('pinModel').style.display = $('pinModelRe').style.display = withModel ? '' : 'none'; if (!withModel) $('pinModelNote').textContent = ''; $('pinOnly').disabled = !id;
   $('pinRow').style.display = id ? '' : 'none';
+  $('pinLead').closest('.card').style.display = id ? '' : 'none';   // «авто» - карточка ничего не добавляет к списку «Мозг» вверху
   $('pinLead').textContent = id ? `Выбран: ${$('pinSel').selectedOptions[0].textContent}. ${withModel ? 'Можно указать модель. ' : 'Модель меняется на самом сайте («Моё окно»). '}«Только он» - не переходить на запасные при лимите.`
     : 'Сейчас «авто»: бот спрашивает мозги по порядку ниже, при лимите или сбое - следующий. Выбрать один - в списке вверху.';
 }
@@ -536,6 +538,11 @@ $('bots').addEventListener('change', (e) => { const n = e.target.dataset && e.ta
 $('bots').addEventListener('input', (e) => { if (e.target.dataset.f === 'fd') { const c = e.target.closest('.bot'); c.querySelector('[data-f="fdv"]').textContent = e.target.value; } });
 $('bots').addEventListener('change', (e) => {
   if (e.target.dataset.f === 'aliases') { const name = e.target.closest('.bot').dataset.name; act(async () => { await T.botChatMode({ name, aliases: e.target.value }); lastHtml = ''; }, null, 'прозвища сохранены'); return; } if (e.target.dataset.f === 'fd') { const name = e.target.closest('.bot').dataset.name; e.target.blur(); act(async () => { await T.botFollowDist({ name, dist: +e.target.value }); lastHtml = ''; }); } });
+// вкладки бота: колёсико листает, выбранная видна, край затухает, если дальше есть ещё
+function tabs2Fade(t) { t.classList.toggle('more-l', t.scrollLeft > 2); t.classList.toggle('more-r', t.scrollLeft + t.clientWidth < t.scrollWidth - 2); }
+$('bots').addEventListener('wheel', (e) => { const t = e.target.closest('.tabs2'); if (t && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); t.scrollBy({ left: e.deltaY }); tabs2Fade(t); } }, { passive: false });
+$('bots').addEventListener('scroll', (e) => { if (e.target.classList && e.target.classList.contains('tabs2')) tabs2Fade(e.target); }, true);
+new MutationObserver(() => { const t = $('bots').querySelector('.tabs2'); if (t && !t.dataset.f) { t.dataset.f = 1; const on = t.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); tabs2Fade(t); } }).observe($('bots'), { childList: true, subtree: true });
 // свой голос бота: способ и голос; смена способа - голос по умолчанию у этого способа
 $('bots').addEventListener('change', (e) => {
   const f = e.target.dataset.f; if (f !== 'vprov' && f !== 'vname') return;
@@ -568,12 +575,22 @@ function renderSites() {
       : s.logged ? `<span class="pill ok">${icon('check', 12)}вошёл</span>` : '<span class="pill">нужен вход</span>';
     const accs = (s.accs || []).length && s.id !== 'qwen' ? `<span class="accs">${s.accs.map((id) => accAv(accById(id))).join('')}</span>` : '';
     return `<div class="site"><div class="nm"><span class="dot ${s.logged ? 'ok' : ''}"></span>${esc(s.name)}${accs} ${pill}${s.inOrder ? '' : ' <span class="pill" title="не в порядке мозгов: бот его не спрашивает">не используется</span>'}</div>
-      <div class="acts">${s.captcha ? `<button class="pri sm" data-site-work="${s.id}" title="пройти проверку в окне бота">${icon('triangle-alert', 14)}Пройти проверку</button>`
-        : s.logged ? `<button class="sm" data-site-work="${s.id}" title="окно, где работает бот">${icon('app-window', 14)}Окно бота</button><button class="sm" data-site-mine="${s.id}" title="ваше окно с тем же входом: писать самому, менять модель и голос">${icon('user', 14)}Моё окно</button>
-          <button class="quiet sm" data-site-test="${s.id}" title="проверить, отвечает ли">${icon('activity', 14)}Проверить</button>${s.id !== 'qwen' ? `<button class="quiet sm" data-site-more="${s.id}" title="войти на сайт ещё одним аккаунтом">${icon('user-plus', 14)}Ещё аккаунт</button>` : ''}`
-        : `<button class="pri sm" data-site-login="${s.id}" title="откроется ваш браузер (Chrome или Firefox): войдите там, вход перенесётся в программу">${icon('log-in', 14)}Войти через браузер</button><button class="sm" data-site-work="${s.id}" title="войти прямо в окне программы">${icon('app-window', 14)}Окно бота</button>
-          ${s.id !== 'qwen' ? `<button class="quiet sm" data-site-mark="${s.id}" title="уже вошли прямо в окне сайта">${icon('check', 14)}Я вошёл</button>` : ''}`}</div></div>`;
+      <div class="acts">${s.captcha ? `<button class="pri sm" data-site-work="${s.id}">${icon('triangle-alert', 14)}Пройти проверку</button>`
+        : s.logged ? `<button class="sm" data-site-work="${s.id}">${icon('app-window', 14)}Открыть</button>`
+        : `<button class="pri sm" data-site-login="${s.id}">${icon('log-in', 14)}Войти</button>`}<button class="quiet icon sm" data-site-menu="${s.id}" title="Ещё" aria-label="Ещё">${icon('ellipsis', 16)}</button></div></div>`;
   }).join('');
+}
+// «…» у сайта: всё, что нужно реже главной кнопки
+async function siteMenu(el, id) {
+  const sObj = (st.siteList || []).find((x) => x.id === id) || {};
+  const items = [{ id: 'work', label: 'Открыть окно бота' }, { id: 'mine', label: 'Открыть своё окно («Я»)' }, { id: 'test', label: 'Проверить, отвечает ли' },
+    ...(id !== 'qwen' ? [{ sep: true }, { id: 'more', label: sObj.logged ? 'Войти ещё одним аккаунтом' : 'Войти аккаунтом...' }] : []),
+    ...(id !== 'qwen' && !sObj.logged ? [{ id: 'mark', label: 'Уже вошёл прямо в окне', muted: true }] : [])];
+  const r = await popMenu(el, items, 'right');
+  if (r === 'work' || r === 'mine') openSite(id, r);
+  if (r === 'more') chooseLogin(el, id, 'right');
+  if (r === 'mark') act(() => T.siteMarkLogged(id), el, 'отмечено: вошёл');
+  if (r === 'test') act(async () => { const x = id === 'qwen' ? (await T.qwenState()).loggedIn ? 'Qwen: вход выполнен' : 'Qwen: нужен вход' : await T.siteTest(id); toast(x, /ошибка|нужен/.test(x) ? 'bad' : 'ok'); }, el);
 }
 $('siteList').addEventListener('click', (e) => {
   const t = e.target.closest('button'); if (!t) return;
@@ -581,6 +598,7 @@ $('siteList').addEventListener('click', (e) => {
   if (t.dataset.siteMine) openSite(t.dataset.siteMine, 'mine');
   if (t.dataset.siteLogin) { if (t.dataset.siteLogin === 'qwen') act(() => T.siteLogin('qwen'), t); else chooseLogin(t, t.dataset.siteLogin); }
   if (t.dataset.siteMore) chooseLogin(t, t.dataset.siteMore);
+  if (t.dataset.siteMenu) siteMenu(t, t.dataset.siteMenu);
   if (t.dataset.siteMark) act(() => T.siteMarkLogged(t.dataset.siteMark), t, 'отмечено: вошёл');
   if (t.dataset.siteTest) act(async () => {
     const site = t.dataset.siteTest;
@@ -602,7 +620,8 @@ async function loadKeyModels(k, key) {
   if (note) note.textContent = 'спрашиваю список моделей...';
   const r = await T.brainModels({ id: k, key: key || '' }).catch((e) => ({ list: [], note: e.message }));
   fillModels(sel, r, sel.value || r.model);
-  if (note) { note.textContent = r.note || ('моделей у сервиса: ' + (r.list || []).length); note.style.color = r.bad ? 'var(--bad, #c33)' : ''; }
+  // без ключа - ничего (было «моделей у сервиса: 1» - неправда); с ключом - сколько моделей или что не так
+  if (note) { note.textContent = r.note || (key || (st.brains && st.brains.has[k]) || k === 'openrouter' ? 'моделей у сервиса: ' + (r.list || []).length : ''); note.style.color = r.bad ? 'var(--bad, #c33)' : ''; }
 }
 async function loadPinModels(refresh) {
   const id = $('pinSel').value, sel = $('pinModel'); if (!id || sel.disabled) { $('pinModelNote').textContent = ''; return; }
@@ -622,13 +641,14 @@ function renderBrains() {
   renderOrder(B);
   $('brainKeys').innerHTML = Object.entries(B.presets).map(([k, p]) => `<label style="display:flex;align-items:center;gap:6px">${esc(p.name)} ${B.has[k] ? `<span class="pill ok">${icon('check', 12)}ключ вставлен</span>` : ''}<span class="grow"></span><a href="#" data-url="${esc(p.keyUrl)}" class="keylink">где взять ${icon('external-link', 12)}</a></label>
     <div class="row"><input class="grow" data-key="${k}" placeholder="${B.has[k] ? 'пусто - оставить, «-» - удалить' : 'вставьте ключ'}"><select style="width:42%" data-model="${k}" title="модель: список берётся у сервиса по ключу"><option value="${esc(B.models[k])}">${esc(B.models[k])}</option></select></div><div class="muted" data-mnote="${k}" style="margin:2px 0 6px"></div>`).join('')
-    + `<div class="row" style="margin-top:var(--s3)"><button id="keysSave" class="pri">${icon('check')}Сохранить ключи</button></div>`;
+;
   document.querySelectorAll('.keylink').forEach((a) => { a.onclick = (e) => { e.preventDefault(); T.openExternal(a.dataset.url); }; });
   // 28.11: модель - только из списка сервиса (текстом легко ошибиться в символе). Вставил ключ - сразу спросить список,
   // заодно видно, подходит ли ключ
-  document.querySelectorAll('[data-key]').forEach((i) => { i.onchange = () => loadKeyModels(i.dataset.key, i.value.trim() === '-' ? '' : i.value); });
+  // ключ и модель сохраняются сами, как всё в программе (была кнопка «Сохранить ключи»)
+  document.querySelectorAll('[data-key]').forEach((i) => { i.onchange = async () => { await loadKeyModels(i.dataset.key, i.value.trim() === '-' ? '' : i.value); saveBrains(null); }; });
+  document.querySelectorAll('[data-model]').forEach((i) => { i.addEventListener('change', () => saveBrains(null)); });
   for (const k of Object.keys(B.presets)) loadKeyModels(k);
-  $('keysSave').onclick = () => saveBrains($('keysSave'));
 }
 function saveBrains(btn) {
   return act(async () => {
@@ -662,6 +682,9 @@ function fillVoice(v) {
   }
   showEng();
   if (!$('vStatus').dataset.busy) $('vStatus').textContent = engText(v);
+  // кнопка установки: уже стоит - «Обновить» (у Edge это и правда обновление пакета), нет - «Скачать»
+  const lab = (b, ok) => { if (b && b.dataset.ok !== String(ok)) { b.dataset.ok = ok; b.innerHTML = icon(ok ? 'rotate-cw' : 'plus', 14) + (ok ? 'Обновить' : 'Скачать'); } };
+  lab($('vInstallSilero'), !!(v.silero && v.silero.program && v.silero.voice)); lab($('vInstallEdge'), !!(v.edge && v.edge.program)); lab($('vInstall'), !!(v.piper && v.piper.program && v.piper.voice));
 }
 // состояние выбранного способа одной строкой
 function engText(v) {
@@ -748,6 +771,8 @@ $('host').oninput = paintSrvSeg; $('port').oninput = paintSrvSeg;
 const saveSettings = () => act(() => T.saveSettings({ host: $('host').value, port: $('port').value, masters: $('masters').value, birthYear: $('birthYear').value, chatMode: $('chatMode').value, planMode: $('planMode').value, models: $('models').value, serviceModels: $('serviceModels').value }),
   null, 'сохранено' + (st.running ? ' (новый сервер - после перезапуска ботов)' : ''));
 $('sec-settings').addEventListener('change', (e) => { if (e.target.closest('input,select') && !e.target.dataset.part) saveSettings(); });
+$('qwenTune').addEventListener('change', (e) => { if (e.target.closest('input,select')) saveSettings(); });
+$('birthYear').addEventListener('change', () => saveSettings());
 document.querySelectorAll('#srvSeg button').forEach((b) => b.addEventListener('click', () => saveSettings()));
 
 // ---------- части тела: выключатели (health.js)

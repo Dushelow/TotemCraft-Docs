@@ -177,6 +177,10 @@
   .doing b { color: var(--text); font-weight: 500; }
   .tabs2 { display: flex; gap: 2px; margin: var(--s4) calc(-1 * var(--s4)) var(--s3); padding: 0 var(--s4); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
   .tabs2::-webkit-scrollbar { display: none; }
+  /* вкладки бота не влезают: край затухает - видно, что дальше есть ещё (колёсико листает) */
+  .tabs2.more-r { -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); }
+  .tabs2.more-l { -webkit-mask-image: linear-gradient(270deg, #000 85%, transparent); }
+  .tabs2.more-l.more-r { -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
   .tabs2 button { height: 34px; padding: 0 7px; background: none; border-radius: 0; color: var(--text-2); border-bottom: 2px solid transparent; font-size: var(--f-xs); gap: 5px; flex: none; }
   .tabs2 button:hover { color: var(--text); background: none; }
   .tabs2 button.on { color: var(--text); border-bottom-color: var(--acc); }
@@ -216,10 +220,11 @@
   .errand li.cur { color: var(--text); font-weight: 500; } .errand li.fail { color: #ffa3a6; } .errand li.fail svg { color: var(--bad); }
   .errand li em { display: block; font-style: normal; color: var(--text-2); font-weight: 400; }
   /* ---------- сайты-мозги */
-  .site { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3) 0; border-top: 1px solid var(--line); }
+  .site { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) 0; border-top: 1px solid var(--line); }
+  .site .nm { flex: 1; min-width: 0; }
   .site:first-of-type { border-top: 0; padding-top: 0; }
   .site .nm { display: flex; align-items: center; gap: var(--s2); font-weight: 600; }
-  .site .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+  .site .acts { display: flex; gap: 4px; flex: none; }
 
   /* ---------- всплывающие сообщения */
   #toasts { position: fixed; left: var(--s4); bottom: var(--s4); width: 408px; display: flex; flex-direction: column; gap: var(--s2); z-index: 10; pointer-events: none; }
@@ -469,6 +474,16 @@
         <h2 style="display:flex;align-items:center;gap:8px"><i data-i="globe"></i>Сайты нейросетей</h2>
         <div id="siteList"></div>
       </div>
+      <details class="card more" id="qwenTune">
+        <summary class="h"><i data-i="sliders-horizontal"></i>Qwen: режимы и модели<span class="grow"></span><i data-i="chevron-down" class="chev"></i></summary>
+        <p class="lead">Только для сайта Qwen: у других сайтов режим и модель выбираются на самом сайте.</p>
+        <label>Режим для болтовни</label>
+        <select id="chatMode"><option value="fast">Быстро</option><option value="auto">Авто</option><option value="think">Мышление</option><option value="">Как выбрано на сайте</option></select>
+        <label>Режим для заданий</label>
+        <select id="planMode"><option value="auto">Авто</option><option value="think">Мышление</option><option value="fast">Быстро</option><option value="">Как выбрано на сайте</option></select>
+        <label>Модели по порядку через запятую (пусто - как выбрано на сайте)</label><input id="models" placeholder="например Qwen3.7-Plus, Qwen3.5-Flash">
+        <label>Модель для сжатия общего чата в новости (лучше самая лёгкая)</label><input id="serviceModels" placeholder="например Qwen3.5-Flash">
+      </details>
       <details class="card more">
         <summary class="h"><i data-i="folder-open"></i>Хранить чаты в проекте (только сайт Qwen)<span class="grow"></span><i data-i="chevron-down" class="chev"></i></summary>
         <p class="lead">Дополнительно, по желанию: если включить, чаты ботов и их память лежат отдельным проектом на сайте Qwen. Другим нейросетям не нужно.</p>
@@ -478,11 +493,11 @@
       </details>
       <details class="card more">
         <summary class="h"><i data-i="key-round"></i>Нейросети по ключу<span class="grow"></span><i data-i="chevron-down" class="chev"></i></summary>
-        <p class="lead">Быстрее сайтов и без капч. Ключ хранится только на этом компьютере.</p>
+        <p class="lead">Быстрее сайтов и без капч. Вставьте ключ - появится список моделей, всё сохранится само. Ключ хранится только на этом компьютере.</p>
         <div id="brainKeys"></div>
       </details>
       <details class="card more">
-        <summary class="h"><i data-i="list-checks"></i>Порядок мозгов<span class="grow"></span><i data-i="chevron-down" class="chev"></i></summary>
+        <summary class="h"><i data-i="list-checks"></i>Порядок нейросетей<span class="grow"></span><i data-i="chevron-down" class="chev"></i></summary>
         <input id="brainOrder" type="hidden"><div id="brainOrderList" style="display:flex;flex-direction:column;gap:4px"></div>
         <div id="brainsNow" class="muted" style="margin-top:var(--s2)"></div>
       </details>
@@ -502,9 +517,10 @@
         <p class="muted" style="margin:6px 0 0">У бота можно задать своё - в его карточке, «Мозг и голос».</p>
       </div>
       <div class="card">
-        <h2><i data-i="globe"></i>Браузер</h2>
+        <h2><i data-i="globe"></i>Вход на сайты</h2>
         <div class="setrow"><span>Браузер для входа</span><button id="browserBtn" class="pick" aria-haspopup="menu" aria-expanded="false"><span>...</span><i data-i="chevron-down" data-s="14"></i></button><div id="browserMenu" class="pop" role="menu" hidden></div></div>
         <p class="muted" style="margin:0">У аккаунта может быть свой браузер - в меню аккаунта.</p>
+        <label>Ваш год рождения: им программа отвечает, когда сайт спрашивает возраст</label><input id="birthYear" placeholder="например 1998">
       </div>
     </section>
 
@@ -533,7 +549,7 @@
           <div class="row"><select id="vEdgeVoice" class="grow"></select><button id="vInstallEdge"><i data-i="plus" data-s="14"></i>Скачать</button></div>
           <label>Скорость: <span id="vEdgeRateV"></span></label><input type="range" id="vEdgeRate" min="-50" max="50" step="5">
           <label>Высота голоса: <span id="vEdgePitchV"></span></label><input type="range" id="vEdgePitch" min="-30" max="30" step="2">
-          <p class="muted">Многоязычные голоса Microsoft читают и по-русски. Русские Дмитрий и Светлана сейчас русский текст не читают. Кнопка «Скачать» также обновляет пакет, если Microsoft что-то поменял.</p>
+          <p class="muted">Голоса Microsoft, которые сейчас читают по-русски.</p>
         </div>
         <div class="veng" data-eng="google">
           <p class="muted">Голос Google Переводчика. Нужен пакет Edge TTS: если голос Edge ещё не скачан, выберите Edge и нажмите «Скачать».</p>
@@ -598,17 +614,6 @@
         <h2><i data-i="activity"></i>Части тела</h2>
         <p class="lead">Если что-то ведёт себя странно в игре - выключите эту часть, пока её чинят. Действует сразу (навигация и кэш мира - после перезапуска бота).</p>
         <div id="features"></div>
-      </div>
-      <div class="card">
-        <h2><i data-i="sliders-horizontal"></i>Тонкая настройка сайтов нейросетей</h2>
-        <p class="lead">Действует на тех сайтах, где есть такие переключатели (сейчас Qwen). Остальные нейросети работают как есть.</p>
-        <label>Режим для болтовни</label>
-        <select id="chatMode"><option value="fast">Быстро</option><option value="auto">Авто</option><option value="think">Мышление</option><option value="">Как выбрано на сайте</option></select>
-        <label>Режим для заданий</label>
-        <select id="planMode"><option value="auto">Авто</option><option value="think">Мышление</option><option value="fast">Быстро</option><option value="">Как выбрано на сайте</option></select>
-        <label>Модели по порядку через запятую (пусто - как выбрано на сайте)</label><input id="models" placeholder="например Qwen3.7-Plus, Qwen3.5-Flash">
-        <label>Модель для сжатия общего чата в новости (лучше самая лёгкая)</label><input id="serviceModels" placeholder="например Qwen3.5-Flash">
-        <label>Ваш год рождения: им программа отвечает, когда сайт нейросети спрашивает возраст</label><input id="birthYear" placeholder="например 1998">
       </div>
     </section>
   </main>

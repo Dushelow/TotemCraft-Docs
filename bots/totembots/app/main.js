@@ -830,7 +830,7 @@ ipcMain.handle('brain-models', async (_e, { id, key, refresh } = {}) => {
   const p = PRESETS[id]; if (!p) return { list: [], model: '', note: 'у сайтов модель выбирается на самом сайте' };
   const model = (b.models || {})[id] || p.model;
   const k = String(key || '').trim() || (b.keys || {})[id];
-  if (!k && id !== 'openrouter') return { list: [{ id: p.model, name: p.model + ' (обычная)' }], model, note: 'вставьте ключ - тогда покажу все модели этого сервиса' };
+  if (!k && id !== 'openrouter') return { list: [{ id: p.model, name: p.model + ' (обычная)' }], model, note: '' };   // подсказка про ключ - одна, в начале карточки, а не под каждым сервисом
   const ck = id + ':' + String(k || '').slice(-6);
   try {
     if (!modelCache[ck] || refresh) modelCache[ck] = await providerModels(id, k);
