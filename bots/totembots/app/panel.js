@@ -602,11 +602,16 @@ $('add').onclick = () => act(async () => {
 let sitesSig = '';
 // Нейросети - один список (было: «Сайты», «По ключу», «Порядок» - три списка одного и того же). Сверху вниз - порядок,
 // в котором боты их спрашивают; перетаскивание меняет порядок, выключатель - спрашивать ли вообще.
-let brainSig = '', dragId = '';
+let brainSig = '';
 const keyOpen = new Set();
+// Черновик порядка (как в tokencalculator, PresetsPage): перетаскивание и выключатели не сохраняются сразу -
+// копятся, снизу плашка «Несохранённые изменения» с «Отменить» и «Сохранить». Случайный сдвиг мышью откатывается.
+let draftOrder = null;
+const savedOn = () => st.brains.order.filter((x) => !String(x).startsWith('-'));
+const curOn = () => draftOrder || savedOn();
 function brainItems() {
   const B = st.brains;
-  const on = B.order.filter((x) => !String(x).startsWith('-'));
+  const on = curOn();
   const all = on.concat(Object.keys(BRAIN_NAMES).filter((k) => !on.includes(k)));
   return all.map((id) => {
     const sid = id === 'qwen' ? 'qwen' : /web$/.test(id) ? id.replace(/web$/, '') : '';
@@ -619,6 +624,7 @@ function renderBrainList() {
   const box = $('brainList'); if (!box || !st.brains) return;
   if (box.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) return;   // печатают ключ
   const items = brainItems();
+  if (box.querySelector('.lift')) return;   // тащат строку - не перерисовывать под рукой
   const sig = JSON.stringify([items.map((x) => [x.id, x.on, x.has, x.site && [x.site.logged, x.site.busy, x.site.captcha, x.site.accs]]), st.accounts, [...keyOpen]]);
   if (sig === brainSig) return;
   brainSig = sig;
@@ -629,19 +635,48 @@ function renderBrainList() {
     const main = S ? (S.captcha ? `<button class="pri sm" data-a="work">Пройти проверку</button>` : S.logged ? `<button class="sm" data-a="work">Открыть</button>` : `<button class="pri sm" data-a="login">Войти</button>`)
       : `<button class="${x.has ? '' : 'pri'} sm" data-a="key">Ключ</button>`;
     const keyBox = x.key && keyOpen.has(x.id) ? `<div class="bkey"><div class="row"><input class="grow" data-key="${x.id}" placeholder="${x.has ? 'вставьте новый ключ' : 'вставьте ключ'}" aria-label="Ключ"><select style="width:42%" data-model="${x.id}" aria-label="Модель"></select></div><div class="muted" data-mnote="${x.id}"></div></div>` : '';
-    return `<div class="brow ${x.on ? '' : 'off'}" data-b="${x.id}" draggable="${x.on}"><span class="grip ${x.on ? '' : 'no'}" title="Перетащите, чтобы поменять порядок">${icon('grip-vertical', 14)}</span>
+    return `<div class="brow ${x.on ? '' : 'off'}" data-b="${x.id}" data-on="${x.on ? 1 : 0}"><span class="grip ${x.on ? '' : 'no'}" title="Перетащите, чтобы поменять порядок">${icon('grip-vertical', 14)}</span>
       <button class="mini ${x.on ? 'on' : ''}" data-a="use" role="switch" aria-checked="${x.on}" title="${x.on ? 'Боты спрашивают эту нейросеть' : 'Боты её не спрашивают'}"></button>
       <span class="bn">${esc(x.name)}${accs}<span class="bst ${st1[0]}">${st1[1]}</span></span>${main}<button class="quiet icon sm" data-a="menu" title="Ещё" aria-label="Ещё">${icon('ellipsis', 16)}</button></div>${keyBox}`;
   }).join('');
   for (const k of keyOpen) loadKeyModels(k);
 }
-function saveOrder(list) { $('brainOrder').value = list.join(', '); st.brains.order = list; brainSig = ''; renderBrainList(); saveBrains(null); }
+function saveOrder(list) { draftOrder = list; brainSig = ''; renderBrainList(); paintFab(); }
+// сколько изменений в черновике: включено/выключено + сдвинуто
+function draftCount() {
+  if (!draftOrder) return 0;
+  const a = savedOn(), b = draftOrder;
+  let n = a.filter((x) => !b.includes(x)).length + b.filter((x) => !a.includes(x)).length;
+  // порядок - одно изменение, сколько бы строк ни сдвинулось (было: один перенос считался за 3)
+  const common = b.filter((x) => a.includes(x)), ac = a.filter((x) => b.includes(x));
+  if (common.some((x, i) => ac[i] !== x)) n += 1;
+  return n;
+}
+function paintFab() {
+  const n = draftCount();
+  if (!n) draftOrder = null;
+  $('fab').classList.toggle('on', !!n); document.body.classList.toggle('fab-on', !!n);
+  $('fabN').textContent = n;
+}
+$('fabCancel').onclick = () => { flip(() => { draftOrder = null; brainSig = ''; renderBrainList(); }); paintFab(); };
+$('fabSave').onclick = () => act(async () => { $('brainOrder').value = draftOrder.join(', '); st.brains.order = draftOrder; await saveBrains(null); draftOrder = null; paintFab(); }, $('fabSave'), 'порядок сохранён');
+// FLIP: строки плавно переезжают с прежних мест на новые (вместо скачка)
+function flip(change) {
+  const box = $('brainList'), before = new Map([...box.querySelectorAll('.brow')].map((r) => [r.dataset.b, r.getBoundingClientRect().top]));
+  change();
+  for (const r of box.querySelectorAll('.brow')) {
+    const was = before.get(r.dataset.b); if (was === undefined) continue;
+    const dy = was - r.getBoundingClientRect().top; if (!dy) continue;
+    r.style.transition = 'none'; r.style.transform = `translateY(${dy}px)`;
+    requestAnimationFrame(() => { r.style.transition = 'transform .22s cubic-bezier(.22,1,.36,1)'; r.style.transform = ''; });
+  }
+}
 $('brainList').addEventListener('click', async (e) => {
   const t = e.target.closest('button'); if (!t) return;
   const row = t.closest('[data-b]'); if (!row) return;
-  const id = row.dataset.b, x = brainItems().find((y) => y.id === id), S = x.site, on = st.brains.order.filter((y) => !String(y).startsWith('-'));
+  const id = row.dataset.b, x = brainItems().find((y) => y.id === id), S = x.site, on = curOn();
   const a = t.dataset.a;
-  if (a === 'use') saveOrder(x.on ? on.filter((y) => y !== id) : on.concat(id));
+  if (a === 'use') flip(() => saveOrder(x.on ? on.filter((y) => y !== id) : on.concat(id)));
   if (a === 'work') openSite(S.id, 'work');
   if (a === 'login') { if (S.id === 'qwen') act(() => T.siteLogin('qwen'), t); else chooseLogin(t, S.id, 'right'); }
   if (a === 'key') { keyOpen.has(id) ? keyOpen.delete(id) : keyOpen.add(id); brainSig = ''; if (document.activeElement) document.activeElement.blur(); renderBrainList(); const inp = $('brainList').querySelector(`[data-key="${id}"]`); if (inp) inp.focus(); }
@@ -658,13 +693,37 @@ $('brainList').addEventListener('change', async (e) => {
   if (k) { await loadKeyModels(k, e.target.value.trim()); saveBrains(null); }
   if (m) saveBrains(null);
 });
-$('brainList').addEventListener('dragstart', (e) => { const r = e.target.closest('.brow'); if (!r || r.getAttribute('draggable') !== 'true') return e.preventDefault(); dragId = r.dataset.b; r.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; });
-$('brainList').addEventListener('dragend', () => { dragId = ''; $('brainList').querySelectorAll('.drag,.over').forEach((x) => x.classList.remove('drag', 'over')); });
-$('brainList').addEventListener('dragover', (e) => { const r = e.target.closest('.brow'); if (!dragId || !r || r.getAttribute('draggable') !== 'true') return; e.preventDefault(); $('brainList').querySelectorAll('.over').forEach((x) => x.classList.remove('over')); r.classList.add('over'); });
-$('brainList').addEventListener('drop', (e) => {
-  const r = e.target.closest('.brow'); if (!dragId || !r) return; e.preventDefault();
-  const on = st.brains.order.filter((y) => !String(y).startsWith('-') && y !== dragId), at = on.indexOf(r.dataset.b);
-  on.splice(at < 0 ? on.length : at, 0, dragId); dragId = ''; saveOrder(on);
+// Перетаскивание за ручку (как @dnd-kit в tokencalculator): строка едет за курсором, соседи плавно расступаются,
+// отпустили - строка встаёт на место с анимацией. Только включённые нейросети (их порядок и спрашивают боты).
+$('brainList').addEventListener('pointerdown', (e) => {
+  const grip = e.target.closest('.grip'); if (!grip || grip.classList.contains('no') || e.button !== 0) return;
+  const row = grip.closest('.brow'), box = $('brainList');
+  const rows = [...box.querySelectorAll('.brow')].filter((r) => r.getAttribute('data-on') === '1');
+  const from = rows.indexOf(row); if (from < 0) return;
+  e.preventDefault(); grip.setPointerCapture(e.pointerId);
+  const tops = rows.map((r) => r.getBoundingClientRect().top), h = row.getBoundingClientRect().height, y0 = e.clientY;
+  let to = from;
+  row.classList.add('lift'); document.body.style.cursor = 'grabbing';
+  for (const r of rows) if (r !== row) r.style.transition = 'transform .2s cubic-bezier(.22,1,.36,1)';
+  const move = (ev) => {
+    const dy = Math.max(tops[0] - tops[from], Math.min(tops[rows.length - 1] - tops[from], ev.clientY - y0));
+    row.style.transform = `translateY(${dy}px)`;
+    const mid = tops[from] + dy + h / 2;
+    // место - строка, к чьей середине ближе середина перетаскиваемой
+    to = 0; for (let k = 1; k < rows.length; k++) if (Math.abs(mid - (tops[k] + h / 2)) < Math.abs(mid - (tops[to] + h / 2))) to = k;
+    rows.forEach((r, k) => { if (r === row) return; r.style.transform = from < to && k > from && k <= to ? `translateY(${-h}px)` : from > to && k < from && k >= to ? `translateY(${h}px)` : ''; });
+  };
+  const up = () => {
+    grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up);
+    document.body.style.cursor = '';
+    const target = tops[to] - tops[from];
+    row.style.transition = 'transform .18s cubic-bezier(.22,1,.36,1)'; row.style.transform = `translateY(${target}px)`;
+    setTimeout(() => {
+      rows.forEach((r) => { r.style.transition = ''; r.style.transform = ''; }); row.classList.remove('lift');
+      if (to !== from) { const ids = rows.map((r) => r.dataset.b); ids.splice(to, 0, ids.splice(from, 1)[0]); saveOrder(ids.concat(curOn().filter((x) => !ids.includes(x)))); }
+    }, 180);
+  };
+  grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
 });
 // «…» у сайта: всё, что нужно реже главной кнопки
 async function siteMenu(el, id) {

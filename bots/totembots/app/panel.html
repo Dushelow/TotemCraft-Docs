@@ -41,7 +41,7 @@
   ::-webkit-scrollbar-thumb:hover { background-color: #444851; } ::-webkit-scrollbar-track { background: transparent; }
 
   /* ---------- кнопки: основная (одна на экран), обычная, тихая, опасная; иконка + текст */
-  button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 var(--s3); border: 1px solid transparent; border-radius: var(--r1);
+  button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 var(--s3); border: 1px solid transparent; border-radius: var(--r1);
     background: var(--surface-2); color: var(--text); font-family: inherit; font-size: var(--f-sm); font-weight: 500; cursor: pointer; white-space: nowrap; transition: background var(--fast), border-color var(--fast), opacity var(--fast); }
   button:hover { background: var(--hover); }
   button:active { transform: translateY(1px); }
@@ -60,7 +60,16 @@
   .brow .bn { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s2); font-weight: 500; overflow: hidden; white-space: nowrap; }
   .brow .bst { color: var(--text-3); font-size: var(--f-xs); font-weight: 400; }
   .brow .bst.ok { color: var(--ok); } .brow .bst.bad { color: var(--bad); }
-  .brow.drag { opacity: .4; } .brow.over { box-shadow: inset 0 2px 0 var(--acc); }
+  .brow { position: relative; will-change: transform; }
+  .brow.lift { z-index: 2; background: var(--surface-2); box-shadow: var(--shadow); border-radius: var(--r1); }
+  .brow .grip { touch-action: none; }
+  /* плашка несохранённых изменений (как FloatingActionBar в tokencalculator): выезжает снизу */
+  #fab { position: fixed; left: 16px; width: 408px; bottom: 16px; z-index: 40; display: flex; align-items: center; gap: var(--s3); padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--line-2); border-radius: var(--r2); box-shadow: var(--shadow); transform: translateY(140%); opacity: 0; pointer-events: none; transition: transform .32s cubic-bezier(.22,1,.36,1), opacity .25s ease; }
+  #fab.on { transform: none; opacity: 1; pointer-events: auto; }
+  #fab .fd { width: 8px; height: 8px; border-radius: 50%; background: var(--acc); flex: none; }
+  #fab .ft { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #fab button { flex: none; }
+  body.fab-on main { padding-bottom: 76px; }   /* плашка не закрывает низ списка */
   .bkey { padding: 0 0 var(--s2) 24px; }
   .mini { flex: none; width: 30px; height: 18px; border-radius: 999px; background: var(--line-2); position: relative; cursor: pointer; border: 0; padding: 0; }
   .mini::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: left .12s ease; }
@@ -73,7 +82,7 @@
   .accrow[aria-expanded="true"] { border-bottom: 0; }
   .accdet .site1 { display: flex; align-items: center; justify-content: space-between; min-height: 36px; }
   /* аккаунты: значок у вкладки сайта, строки раздела «Аккаунты», кружки аккаунтов у сайтов */
-  .accpill { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 2px; height: 28px; width: 46px; padding: 0 4px 0 3px; border-radius: 999px; background: var(--surface); color: var(--text); border: 1px solid var(--line-2); font-weight: 500; }
+  .accpill { flex: none; display: inline-flex; align-items: center; justify-content: flex-start; gap: 5px; height: 30px; width: auto; padding: 0 8px 0 3px; border-radius: 999px; background: var(--surface); color: var(--text); border: 1px solid var(--line-2); font-weight: 500; }
   .accpill:hover { background: var(--hover); }
   .accpill .tx { display: none; }
   .accpill .chev { flex: none; display: grid; place-items: center; width: 13px; }
@@ -113,6 +122,10 @@
   /* ---------- поля */
   input, textarea, select { width: 100%; height: 34px; padding: 0 10px; background: var(--bg); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--r1); font-family: inherit; font-size: var(--f-sm); transition: border-color var(--fast); }
   textarea { height: auto; padding: 8px 10px; resize: vertical; line-height: 1.5; }
+  /* выпадающий список: своя стрелка с отступом от края (у стрелки Windows отступа не было, текст и стрелка слипались) */
+  select { appearance: none; -webkit-appearance: none; padding-right: 32px; text-overflow: ellipsis;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23b6bac1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 10px center; background-size: 14px; }
   input:hover, textarea:hover, select:hover { border-color: #4a4e57; }
   input:focus, textarea:focus, select:focus { outline: none; border-color: var(--acc); box-shadow: 0 0 0 3px var(--acc-soft); }
   input::placeholder, textarea::placeholder { color: var(--text-3); }
@@ -635,6 +648,7 @@
   </main>
 </div>
 
+<div id="fab" role="region" aria-label="Несохранённые изменения"><span class="fd"></span><span class="ft">Не сохранено: <span id="fabN">0</span></span><button id="fabCancel" class="ghost">Отменить</button><button id="fabSave" class="pri">Сохранить</button></div>
 <div id="toasts" role="status" aria-live="polite"></div>
 <script src="icons.js"></script>
 <script src="panel.js"></script>
