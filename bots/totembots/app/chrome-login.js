@@ -59,9 +59,13 @@ for (const [id, s] of Object.entries(require('./web-chat').SITES)) {
   SITES[id] = { url: s.home, name: s.name, all: true, ready: `(${s.loggedIn} && !/sign_in|login|auth/.test(location.pathname)) ? JSON.stringify(Object.assign({}, localStorage)) : ''` };
 }
 
+// вкладка сайта в Chrome - по адресу сайта, а не по точному началу ссылки: после входа Mistral открылся не на
+// /chat, и программа его не видела, пока владелец не закрыл Chrome (28.11)
 async function sitePage(url) {
   const list = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
-  return list.find((t) => t.type === 'page' && t.url.startsWith(url));
+  const host = new URL(url).hostname;
+  const hostOf = (u) => { try { return new URL(u).hostname; } catch { return ''; } };
+  return list.find((t) => t.type === 'page' && t.url.startsWith(url)) || list.find((t) => t.type === 'page' && hostOf(t.url) === host);
 }
 
 /**

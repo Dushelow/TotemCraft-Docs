@@ -396,6 +396,7 @@ function myView(site) {
   v.webContents.loadURL(x.home);
   v.webContents.on('page-favicon-updated', () => setFavicon(site));
   v.webContents.on('did-finish-load', () => setTimeout(() => siteLoaded(site), 800));
+  rejectCookies(v.webContents);
   v.webContents.setWindowOpenHandler(() => ({ action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 700, webPreferences: { session: ses } } }));
   myViews[site] = v;
   layout();
@@ -444,6 +445,17 @@ setTimeout(() => {
 }, 6000);
 setTimeout(checkLogins, 2500);   // сразу после загрузки страниц, а не через 10 с («сайты загрузились, а пишет - нет мозгов»)
 
+// Плашки про куки (Grok и др., 29.11): программа сама отказывается от необязательных - «Reject All» / «Отклонить».
+// Только кнопка внутри блока, где речь о куки/согласии; ждём её до 30 с после загрузки страницы.
+const COOKIE_REJECT = `(() => { if (window.__tbCk) return; window.__tbCk = 1;
+  const RE = /^(reject all|reject|reject optional|decline|decline all|deny|deny all|refuse all|only (necessary|essential)( cookies)?|(use )?(strictly )?necessary (cookies )?only|отклонить( все)?|отказаться|только необходимые)$/i;
+  const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const go = () => { for (const b of document.querySelectorAll('button, [role=button], a')) {
+    const t = (b.innerText || '').trim(); if (!t || t.length > 40 || !RE.test(t) || !vis(b)) continue;
+    for (let p = b, i = 0; p && i < 8; p = p.parentElement, i++) if (/cookie|куки|consent|согласи/i.test((p.innerText || '').slice(0, 800) + ' ' + p.id + ' ' + p.className)) { b.click(); return true; } } return false; };
+  if (go()) return; const mo = new MutationObserver(() => { if (go()) mo.disconnect(); });
+  mo.observe(document.documentElement, { childList: true, subtree: true }); setTimeout(() => mo.disconnect(), 30000); })()`;
+const rejectCookies = (wc) => wc.on('did-finish-load', () => wc.executeJavaScript(COOKIE_REJECT).catch(() => {}));
 const webViews = {}, webChats = {};
 function webView(site) {
   if (webViews[site]) return webViews[site];
@@ -455,6 +467,7 @@ function webView(site) {
   v.webContents.loadURL(SITES[site].home);
   v.webContents.on('page-favicon-updated', () => setFavicon(site));
   v.webContents.on('did-finish-load', () => setTimeout(() => siteLoaded(site), 800));   // SPA дорисовывает поле ввода
+  rejectCookies(v.webContents);
   v.webContents.setWindowOpenHandler(() => ({ action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 700, webPreferences: { session: ses } } }));
   webViews[site] = v;
   layout();
@@ -1038,9 +1051,7 @@ async function loginSite(site) {
     const v = webView(site), ses = v.webContents.session;
     cfg.siteUA = { ...(cfg.siteUA || {}), [site]: ua || '' }; saveCfg();
     ses.setUserAgent(ua || CHROME_UA);
-    for (const c of cookies) {
-      try { await ses.cookies.set({ url: 'https://' + c.domain.replace(/^\./, '') + c.path, name: c.name, value: c.value, domain: c.domain, path: c.path, secure: c.secure, httpOnly: c.httpOnly, sameSite: SAME_SITE[c.sameSite] || 'unspecified', ...(c.expires > 0 ? { expirationDate: c.expires } : {}) }); } catch {}
-    }
+    await importCookies(ses, cookies);
     await v.webContents.loadURL(SITES[site].home);
     try { const ls = JSON.parse(token); for (const [k, val] of Object.entries(ls)) await v.webContents.executeJavaScript(`localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(val)})`); } catch {}
     await v.webContents.loadURL(SITES[site].home);
@@ -1063,10 +1074,7 @@ async function loginDeepseek() {
   try {
     const { cookies, token } = await loginViaChrome(freshProfile(path.join(app.getPath('userData'), 'chrome-login-deepseek')), status, 'deepseek');
     const ds = dsView.webContents.session;
-    for (const c of cookies) {
-      await ds.cookies.set({ url: 'https://' + c.domain.replace(/^\./, '') + c.path, name: c.name, value: c.value, domain: c.domain,
-        path: c.path, secure: c.secure, httpOnly: c.httpOnly, sameSite: SAME_SITE[c.sameSite] || 'unspecified', ...(c.expires > 0 ? { expirationDate: c.expires } : {}) });
-    }
+    await importCookies(ds, cookies);
     await dsView.webContents.loadURL(SITES.deepseek.home);
     await dsView.webContents.executeJavaScript(`localStorage.setItem("userToken", ${JSON.stringify(token)})`);
     await dsView.webContents.loadURL(SITES.deepseek.home);
@@ -1078,6 +1086,23 @@ async function loginDeepseek() {
 
 // Вход через настоящий Chrome: забираем куки и token Qwen в профиль программы.
 const SAME_SITE = { Strict: 'strict', Lax: 'lax', None: 'no_restriction' };
+/**
+ * Перенести куки входа из Chrome/Firefox в сессию окна программы. Кука «только для адреса» (домен без точки,
+ * например token у chat.z.ai) так и пишется - без domain; с domain Electron делает её кукой всего домена
+ * (.chat.z.ai), а сайт тем временем ставит свою гостевую с тем же именем - и читал гостевую (28.11, Z.ai). Старые
+ * куки с тем же именем на этом адресе (гостевые, неудачный прошлый перенос) убираются.
+ */
+async function importCookies(ses, cookies) {
+  for (const c of cookies) {
+    const host = String(c.domain || '').replace(/^\./, ''), hostOnly = !String(c.domain || '').startsWith('.');
+    const url = 'https://' + host + (c.path || '/');
+    try { for (const o of await ses.cookies.get({ name: c.name })) { const od = o.domain.replace(/^\./, ''); if (od === host) await ses.cookies.remove('https://' + od + (o.path || '/'), o.name); } } catch {}
+    try {
+      await ses.cookies.set({ url, name: c.name, value: c.value, ...(hostOnly ? {} : { domain: c.domain }), path: c.path || '/', secure: c.secure !== false, httpOnly: !!c.httpOnly,
+        sameSite: SAME_SITE[c.sameSite] || 'unspecified', ...(c.expires > 0 ? { expirationDate: c.expires } : {}) });
+    } catch {}
+  }
+}
 ipcMain.handle('qwen-login-chrome', () => loginQwen());
 async function loginQwen() {
   const status = (t) => { loginStatus(t); try { fs.mkdirSync(path.join(LOCAL, 'logs'), { recursive: true }); fs.appendFileSync(path.join(LOCAL, 'logs', 'login.log'), new Date().toISOString() + ' ' + t + String.fromCharCode(10)); } catch {} };
@@ -1088,13 +1113,7 @@ async function loginQwen() {
     // перестал принимать сообщения, «Сетевая ошибка»); вход из Chrome - обычный Chrome
     cfg.siteUA = { ...(cfg.siteUA || {}), qwen: ua || '' }; saveCfg();
     qs.setUserAgent(ua || CHROME_UA);
-    for (const c of cookies) {
-      await qs.cookies.set({
-        url: 'https://' + c.domain.replace(/^\./, '') + c.path, name: c.name, value: c.value, domain: c.domain,
-        path: c.path, secure: c.secure, httpOnly: c.httpOnly, sameSite: SAME_SITE[c.sameSite] || 'unspecified',
-        ...(c.expires > 0 ? { expirationDate: c.expires } : {}),
-      });
-    }
+    await importCookies(qs, cookies);
     await qwen.webContents.loadURL(QWEN_URL);
     await qwen.webContents.executeJavaScript(`localStorage.setItem("token", ${JSON.stringify(token)})`);
     await qwen.webContents.loadURL(QWEN_URL);

@@ -92,7 +92,8 @@ const GEN = (name, home, input, send, answers, extra = {}) => ({
   loggedIn: `(() => { ${HELP} return !!__tb.input(${JSON.stringify(input)}) && !__tb.loginWall() && !__tb.loginBtn(); })()`, ...extra,
 });
 Object.assign(SITES, {
-  kimi: GEN('Kimi (сайт)', 'https://www.kimi.com/', '.chat-input-editor, div[contenteditable=true], textarea', '.send-button-container, .send-button, [class*=send-button]',
+  // 29.11: для иностранцев Kimi - kimi.ai (kimi.com - китайский вход)
+  kimi: GEN('Kimi (сайт)', 'https://www.kimi.ai/', '.chat-input-editor, div[contenteditable=true], textarea', '.send-button-container, .send-button, [class*=send-button]',
     '.segment-assistant .markdown, .chat-content-item-assistant .markdown, [class*=assistant] .markdown'),
   glm: GEN('Z.ai GLM (сайт)', 'https://chat.z.ai/', 'textarea#chat-input, textarea', 'button#send-message-button',
     '.chat-assistant .chat-markdown, .chat-assistant .markdown-prose, [class*=assistant] .markdown-prose'),
