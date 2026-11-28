@@ -52,10 +52,13 @@
   .seg.nowrap { flex: none; flex-wrap: nowrap; white-space: nowrap; }
   .danger-zone { border-color: rgba(240,87,92,.35); }
   /* единый список нейросетей: перетаскивание, выключатель, статус, одна кнопка и «…» */
-  .brow { display: flex; align-items: center; gap: var(--s2); min-height: 44px; padding: 6px 0; border-top: 1px solid var(--line); background: var(--panel); }
+  .brow { display: flex; align-items: center; gap: var(--s2); min-height: 48px; padding: 6px 4px 6px 0; border-top: 1px solid var(--line); background: var(--panel); user-select: none; }
+  .brow[data-on="1"] { cursor: grab; touch-action: none; }
+  .brow[data-on="1"]:hover { background: var(--surface-2); border-radius: var(--r1); }
+  .brow button { cursor: pointer; }
   .brow:first-child { border-top: 0; }
   .brow.off .bn { color: var(--text-3); }
-  .brow .grip { flex: none; color: var(--text-3); cursor: grab; display: grid; place-items: center; width: 16px; }
+  .brow .grip { flex: none; color: var(--text-3); display: grid; place-items: center; width: 28px; align-self: stretch; }
   .brow .grip.no { visibility: hidden; }
   .brow .bn { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s2); font-weight: 500; overflow: hidden; white-space: nowrap; }
   .brow .bst { color: var(--text-3); font-size: var(--f-xs); font-weight: 400; }
@@ -444,7 +447,7 @@
 
 <div id="strip">
   <div class="r1">
-    <div class="seg" id="modeSeg" title="«Бот» - окно, через которое думает бот (смотреть можно, мешать нельзя). «Вы» - тот же сайт для вас: писать самому, менять настройки">
+    <div class="seg" id="modeSeg" title="«Бот» - окно бота, «Вы» - ваше окно этого сайта">
       <button data-mode="work"><i data-i="bot" data-s="14"></i>Бот</button><button data-mode="mine"><i data-i="user" data-s="14"></i>Вы</button>
     </div>
     <button id="accPill" class="accpill" title="Каким аккаунтом открыт этот сайт"></button>
@@ -470,7 +473,7 @@
       <span class="pill" id="runPill"></span>
       <span class="grow"></span>
       <button id="startBtn" class="go" title="Запустить отмеченных ботов"><i data-i="play"></i>Старт</button>
-      <button id="pauseBtn" title="Пауза: боты остаются на сервере, но ничего не делают. Сообщения игроков копятся и получат ответ после «Продолжить»"><i data-i="pause"></i><span>Пауза</span></button>
+      <button id="pauseBtn" title="Боты остаются на сервере и ничего не делают"><i data-i="pause"></i><span>Пауза</span></button>
       <button id="stopBtn" class="ghost icon" title="Стоп: все боты выходят с сервера" aria-label="Стоп"><i data-i="square"></i></button>
     </div>
     <nav id="nav">
@@ -489,7 +492,7 @@
         <h2><i data-i="play"></i>Запуск</h2>
         <div id="startChecks"></div>
 
-        <label class="chk" title="При включении программы отмеченные боты зайдут сами, без этого экрана"><input type="checkbox" id="startAuto"> Запускать сразу при включении программы</label>
+        <label class="chk"><input type="checkbox" id="startAuto"> Запускать сразу при включении программы</label>
       </div>
       <div class="card" id="nowCard">
         <h2><i data-i="activity"></i>Сейчас</h2>
@@ -501,7 +504,7 @@
         <h2><i data-i="plus"></i>Новый бот</h2>
         <label>Ник на сервере</label><input id="newName" placeholder="например Steve2">
         <label>Характер (можно оставить пустым)</label><textarea id="newPersona" rows="3" placeholder="весёлый строитель, любит помогать новичкам"></textarea>
-        <div class="muted" style="margin-top:var(--s2)">После добавления откроется вкладка «Доступ»: там команды, которые надо один раз выполнить на сервере.</div>
+        <div class="muted" style="margin-top:var(--s2)">Потом на сервере нужно один раз выполнить команды из вкладки «Доступ».</div>
         <div class="row" style="margin-top:var(--s3)"><button id="add" class="pri"><i data-i="plus"></i>Добавить</button><button id="addCancel" class="ghost">Отмена</button></div>
       </div>
     </section>
@@ -521,13 +524,11 @@
       </div>
       <div class="card">
         <h2><i data-i="globe"></i>Сайты</h2>
-        <p class="muted" style="margin:0 0 var(--s2)">Вход - вашим аккаунтом, бесплатно. Сверху вниз - порядок, в котором их спрашивают боты.</p>
         <input id="brainOrder" type="hidden">
         <div id="brainList" class="blist" data-g="site"></div>
       </div>
       <div class="card">
         <h2><i data-i="key-round"></i>По ключу</h2>
-        <p class="muted" style="margin:0 0 var(--s2)">Быстрее сайтов и без проверок «не робот». Ключ хранится только на этом компьютере.</p>
         <div id="keyList" class="blist" data-g="key"></div>
       </div>
       <!-- настройки сайтов: вставляются под строку сайта в списке («…» - «Настройки сайта»). Пока они есть у Qwen;
@@ -561,7 +562,6 @@
       <div class="card">
         <h2><i data-i="globe"></i>Вход на сайты</h2>
         <div class="setrow first"><span>Браузер для входа</span><button id="browserBtn" class="pick" aria-haspopup="menu" aria-expanded="false"><span>...</span><i data-i="chevron-down" data-s="14"></i></button><div id="browserMenu" class="pop" role="menu" hidden></div></div>
-        <p class="muted" style="margin:0">Нужного браузера нет в списке - «Указать другой».</p>
         <label>Ваш год рождения: им программа отвечает, когда сайт спрашивает возраст</label><input id="birthYear" placeholder="например 1998">
       </div>
     </section>
@@ -585,7 +585,7 @@
         <div class="veng" data-eng="silero">
           <label>Голос Silero</label>
           <div class="row"><select id="vSileroVoice" class="grow"></select><button id="vInstallSilero"><i data-i="plus" data-s="14"></i>Скачать</button></div>
-          <p class="muted">Около 260 МБ один раз. Нужен Python на компьютере.</p>
+          <p class="muted">Около 260 МБ, нужен Python.</p>
         </div>
         <div class="veng" data-eng="edge">
           <label>Голос Edge</label>
@@ -594,7 +594,7 @@
           <label>Высота голоса: <span id="vEdgePitchV"></span></label><input type="range" id="vEdgePitch" min="-30" max="30" step="2">
         </div>
         <div class="veng" data-eng="google">
-          <p class="muted">Голос Google Переводчика. Нужен пакет Edge TTS: если голос Edge ещё не скачан, выберите Edge и нажмите «Скачать».</p>
+          <p class="muted">Нужен пакет Edge TTS: он скачивается у голоса Edge.</p>
         </div>
         <div class="veng" data-eng="piper">
           <label>Голос Piper</label>
@@ -629,7 +629,7 @@
       <div class="card">
         <h2><i data-i="server"></i>Сервер</h2>
         <div class="row" style="margin-top:2px;align-items:flex-end"><div class="grow"><label>Адрес</label><input id="host"></div><div style="width:110px"><label>Порт</label><input id="port"></div></div>
-        <label>Хозяева: ники через запятую, первый - вы</label><input id="masters"><p class="muted" style="margin:6px 0 0">Приказы бот выполняет только от хозяев.</p>
+        <label>Хозяева: ники через запятую, первый - вы</label><input id="masters">
       </div>
       <div class="card">
         <h2><i data-i="gamepad-2"></i>Версия игры</h2>
@@ -644,12 +644,11 @@
       </div>
       <details class="card more">
         <summary class="h"><i data-i="activity"></i>Отладка: части тела<span class="grow"></span><i data-i="chevron-down" class="chev"></i></summary>
-        <p class="lead">Что-то ведёт себя странно - выключите эту часть, пока её чинят. Ходьба и память дорог меняются после перезапуска бота.</p>
+        <p class="lead">Ходьба и память дорог меняются после перезапуска бота.</p>
         <div id="features"></div>
       </details>
       <div class="card danger-zone">
         <h2><i data-i="triangle-alert"></i>Сбросить данные ботов</h2>
-        <p class="lead">Перед сбросом программа делает копию. Сервер, хозяева, ники и пароли не трогаются.</p>
         <div class="row" style="flex-wrap:wrap;gap:var(--s2)">
           <button class="ghost" data-reset="chats" title="Новые чаты с нейросетью; память и карта остаются">Начать чаты заново</button>
           <button class="ghost" data-reset="memory" title="Места, люди, дневник, зоны, чаты; карта мира остаётся">Очистить память</button>

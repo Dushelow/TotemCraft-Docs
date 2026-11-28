@@ -23,7 +23,7 @@ const HUMAN = [
   [/duplicate_login|logged in from another location/i, 'под этим ником зашли с другого места'],
   [/whitelist|не в белом списке/i, 'ник не в белом списке сервера'],
   [/(\b429\b|rate.?limit|too many requests)/i, 'нейросеть просит подождать (лимит запросов), возьмётся следующая'],
-  [/Cannot read properties of (null|undefined)|is not a function|is not defined/, 'внутренняя ошибка программы - она не ваша, напишите о ней разработчику'],
+  [/Cannot read properties of (null|undefined)|is not a function|is not defined/, 'ошибка программы, подробно в журнале'],
 ];
 function human(text) {
   const t = String(text ?? '').replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -98,11 +98,11 @@ function paintStrip() {
   paintAccPill();   // каждый раз: аккаунт сайта меняется и без смены вкладок
   const cur = st.siteList.find((s) => s.id === v.site) || {};
   let text, cls = '';
-  if (v.mode === 'mine' && !cur.logged) { text = `Ваше окно ${cur.name}: вход не выполнен. Войти - кнопка в окне сайта или значок аккаунта слева.`; cls = 'bad'; }
-  else if (v.mode === 'mine') text = `Ваше окно ${cur.name}: бот сюда не заходит, можно писать самому.`;
-  else if (cur.captcha) { text = `${cur.name} просит пройти проверку «не робот»: пройдите её прямо здесь, программа ждёт и ничего не нажимает.`; cls = 'bad'; }
-  else if (cur.busy) { text = `Бот сейчас работает в этом окне: листать можно, нажимать и печатать нельзя. Писать самому - «Вы».`; cls = 'busy'; }
-  else if (!cur.logged) { text = `Окно бота ${cur.name}: вход не выполнен. Войти - кнопка в окне сайта или значок аккаунта слева.`; cls = 'bad'; }
+  if (v.mode === 'mine' && !cur.logged) { text = `Ваше окно ${cur.name}: вход не выполнен. Войти - значок аккаунта слева.`; cls = 'bad'; }
+  else if (v.mode === 'mine') text = `Ваше окно ${cur.name}: бот сюда не заходит.`;
+  else if (cur.captcha) { text = `${cur.name} просит пройти проверку «не робот».`; cls = 'bad'; }
+  else if (cur.busy) { text = `Бот пишет в этом окне. Писать самому - «Вы».`; cls = 'busy'; }
+  else if (!cur.logged) { text = `Окно бота ${cur.name}: вход не выполнен. Войти - значок аккаунта слева.`; cls = 'bad'; }
   else text = `${cur.name}: здесь думает бот. Писать самому - «Вы».`;
   $('stripText').textContent = text;
   // всё в порядке - строки нет (окна сайтов поднимаются на её высоту), проблема - есть
@@ -201,7 +201,7 @@ function renderAccounts() {
     const open = accOpenId === a.id;
     const name = accEdit === a.id ? `<input data-f="accName" value="${esc(a.label)}" aria-label="Имя аккаунта">` : `<div class="nm">${esc(a.label)}</div>`;
     const sub = [a.email && a.email !== a.label ? a.email : '', sites.length ? `${sites.length} ${sites.length === 1 ? 'сайт' : sites.length < 5 ? 'сайта' : 'сайтов'}` : 'ещё нигде не вошёл'].filter(Boolean).join(' · ');
-    const det = !open ? '' : `<div class="accdet">${sites.map((k) => `<div class="site1"><span>${esc(names[k] || k)}</span><button class="quiet sm" data-a="forget" data-site="${k}" title="Забыть вход этого аккаунта на сайте">Выйти</button></div>`).join('') || '<div class="muted">Войти этим аккаунтом можно у любого сайта: значок аккаунта над сайтом или «Войти» в «Нейросетях».</div>'}
+    const det = !open ? '' : `<div class="accdet">${sites.map((k) => `<div class="site1"><span>${esc(names[k] || k)}</span><button class="quiet sm" data-a="forget" data-site="${k}" title="Забыть вход этого аккаунта на сайте">Выйти</button></div>`).join('') || '<div class="muted">Входов пока нет.</div>'}
       ${accDel === a.id ? `<div class="row" style="margin-top:var(--s2)"><span class="grow">Удалить «${esc(a.label)}»? Его входы в программе сотрутся.</span><button class="danger sm" data-a="delYes">Удалить</button><button class="ghost sm" data-a="delNo">Отмена</button></div>`
         : `<div class="row" style="margin-top:var(--s2)"><button class="ghost sm" data-a="rename">${icon('pencil', 13)}Переименовать</button>${a.id !== 'main' ? `<button class="ghost sm" data-a="del">${icon('trash-2', 13)}Удалить</button>` : ''}</div>`}</div>`;
     return `<div class="accrow" data-acc="${esc(a.id)}" role="button" aria-expanded="${open}">${accAv(a, 'lg')}<div class="grow">${name}<div class="muted">${esc(sub)}</div></div>${icon(open ? 'chevron-down' : 'chevron-right', 16)}</div>${det ? `<div data-accd="${esc(a.id)}">${det}</div>` : ''}`;
@@ -212,7 +212,7 @@ function renderAccounts() {
 // (почта и пароль, Apple, Microsoft, GitHub...): аккаунт появится, когда вход получится
 $('accAdd').onclick = async () => {
   const b = $('accAdd');
-  const how = await popMenu(b, [{ id: 'google', label: 'Через Google', sub: 'войти один раз - потом выбирать на любом сайте' },
+  const how = await popMenu(b, [{ id: 'google', label: 'Через Google' },
     { id: 'site', label: 'На сайте, любым способом', sub: 'почта и пароль, Apple, Microsoft, GitHub...' }]);
   if (how === 'google') loginAct(async () => { const r = await T.accCreateGoogle(); if (r && r.ok) accOpenId = r.id; }, b);
   if (how === 'site') {
@@ -329,8 +329,8 @@ function paintPinModel() {
   $('pinModel').disabled = !withModel; $('pinModel').style.display = $('pinModelRe').style.display = withModel ? '' : 'none'; if (!withModel) $('pinModelNote').textContent = ''; $('pinOnly').disabled = !id;
   $('pinRow').style.display = withModel ? '' : 'none';
   $('pinOnlyRow').style.display = id ? '' : 'none';
-  $('pinLead').textContent = id ? `Выбран: ${$('pinSel').selectedOptions[0].textContent}. ${withModel ? 'Можно указать модель. ' : 'Модель выбирается на самом сайте («Вы»). '}«Только он» - не переходить на запасные при лимите.`
-    : 'Боты спрашивают нейросети по порядку: при лимите или сбое - следующую.';
+  $('pinLead').textContent = id ? `Выбран: ${$('pinSel').selectedOptions[0].textContent}. ${withModel ? '' : 'Модель выбирается на сайте.'}`
+    : '';
 }
 $('pinSel').onchange = () => {
   paintPinModel(); loadPinModels();
@@ -354,21 +354,21 @@ function renderNow() {
   const out = [];
   const sites = st.siteList || [];
   const cap = sites.filter((s) => s.captcha);
-  if (cap.length) out.push(step('bad', `${cap.map((s) => s.name).join(', ')}: просит пройти проверку`, 'откройте вкладку сайта справа («Бот») и пройдите её - программа ждёт'));
-  if (st.paused) out.push(step('warn', 'Пауза', 'боты на сервере, но ничего не делают; сообщения игроков копятся - после «Продолжить» ответят'));
+  if (cap.length) out.push(step('bad', `${cap.map((s) => s.name).join(', ')}: просит пройти проверку`, 'вкладка сайта справа'));
+  if (st.paused) out.push(step('warn', 'Пауза', 'ответы игрокам - после «Продолжить»'));
   const logged = sites.filter((s) => s.inOrder && s.logged);
   out.push(logged.length ? step('ok', 'Нейросети готовы: ' + logged.map((s) => s.name).join(', '), st.brains && st.brains.now ? 'сейчас думает через ' + st.brains.now : 'список и вход - раздел «Нейросети»')
     : step('bad', 'Нет ни одной нейросети со входом', 'раздел «Нейросети»: войдите хотя бы в одну («Войти»)'));
   if (!st.bots.length) out.push(step('warn', 'Ботов нет', 'добавьте бота ниже: «Добавить бота»'));
   for (const b of st.bots) {
     const s = b.state || {}, br = b.brain;
-    if (s.status === 'connecting') { out.push(step('spin', `${b.name} заходит на сервер`, 'вход и пароль AuthMe - секунд 10')); continue; }
+    if (s.status === 'connecting') { out.push(step('spin', `${b.name} заходит на сервер`, 'около 10 с')); continue; }
     if (s.status !== 'online') continue;
     if (!br) continue;
-    if (br.resting) out.push(step('bad', 'Нейросети отдыхают: лимит у всех', `снова попробует через ${br.resting} мин. Войдите другим аккаунтом или добавьте нейросеть в «Нейросетях»`));
+    if (br.resting) out.push(step('bad', 'Нейросети отдыхают: лимит у всех', `снова через ${br.resting} мин`));
     else if (br.thinking) out.push(step('spin', `Думает... ${br.thinking.secs} с`, 'о чём: ' + br.thinking.about + (br.queue ? ` · в очереди ещё ${br.queue}` : '')));
-    else if (!br.chat) out.push(step('spin', 'Бот просыпается', 'скоро откроется его чат, и бот начнёт жить сам'));
-    else out.push(step('ok', 'Нейросеть на связи', br.nextFree >= 0 ? `своё дело придумает через ${br.nextFree > 60 ? Math.ceil(br.nextFree / 60) + ' мин' : br.nextFree + ' с'}, если раньше никто не позовёт` : 'свободная воля выключена'));
+    else if (!br.chat) out.push(step('spin', 'Бот просыпается', 'открывает чат с нейросетью'));
+    else out.push(step('ok', 'Нейросеть на связи', br.nextFree >= 0 ? `своё дело через ${br.nextFree > 60 ? Math.ceil(br.nextFree / 60) + ' мин' : br.nextFree + ' с'}` : 'свободная воля выключена'));
     if (br.last) {
       const ago = Math.round((Date.now() - br.last.at) / 1000);
       const what = [br.last.say && `сказал «${br.last.say}»`, br.last.acts.length && 'делает: ' + br.last.acts.join(', ')].filter(Boolean).join('; ') || 'решил ничего не делать';
@@ -425,7 +425,7 @@ function botCard(b) {
       <span class="grow"></span>${E.state !== 'run' ? `<button data-a="errandGo" class="go sm">${icon('play', 14)}Продолжить</button>` : ''}<button data-a="errandStop" class="quiet sm" title="Отменить поручение">${icon('x', 14)}Отменить</button></div>
     <ol>${E.steps.map((x, i) => `<li class="${x.st} ${i === E.cur ? 'cur' : ''}">${icon(x.st === 'done' ? 'check' : x.st === 'fail' ? 'circle-alert' : i === E.cur ? 'activity' : 'hourglass', 13)}<span>${esc(x.title)}${x.note && (x.st === 'fail' || i === E.cur) ? `<em>${esc(x.note)}</em>` : ''}</span></li>`).join('')}</ol></div>` : '';
   const faults = (Array.isArray(s.parts) ? s.parts : []).filter((h) => h.n);
-  const health = faults.length ? `<div class="muted" style="margin-top:var(--s2);color:#ffa3a6" title="${esc(faults.map((h) => h.part + ': ' + h.last).join('\n'))}">${icon('triangle-alert', 13)} сбои: ${faults.map((h) => `${esc(h.part)} ×${h.n}`).join(', ')} - подробно в журнале; часть можно выключить в «Настройках»</div>` : '';
+  const health = faults.length ? `<div class="muted" style="margin-top:var(--s2);color:#ffa3a6" title="${esc(faults.map((h) => h.part + ': ' + h.last).join('\n'))}">${icon('triangle-alert', 13)} сбои: ${faults.map((h) => `${esc(h.part)} ×${h.n}`).join(', ')} - подробно в журнале</div>` : '';
   if (b.name !== selected) return `<div class="card bot" data-name="${esc(b.name)}" title="Открыть">${head}${stats}${health}${errand}</div>`;
   const tab = botTab.get(b.name) || 'life';
   const inv = s.items ? Object.entries(s.items).map(([k, v]) => `${k} ×${v}`).join(', ') : '';
@@ -444,7 +444,7 @@ function botCard(b) {
   if (tab === 'log') {
     const n = errCount(b), f = logFilter.get(b.name) || 'all';
     body = `
-    <div class="logbar"><div class="seg">${LOGF.map(([k, t, ic]) => `<button data-a="logf" data-v="${k}" class="${f === k ? 'on' : ''}" title="${t}">${icon(ic, 13)}${t}${k === 'err' && n ? ` <span class="pill bad" style="height:16px;padding:0 5px">${n}</span>` : ''}</button>`).join('')}</div><button class="quiet icon sm" data-a="transcript" title="Переписка с нейросетью: что ушло ей и что она ответила - дословно, в блокноте" aria-label="Переписка с нейросетью">${icon('scroll-text', 15)}</button></div>
+    <div class="logbar"><div class="seg">${LOGF.map(([k, t, ic]) => `<button data-a="logf" data-v="${k}" class="${f === k ? 'on' : ''}" title="${t}">${icon(ic, 13)}${t}${k === 'err' && n ? ` <span class="pill bad" style="height:16px;padding:0 5px">${n}</span>` : ''}</button>`).join('')}</div><button class="quiet icon sm" data-a="transcript" title="Переписка с нейросетью дословно" aria-label="Переписка с нейросетью">${icon('scroll-text', 15)}</button></div>
     <div class="log" data-f="log">${logLines(b).map(logLine).join('') || '<div class="hint">здесь пока пусто</div>'}</div>
     <div class="compose"><input class="grow" data-f="order" placeholder="Приказ, как в игре: иди за мной, отнеси шерсть…"><button data-a="order" class="pri icon" title="Отправить (Enter)" aria-label="Отправить">${icon('send')}</button></div>
     ${inv ? `<div class="muted" style="margin-top:var(--s2)">${icon('folder-open', 13)} ${esc(inv)}</div>` : ''}
@@ -635,8 +635,8 @@ function rowHtml(x) {
   const keyBox = x.key && keyOpen.has(x.id) ? `<div class="bkey"><div class="row"><input class="grow" data-key="${x.id}" placeholder="${x.has ? 'вставьте новый ключ' : 'вставьте ключ'}" aria-label="Ключ"><select style="width:42%" data-model="${x.id}" aria-label="Модель"></select></div><div class="muted" data-mnote="${x.id}"></div></div>` : '';
   // настройки сайта: у Qwen - свои (режимы, модели, проект); у остальных - честно, что настроек в программе пока нет
   const sp = S && siteOpen.has(S.id) ? (S.id === 'qwen' ? '<div data-spslot="qwen"></div>'
-    : `<div class="spanel"><p class="muted" style="margin:0 0 var(--s2)">Режим и модель этого сайта программа пока не меняет: они выбираются на самом сайте.</p><button class="sm" data-a="mine">${icon('user', 14)}Открыть своё окно («Вы»)</button></div>`) : '';
-  return `<div class="brow ${x.on ? '' : 'off'}" data-b="${x.id}" data-on="${x.on ? 1 : 0}"><span class="grip ${x.on ? '' : 'no'}" title="Перетащите, чтобы поменять порядок">${icon('grip-vertical', 14)}</span>
+    : `<div class="spanel"><p class="muted" style="margin:0 0 var(--s2)">Режим и модель выбираются на самом сайте.</p><button class="sm" data-a="mine">${icon('user', 14)}Открыть своё окно («Вы»)</button></div>`) : '';
+  return `<div class="brow ${x.on ? '' : 'off'}" data-b="${x.id}" data-on="${x.on ? 1 : 0}"><span class="grip ${x.on ? '' : 'no'}">${icon('grip-vertical', 14)}</span>
     <button class="mini ${x.on ? 'on' : ''}" data-a="use" role="switch" aria-checked="${x.on}" title="${x.on ? 'Боты спрашивают эту нейросеть' : 'Боты её не спрашивают'}"></button>
     <span class="bn">${esc(x.key ? x.name.replace(/ по ключу$/, "") : x.name)}${accs}<span class="bst ${st1[0]}">${st1[1]}</span></span>${main}<button class="quiet icon sm" data-a="menu" title="Ещё" aria-label="Ещё">${icon('ellipsis', 16)}</button></div>${keyBox}${sp}`;
 }
@@ -707,19 +707,23 @@ for (const L of ['brainList', 'keyList']) $(L).addEventListener('change', async 
   if (k) { await loadKeyModels(k, e.target.value.trim()); saveBrains(null); }
   if (m) saveBrains(null);
 });
-// Перетаскивание за ручку (как @dnd-kit в tokencalculator): строка едет за курсором, соседи плавно расступаются,
-// отпустили - строка встаёт на место с анимацией. Только включённые нейросети (их порядок и спрашивают боты).
+// Перетаскивание (как @dnd-kit в tokencalculator): тянуть можно за любое место строки, кроме кнопок и полей;
+// перенос начинается после сдвига на 4 px (простое нажатие - не перенос). Строка едет за курсором, соседи плавно
+// расступаются, отпустили - встаёт на место. Только включённые нейросети (их порядок и спрашивают боты).
 for (const L of ['brainList', 'keyList']) $(L).addEventListener('pointerdown', (e) => {
-  const grip = e.target.closest('.grip'); if (!grip || grip.classList.contains('no') || e.button !== 0) return;
-  const row = grip.closest('.brow'), box = grip.closest('.blist');
-  const rows = [...box.querySelectorAll('.brow')].filter((r) => r.getAttribute('data-on') === '1');
+  if (e.button !== 0 || e.target.closest('button, input, select, a, .bkey, .spanel')) return;
+  const row = e.target.closest('.brow'); if (!row || row.dataset.on !== '1') return;
+  const box = row.closest('.blist'), rows = [...box.querySelectorAll('.brow')].filter((r) => r.dataset.on === '1');
   const from = rows.indexOf(row); if (from < 0) return;
-  e.preventDefault(); grip.setPointerCapture(e.pointerId);
+  e.preventDefault(); row.setPointerCapture(e.pointerId);   // без выделения текста
   const tops = rows.map((r) => r.getBoundingClientRect().top), h = row.getBoundingClientRect().height, y0 = e.clientY;
-  let to = from;
-  row.classList.add('lift'); document.body.style.cursor = 'grabbing';
-  for (const r of rows) if (r !== row) r.style.transition = 'transform .2s cubic-bezier(.22,1,.36,1)';
+  let to = from, started = false;
   const move = (ev) => {
+    if (!started) {
+      if (Math.abs(ev.clientY - y0) < 4) return;
+      started = true; row.classList.add('lift'); document.body.style.cursor = 'grabbing';
+      for (const r of rows) if (r !== row) r.style.transition = 'transform .2s cubic-bezier(.22,1,.36,1)';
+    }
     const dy = Math.max(tops[0] - tops[from], Math.min(tops[rows.length - 1] - tops[from], ev.clientY - y0));
     row.style.transform = `translateY(${dy}px)`;
     const mid = tops[from] + dy + h / 2;
@@ -728,7 +732,8 @@ for (const L of ['brainList', 'keyList']) $(L).addEventListener('pointerdown', (
     rows.forEach((r, k) => { if (r === row) return; r.style.transform = from < to && k > from && k <= to ? `translateY(${-h}px)` : from > to && k < from && k >= to ? `translateY(${h}px)` : ''; });
   };
   const up = () => {
-    grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up);
+    row.removeEventListener('pointermove', move); row.removeEventListener('pointerup', up); row.removeEventListener('pointercancel', up);
+    if (!started) return;
     document.body.style.cursor = '';
     const target = tops[to] - tops[from];
     row.style.transition = 'transform .18s cubic-bezier(.22,1,.36,1)'; row.style.transform = `translateY(${target}px)`;
@@ -737,7 +742,7 @@ for (const L of ['brainList', 'keyList']) $(L).addEventListener('pointerdown', (
       if (to !== from) { const ids = rows.map((r) => r.dataset.b); ids.splice(to, 0, ids.splice(from, 1)[0]); saveOrder(combine(ids.concat(curOn().filter((x) => !ids.includes(x))))); }
     }, 180);
   };
-  grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
+  row.addEventListener('pointermove', move); row.addEventListener('pointerup', up); row.addEventListener('pointercancel', up);
 });
 // «…» у сайта: всё, что нужно реже главной кнопки
 async function siteMenu(el, id) {
@@ -837,9 +842,9 @@ function engText(v) {
   return '';
 }
 // под выбранным способом - только его настройки
-const VDESC = { silero: 'Русская нейросеть на этом компьютере, без интернета.', edge: 'Голоса Microsoft через интернет, самые живые.',
-  google: 'Голос Google Переводчика, как в донатах Twitch. Через интернет.', piper: 'Нейросеть на этом компьютере, без интернета.',
-  rhvoice: 'Лёгкие русские голоса Windows, без интернета.', system: 'Голоса, что уже есть в Windows.', qwen: 'Голос из настроек сайта Qwen.' };
+const VDESC = { silero: 'Без интернета.', edge: 'Через интернет.',
+  google: 'Голос Google Переводчика, через интернет.', piper: 'Без интернета.',
+  rhvoice: 'Без интернета.', system: 'Голоса, установленные в Windows.', qwen: 'Голос из настроек сайта Qwen.' };
 function showEng() {
   $('vDesc').textContent = VDESC[$('vProvider').value] || ''; for (const d of document.querySelectorAll('.veng')) d.hidden = d.dataset.eng !== $('vProvider').value;
   const pc = (x, u) => `${+x > 0 ? '+' : ''}${x}${u}`;
@@ -919,8 +924,8 @@ $('birthYear').addEventListener('change', () => saveSettings());
 document.querySelectorAll('#srvSeg button').forEach((b) => b.addEventListener('click', () => saveSettings()));
 
 // ---------- части тела: выключатели (health.js)
-const PARTS = [['nav', 'Ходьба по форме блоков', 'выключить - ходьба по-старому'], ['passcache', 'Память дорог (ходить и там, где сейчас не видно)', ''], ['senses', 'Чувства: кто приближается, угроза', ''],
-  ['hearing', 'Слух', ''], ['marks', 'Метки по ситуации', ''], ['torches', 'Факелы в пещерах', ''], ['atlas', 'Атлас: ледяные ветки, таблички', ''], ['hands', 'Что держать в руках', ''], ['reflexes', 'Рефлексы (огонь, вода, еда)', ''], ['gestures', 'Жесты: узнаёт и показывает без слов', 'двойной присед, кивок, мотание головой, «за мной», показать на блок, подарок, сесть рядом на ступеньку'], ['companion', 'Компаньон: занятия рядом, взгляд, жесты, реплики', 'когда хозяин стоит - не столбом, а у костра, верстака, книг; сама поворачивается к тому, кто заговорил'], ['balance', 'Равновесие после толчка', 'тело тянет прочь от лавы и обрыва, если отбросило']];
+const PARTS = [['nav', 'Ходьба по форме блоков', ''], ['passcache', 'Память дорог', ''], ['senses', 'Чувства: кто приближается, угроза', ''],
+  ['hearing', 'Слух', ''], ['marks', 'Метки по ситуации', ''], ['torches', 'Факелы в пещерах', ''], ['atlas', 'Атлас: ледяные ветки, таблички', ''], ['hands', 'Что держать в руках', ''], ['reflexes', 'Рефлексы (огонь, вода, еда)', ''], ['gestures', 'Жесты', ''], ['companion', 'Компаньон: занятия рядом с хозяином', ''], ['balance', 'Равновесие после толчка', '']];
 let featSig = '';
 function renderFeatures() {
   const F = st.features || {}, sig = JSON.stringify(F);
@@ -1248,13 +1253,13 @@ setInterval(async () => {
 function lifeSet(key, html) { if (LIFE.sig[key] === html) return; LIFE.sig[key] = html; const el = LIFE.wrap.querySelector(`[data-l="${key}"]`); if (el) el.innerHTML = html; }
 function lifeTab(b) {
   const v = b.state && b.state.life;
-  return `<div class="lifeteaser"><div><b>${v ? esc(v.doing) : 'бот не в игре'}</b><div class="muted">${v ? esc(v.mood.w) + ' · ' + esc(v.time) + ' · ' + esc(v.weather) : 'запустите бота, и здесь появится его жизнь'}</div></div>
+  return `<div class="lifeteaser"><div><b>${v ? esc(v.doing) : 'бот не в игре'}</b><div class="muted">${v ? esc(v.mood.w) + ' · ' + esc(v.time) + ' · ' + esc(v.weather) : ''}</div></div>
     <button class="pri" data-a="lifeOpen">${icon('eye', 15)}Открыть «Жизнь» ${esc(b.name)}</button></div>`;
 }
 function lifeDraw() {
   if (!LIFE.open || !LIFE.wrap) return;
   const b = st.bots.find((x) => x.name === selected), v = b && b.state && b.state.life;
-  if (!v) { lifeSet('doinghud', 'бот не в игре - запустите бота, и здесь появится его жизнь'); return; }
+  if (!v) { lifeSet('doinghud', 'бот не в игре'); return; }
   if (v.skin && LIFE.skins[v.skin] === undefined) { LIFE.skins[v.skin] = ''; T.botSkin(v.skin).then((d) => { LIFE.skins[v.skin] = d || ''; LIFE.sig.face = null; }).catch(() => {}); }
   const skin = LIFE.skins[v.skin] || '';
   // шапка
@@ -1302,9 +1307,9 @@ function lifeDraw() {
     if (v.quest) body += `<div class="lq act"><div class="lqt">${icon('list-checks', 14)} ${esc(v.quest.title || 'поручение')}</div>${v.quest.steps.map((s) => `<div class="lqs ${s.st}">${s.st === 'done' ? icon('check', 12) : s.st === 'fail' ? icon('x', 12) : '<i></i>'} ${esc(s.t)}</div>`).join('')}</div>`;
     if (v.goal) body += `<div class="lq"><div class="lqt">${icon('sparkles', 14)} Своя цель</div><div class="lqs">${esc(v.goal)}</div></div>`;
     body += `<div class="lq"><div class="lqt">${icon('map', 14)} Исследование</div><div class="lqs">мест в памяти: ${v.places}; пройдено ${Math.round(v.stats['пройдено блоков'] || 0).toLocaleString('ru-RU')} бл.</div></div>`;
-    if (!v.quest && !v.goal) body = `<div class="lmuted" style="margin-bottom:8px">Поручений нет. Дайте задачу словами в игре.</div>` + body;
+    if (!v.quest && !v.goal) body = `<div class="lmuted" style="margin-bottom:8px">Поручений нет.</div>` + body;
   } else if (LIFE.tab === 'rel') {
-    body = v.rel.length ? v.rel.map((r) => `<div class="lrel" title="${esc(r.last || '')}"><span class="lrn">${esc(r.n)}</span><div><i style="${r.v >= 0 ? 'left:50%;width:' + r.v / 2 + '%;background:#8fc45a' : 'right:50%;width:' + -r.v / 2 + '%;background:#e0533d'}"></i></div><b>${r.v > 0 ? '+' : ''}${Math.round(r.v)}</b><em>${esc(r.last || '')}</em></div>`).join('') : '<div class="lmuted">Пока ни к кому особого отношения: оно копится по делам - подарки, приветствия, обиды.</div>';
+    body = v.rel.length ? v.rel.map((r) => `<div class="lrel" title="${esc(r.last || '')}"><span class="lrn">${esc(r.n)}</span><div><i style="${r.v >= 0 ? 'left:50%;width:' + r.v / 2 + '%;background:#8fc45a' : 'right:50%;width:' + -r.v / 2 + '%;background:#e0533d'}"></i></div><b>${r.v > 0 ? '+' : ''}${Math.round(r.v)}</b><em>${esc(r.last || '')}</em></div>`).join('') : '<div class="lmuted">Отношений пока нет.</div>';
   } else {
     let day = '';
     for (const e of v.diary.slice(0, 60)) {

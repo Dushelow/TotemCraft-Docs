@@ -11,7 +11,7 @@
   await ev("document.querySelector('#nav [data-sec=brains]').click(); document.querySelector('main').scrollTop = 0; 1");
   await sleep(600);
   const before = await ev("[...document.querySelectorAll('#brainList .brow[data-on=\"1\"]')].slice(0,4).map(r=>r.dataset.b).join(',')");
-  const g = await ev("(()=>{ const rows=[...document.querySelectorAll('#brainList .brow[data-on=\"1\"]')]; const g=rows[0].querySelector('.grip').getBoundingClientRect(); const h=rows[0].getBoundingClientRect().height; return {x:g.left+g.width/2, y:g.top+g.height/2, h} })()");
+  const g = await ev("(()=>{ const rows=[...document.querySelectorAll('#brainList .brow[data-on=\"1\"]')]; const g=rows[0].querySelector('" + (process.argv[2] === 'name' ? '.bn' : '.grip') + "').getBoundingClientRect(); const h=rows[0].getBoundingClientRect().height; return {x:g.left+g.width/2, y:g.top+g.height/2, h} })()");
   await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: g.x, y: g.y, button: 'left', buttons: 1, clickCount: 1 });
   for (let k = 1; k <= 10; k++) { await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: g.x, y: g.y + (g.h * 2.1) * k / 10, button: 'left', buttons: 1 }); await sleep(30); }
   const mid = await ev("(()=>{ const r=document.querySelector('#brainList .brow.lift'); return r ? 'едет: ' + r.style.transform : 'нет поднятой строки' })()");
