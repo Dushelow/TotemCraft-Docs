@@ -191,7 +191,10 @@ function stateForPanel() {
       acc: a, accs: x.id === 'qwen' ? qwenAccIds().filter((id) => id === 'main' ? siteLogged.qwen : accounts.isLogged('qwen', id)) : accounts ? accounts.ofSite(x.id) : [],
       busy: x.id === 'qwen' ? !!(qwenBridges[a] && qwenBridges[a].busy) : !!(webChats[k] && webChats[k].busy),
       captcha: x.id === 'qwen' ? !!(qwenBridges[a] && qwenBridges[a].captcha) : false, open: x.id === 'qwen' || !!webViews[k], mine: !!myViews[k], inOrder: brainOrder().some((o) => o === x.id || o === x.id + 'web') }; }),
-    accounts: accounts ? { list: accounts.list(), sites: cfg.siteAccounts || {}, active: cfg.activeAcc || {}, limitPolicy: accounts.limitPolicy() } : null,
+    accounts: accounts ? { list: accounts.list(), sites: { ...(cfg.siteAccounts || {}), qwen: qwenAccIds().filter((id) => id === 'main' ? !!siteLogged.qwen : accounts.isLogged('qwen', id)) },
+      active: cfg.activeAcc || {}, limitPolicy: accounts.limitPolicy(),
+      // вход на сайте по аккаунтам: true - есть, false - потерян (сайт разлогинил), нет ключа - ещё не проверяли
+      live: Object.fromEntries(Object.entries(siteLogged).filter(([, v]) => v !== undefined)) } : null,
     view,
     brains: { order: (cfg.brains && cfg.brains.order) || ['qwen', 'deepseekweb', 'kimiweb', 'glmweb', 'mistralweb', 'grokweb', 'chatgptweb', 'geminiweb', 'copilotweb', 'gemini', 'groq', 'openrouter', 'deepseek'], has: Object.fromEntries(Object.keys(PRESETS).map((k) => [k, !!((cfg.brains || {}).keys || {})[k]])),
       models: Object.fromEntries(Object.entries(PRESETS).map(([k, p]) => [k, ((cfg.brains || {}).models || {})[k] || p.model])), presets: PRESETS,
@@ -428,39 +431,44 @@ ipcMain.handle('popup-menu', async (_e, d) => {
 });
 // войти на сайт: аккаунтом id, 'new' - новым аккаунтом, пусто - тем, каким сайт сейчас открыт
 ipcMain.handle('overlay-login', async (_e, site, id) => loginTo(site, id));
-async function loginTo(site, id) {
+async function loginTo(site, id, method = '') {
   if (site === 'qwen') {
     const a = id === 'new' ? accounts.add().id : id || accOf(site);
     const r = await loginQwen(a);
     if (r && r.ok) { accounts.markLogged('qwen', a, true); accounts.setActive('qwen', a); view.acc = ''; showView(view.mode, view.site); }
     else if (id === 'new') dropAccount(a);
     await checkLogins();
-    return r;
+    return { ...(r || {}), id: a };
   }
   // новый аккаунт - черновик, пока не вошли: не вошли (закрыли браузер) - его нет, ничего не осталось
   const a = id === 'new' ? accounts.add().id : id || accOf(site);
   const r = await loginSite(site, a);
-  if (r && r.ok) { accounts.setActive(site, a); showView(view.mode, view.site); }
+  if (r && r.ok) { accounts.setActive(site, a); if (method && accounts.get(a) && !accounts.get(a).method) { accounts.get(a).method = method; saveCfg(); } showView(view.mode, view.site); }
   else if (id === 'new') dropAccount(a);
   await checkLogins();
-  return r;
+  return { ...(r || {}), id: a };
 }
 function dropAccount(id) { accounts.remove(id); try { fs.rmSync(path.join(app.getPath('userData'), 'accounts', id), { recursive: true, force: true }); } catch {} }
 // аватарка Google - в data: URL (панель не грузит картинки из интернета)
 async function photoData(url) { try { const r = await require('electron').net.fetch(url.replace(/=s\d+(-c)?$/, '') + '=s96-c'); if (!r.ok) return ''; const b = Buffer.from(await r.arrayBuffer()); return `data:${r.headers.get('content-type') || 'image/jpeg'};base64,${b.toString('base64')}`; } catch { return ''; } }
 // «Добавить аккаунт Google»: браузер нового аккаунта на входе в Google; вошли - аккаунт с почтой и аватаркой,
 // не вошли - его нет
-ipcMain.handle('acc-create-google', async () => {
+ipcMain.handle('acc-create-google', async () => createAcc('google'));
+// добавить аккаунт через сервис входа (Google, Microsoft, GitHub, Apple): браузер нового аккаунта на его странице;
+// вошли - аккаунт есть (имя - почта или ник, если сервис его показал), нет - аккаунта нет
+ipcMain.handle('acc-create', async (_e, method) => createAcc(method));
+async function createAcc(method) {
+  if (!['google', 'microsoft', 'github', 'apple'].includes(method)) return { ok: false, error: 'нет такого способа входа' };
   const a = accounts.add();
   const status = (t) => loginStatus(t);
   try {
-    const { google } = await loginViaChrome(accounts.profileDir(a.id), status, 'google', { keep: true });
-    for (const g of google || []) if (g.photo) g.photoData = await photoData(g.photo);
-    accounts.confirm(a.id, google);
+    const { google, who } = await loginViaChrome(accounts.profileDir(a.id), status, method, { keep: true });
+    if (method === 'google') for (const g of google || []) if (g.photo) g.photoData = await photoData(g.photo);
+    accounts.confirm(a.id, method === 'google' ? google : [], { method, who });
     status('Готово: аккаунт ' + accounts.get(a.id).label + ' добавлен');
     return { ok: true, id: a.id };
   } catch (e) { dropAccount(a.id); status('Аккаунт не добавлен: ' + e.message); return { ok: false, error: e.message }; }
-});
+}
 ipcMain.handle('login-cancel', () => cancelLogin());
 ipcMain.handle('strip-h', (_e, h) => { const v = h > 50 ? 68 : 42; if (v !== TAB_H) { TAB_H = v; layout(); } return TAB_H; });
 
@@ -786,7 +794,7 @@ ipcMain.handle('view-nav', (_e, what) => {
   else if (what === 'reload') wc.reload();
   return '';
 });
-ipcMain.handle('site-login', (_e, site, id) => loginTo(site, id));
+ipcMain.handle('site-login', (_e, site, id, method) => loginTo(site, id, method));
 
 // --- аккаунты (accounts.js): панель - раздел «Аккаунты», значок аккаунта у вкладки сайта, окно входа
 ipcMain.handle('acc-add', (_e, label) => accounts.add(label || ''));

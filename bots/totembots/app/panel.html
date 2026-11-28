@@ -103,6 +103,39 @@
   .mini::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: left .12s ease; }
   .mini.on { background: var(--ok-btn); } .mini.on::after { left: 14px; }
   .av img, .av.ph { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+  /* «Аккаунты»: карточки (кто, чем входит, где вошёл), сетка «где вы вошли», окно «Добавить аккаунт» */
+  .acard { border: 1px solid var(--line); border-radius: var(--r2); padding: var(--s3); }
+  .acard + .acard { margin-top: var(--s2); }
+  .ahead { display: flex; align-items: center; gap: var(--s3); }
+  .ahead .nm { font-weight: 600; } .ahead input { height: 28px; }
+  .ahead .muted { font-size: var(--f-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ahead > .grow { min-width: 0; }
+  .mchip { flex: none; font-size: var(--f-xs); padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); }
+  .achips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--line); }
+  .addbox .achips { border-top: 0; padding-top: 0; margin-top: var(--s2); }
+  .schip { height: 26px; padding: 0 10px; gap: 6px; font-size: var(--f-xs); font-weight: 500; border-radius: 999px; background: var(--surface-2); border: 1px solid transparent; }
+  .schip .dot { width: 7px; height: 7px; }
+  .schip.add { background: none; border: 1px dashed var(--line-2); color: var(--text-2); }
+  .schip.pick.on { background: var(--acc-soft); border-color: var(--acc); color: var(--acc-text); }
+  .ahint { margin-top: var(--s2); font-size: var(--f-xs); }
+  .linkb { height: auto; padding: 0; background: none; border: 0; color: var(--acc-text); font-size: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
+  .adel { margin-top: var(--s3); }
+  .agrid { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .agrid th { font-weight: 400; padding: 0 0 6px; } .agrid th:first-child { width: 46%; }
+  .agrid td { padding: 0; border-top: 1px solid var(--line); height: 36px; text-align: center; }
+  .agrid td:first-child { text-align: left; font-size: var(--f-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .agrid th .av { margin: auto; }
+  .gcell { width: 30px; height: 30px; padding: 0; background: none; border: 0; color: var(--text-3); }
+  .gcell.ok { color: var(--ok); } .gcell.lost { color: var(--bad); }
+  .gcell:hover { background: var(--surface-2); color: var(--text); }
+  .addbox { border: 1px solid var(--line-2); border-radius: var(--r2); padding: var(--s3); margin-bottom: var(--s3); background: var(--surface-2); }
+  .mgrid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); margin-top: var(--s2); }
+  .mbtn { justify-content: flex-start; height: 38px; padding: 0 12px; background: var(--panel); }
+  .mbtn.wide { grid-column: span 2; }
+  .mbtn.on { border-color: var(--acc); color: var(--acc-text); box-shadow: inset 0 0 0 1px var(--acc); }
+  .addbox .schip { background: var(--panel); }
+  .aerr { margin-top: var(--s2); color: var(--bad); font-size: var(--f-xs); }
+  .aprog { display: flex; align-items: center; gap: var(--s2); margin-top: var(--s3); font-size: var(--f-sm); }
   .accrow { cursor: pointer; }
   .accrow:hover .nm { color: var(--acc-text); }
   .accdet { padding: 0 0 var(--s3) 44px; border-bottom: 1px solid var(--line); }
@@ -585,9 +618,13 @@
     <!-- АККАУНТЫ -->
     <section id="sec-accounts">
       <div class="card">
-        <h2><i data-i="users"></i>Аккаунты</h2>
+        <h2><i data-i="users"></i>Аккаунты<span class="grow"></span><button id="accAdd" class="sm"></button></h2>
+        <div id="accAddBox" class="addbox" hidden></div>
         <div id="accList"></div>
-        <div class="row" style="margin-top:var(--s3)"><button id="accAdd" class="pri" aria-haspopup="menu"><i data-i="user-plus" data-s="14"></i>Добавить аккаунт<i data-i="chevron-down" data-s="14"></i></button></div>
+      </div>
+      <div class="card">
+        <h2><i data-i="list-checks"></i>Где вы вошли</h2>
+        <div id="accGrid"></div>
       </div>
       <div class="card">
         <h2><i data-i="globe"></i>Вход на сайты</h2>

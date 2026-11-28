@@ -47,9 +47,12 @@ class Accounts {
   }
   rename(id, label) { const a = this.get(id); if (a && label) { a.label = String(label).slice(0, 60); a.auto = false; this.save(); } return a; }
   /** Вошли - аккаунт настоящий: имя по почте Google (если не переименован), аватарка. */
-  confirm(id, google) {
+  confirm(id, google, extra = {}) {
     const a = this.get(id); if (!a) return null;
     a.draft = false;
+    if (extra.method && !a.method) a.method = extra.method;
+    if (google && google.length && !a.method) a.method = 'google';
+    if (extra.who) { if (a.auto) { a.label = extra.who; a.auto = false; } if (/@/.test(extra.who)) a.email = extra.who; }
     const g = (google || [])[0];
     if (g) { if (a.auto) { a.label = g.email; a.auto = false; } a.email = g.email; if (g.photoData) a.photo = g.photoData; }
     this.save();

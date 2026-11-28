@@ -49,6 +49,15 @@ const SITES = {
   // добавить аккаунт Google: вход на accounts.google.com, после входа Google уводит на myaccount.google.com
   google: { url: 'https://accounts.google.com/AddSession?continue=https%3A%2F%2Fmyaccount.google.com%2F', name: 'Google', match: /(^|\.)google\.com$/,
     ready: 'location.hostname === "myaccount.google.com" ? "ok" : ""' },
+  // Microsoft, GitHub, Apple (29.11): как Google - войти один раз в браузере аккаунта, потом на сайтах «Продолжить с ...».
+  // Признак входа - по странице после входа (имя или почта, если видны); не узнали - вход засчитывается, когда
+  // окно закрыли (closeOk): страницы этих сервисов меняются, а потерять аккаунт из-за этого хуже.
+  microsoft: { url: 'https://account.microsoft.com/account', name: 'Microsoft', match: /(^|\.)(microsoft|live|microsoftonline)\.com$/, closeOk: true,
+    ready: '(location.hostname === "account.microsoft.com" && document.querySelector("#mectrl_currentAccount_secondary, #mectrl_currentAccount_primary")) ? ((document.querySelector("#mectrl_currentAccount_secondary") || document.querySelector("#mectrl_currentAccount_primary")).textContent.trim() || "ok") : ""' },
+  github: { url: 'https://github.com/login', name: 'GitHub', match: /(^|\.)github\.com$/, closeOk: true,
+    ready: '(location.hostname === "github.com" && !/^\\/(login|session)/.test(location.pathname) && document.querySelector("meta[name=user-login]") && document.querySelector("meta[name=user-login]").content) || ""' },
+  apple: { url: 'https://account.apple.com/sign-in', name: 'Apple', match: /(^|\.)apple\.com$/, closeOk: true,
+    ready: '(/(^|\\.)apple\\.com$/.test(location.hostname) && /\\/account\\/manage/.test(location.pathname)) ? "ok" : ""' },
   qwen: { url: QWEN, name: 'Qwen', key: 'token', ready: 'localStorage.getItem("token")' },
   deepseek: { url: 'https://chat.deepseek.com/', name: 'DeepSeek', key: 'userToken',
     ready: '(!/sign_in|login/.test(location.pathname) && localStorage.getItem("userToken") && localStorage.getItem("userToken").length > 20) ? localStorage.getItem("userToken") : ""' },
@@ -129,6 +138,7 @@ async function loginViaChrome(profileDir, onStatus, siteId = 'qwen', opts = {}) 
     let first, seen = 0;
     while (Date.now() < until) {
       await sleep(2000);
+      if (proc.exitCode !== null && S.closeOk && !cancelled) return { cookies: [], token: '', google: [], who: '' };   // закрыли окно - вход в сервис засчитан
       if (proc.exitCode !== null) throw new Error(cancelled ? 'вход отменён' : first ? 'Chrome закрыли - вход не менялся, остался прежний аккаунт' : 'Chrome закрыли до входа');
       let page;
       try { page = await sitePage(S.url, S.match); } catch { continue; }
@@ -147,7 +157,7 @@ async function loginViaChrome(profileDir, onStatus, siteId = 'qwen', opts = {}) 
         const { cookies } = await c.send('Network.getCookies', S.all ? {} : { urls: [S.url] });
         const google = await googleAccounts();
         onStatus('Вход получен, закрываю Chrome');
-        return { cookies, token, google };
+        return { cookies, token, google, who: S.closeOk && token !== 'ok' ? String(token).slice(0, 80) : '' };
       } finally {
         c.close();
       }

@@ -185,39 +185,98 @@ $('moreSites').onclick = async () => {
 };
 function goSection(sec) { const b = document.querySelector(`#nav [data-sec="${sec}"]`); if (b) b.click(); }
 
-// раздел «Аккаунты»: список; нажатие - раскрыть страницу аккаунта; удалить - с подтверждением на месте
-let accSig = '', accEdit = '', accOpenId = '', accDel = '';
+// Раздел «Аккаунты» (29.11, макеты А+Б+В): карточки аккаунтов (кто, чем входит, где вошёл), сетка «где вы вошли»
+// (сайты × аккаунты: сколько запасных у сайта на случай лимита) и окно «Добавить аккаунт»: способ входа и сайты подряд.
+const METHOD = { google: 'Google', microsoft: 'Microsoft', github: 'GitHub', apple: 'Apple', mail: 'почта' };
+let accSig = '', accEdit = '', accDel = '', accAddOpen = false, accAddRun = null;
+const accPick = { method: '', sites: null };
+const siteName = (id) => ((st.siteList || []).find((s) => s.id === id) || {}).name || id;
+const accKey = (site, id) => (id === 'main' ? site : `${site}~${id}`);
+// вход аккаунта на сайте: 'ok' - есть, 'lost' - сайт разлогинил, '' - не входил
+function accOn(site, id) {
+  const A = st.accounts || {}, marked = ((A.sites || {})[site] || []).includes(id), live = (A.live || {})[accKey(site, id)];
+  return live === true || (marked && live !== false) ? 'ok' : marked ? 'lost' : '';
+}
+const accSites = (id) => Object.keys((st.accounts || {}).sites || {}).filter((s) => accOn(s, id));
 function renderAccounts() {
   const A = st.accounts; if (!A) return;
-  if ($('accList').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
-  const sig = JSON.stringify([A, accEdit, accOpenId, accDel, (st.siteList || []).map((s) => s.name)]);
+  if ($('sec-accounts').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+  const sig = JSON.stringify([A, accEdit, accDel, accAddOpen, accAddRun, accPick.method, accPick.sites && [...accPick.sites], (st.siteList || []).map((s) => s.name)]);
   if (sig === accSig) return;
   accSig = sig;
-  const names = Object.fromEntries((st.siteList || []).map((s) => [s.id, s.name]));
+  // А: карточки
   $('accList').innerHTML = A.list.map((a) => {
-    const sites = Object.entries(A.sites || {}).filter(([, arr]) => arr.includes(a.id)).map(([k]) => k);
-    const open = accOpenId === a.id;
+    const sites = accSites(a.id), lost = sites.filter((s) => accOn(s, a.id) === 'lost');
     const name = accEdit === a.id ? `<input data-f="accName" value="${esc(a.label)}" aria-label="Имя аккаунта">` : `<div class="nm">${esc(a.label)}</div>`;
-    const sub = [a.email && a.email !== a.label ? a.email : '', sites.length ? `${sites.length} ${sites.length === 1 ? 'сайт' : sites.length < 5 ? 'сайта' : 'сайтов'}` : 'ещё нигде не вошёл'].filter(Boolean).join(' · ');
-    const det = !open ? '' : `<div class="accdet">${sites.map((k) => `<div class="site1"><span>${esc(names[k] || k)}</span><button class="quiet sm" data-a="forget" data-site="${k}" title="Забыть вход этого аккаунта на сайте">Выйти</button></div>`).join('') || '<div class="muted">Входов пока нет.</div>'}
-      ${accDel === a.id ? `<div class="row" style="margin-top:var(--s2)"><span class="grow">Удалить «${esc(a.label)}»? Его входы в программе сотрутся.</span><button class="danger sm" data-a="delYes">Удалить</button><button class="ghost sm" data-a="delNo">Отмена</button></div>`
-        : `<div class="row" style="margin-top:var(--s2)"><button class="ghost sm" data-a="rename">${icon('pencil', 13)}Переименовать</button>${a.id !== 'main' ? `<button class="ghost sm" data-a="del">${icon('trash-2', 13)}Удалить</button>` : ''}</div>`}</div>`;
-    return `<div class="accrow" data-acc="${esc(a.id)}" role="button" aria-expanded="${open}">${accAv(a, 'lg')}<div class="grow">${name}<div class="muted">${esc(sub)}</div></div>${icon(open ? 'chevron-down' : 'chevron-right', 16)}</div>${det ? `<div data-accd="${esc(a.id)}">${det}</div>` : ''}`;
+    const chips = sites.map((s) => { const on = accOn(s, a.id); return `<button class="schip" data-a="site" data-site="${s}" title="${on === 'lost' ? 'вход потерян - войти снова' : 'открыть или выйти'}"><span class="dot ${on === 'ok' ? 'ok' : 'bad'}"></span>${esc(siteName(s))}</button>`; }).join('');
+    return `<div class="acard" data-acc="${esc(a.id)}">
+      <div class="ahead">${accAv(a, 'lg')}<div class="grow">${name}${a.email && a.email !== a.label ? `<div class="muted">${esc(a.email)}</div>` : ''}</div>
+        ${a.method ? `<span class="mchip">${esc(METHOD[a.method] || a.method)}</span>` : ''}<button class="quiet icon sm" data-a="menu" aria-label="Ещё">${icon('ellipsis', 16)}</button></div>
+      <div class="achips">${chips}<button class="schip add" data-a="addsite">${icon('plus', 12)}сайт</button></div>
+      ${lost.length ? `<div class="muted ahint">${lost.map((s) => esc(siteName(s))).join(', ')}: вход потерян - <button class="linkb" data-a="relogin" data-site="${lost[0]}">войти снова</button></div>` : ''}
+      ${accDel === a.id ? `<div class="row adel"><span class="grow">Удалить «${esc(a.label)}»? Его входы в программе сотрутся.</span><button class="danger sm" data-a="delYes">Удалить</button><button class="ghost sm" data-a="delNo">Отмена</button></div>` : ''}
+    </div>`;
   }).join('');
   const inp = $('accList').querySelector('[data-f="accName"]'); if (inp) { inp.focus(); inp.select(); }
-}
-// добавить аккаунт: через Google (один вход - потом выбираете его на любом сайте) или на сайте любым способом
-// (почта и пароль, Apple, Microsoft, GitHub...): аккаунт появится, когда вход получится
-$('accAdd').onclick = async () => {
-  const b = $('accAdd');
-  const how = await popMenu(b, [{ id: 'google', label: 'Через Google' },
-    { id: 'site', label: 'На сайте, любым способом', sub: 'почта и пароль, Apple, Microsoft, GitHub...' }]);
-  if (how === 'google') loginAct(async () => { const r = await T.accCreateGoogle(); if (r && r.ok) accOpenId = r.id; }, b);
-  if (how === 'site') {
-    const site = await popMenu(b, (st.siteList || []).filter((s) => s.id !== 'qwen').map((s) => ({ id: s.id, label: s.name })));
-    if (site) loginAct(() => T.siteLogin(site, 'new'), b);
+  // Б: где вы вошли - сайты, где вошёл хоть один аккаунт, × аккаунты
+  const used = Object.keys(A.sites || {}).filter((s) => A.list.some((a) => accOn(s, a.id)) && (st.siteList || []).some((x) => x.id === s));
+  const rest = (st.siteList || []).length - used.length;
+  $('accGrid').innerHTML = !used.length ? '<div class="muted">Ещё ни одного входа.</div>' : `<table class="agrid"><thead><tr><th></th>${A.list.map((a) => `<th title="${esc(a.label)}">${accAv(a)}</th>`).join('')}</tr></thead><tbody>
+    ${used.map((s) => `<tr><td>${esc(siteName(s))}<span class="muted"> ${A.list.filter((a) => accOn(s, a.id) === 'ok').length > 1 ? '· запасных ' + (A.list.filter((a) => accOn(s, a.id) === 'ok').length - 1) : ''}</span></td>${A.list.map((a) => { const on = accOn(s, a.id);
+      return `<td><button class="gcell ${on}" data-a="${on === 'ok' ? 'open' : 'login'}" data-site="${s}" data-acc="${esc(a.id)}" title="${esc(a.label)} · ${esc(siteName(s))}: ${on === 'ok' ? 'вошёл - открыть' : on === 'lost' ? 'вход потерян - войти снова' : 'войти'}">${icon(on === 'ok' ? 'circle-check' : on === 'lost' ? 'circle-alert' : 'plus', on ? 16 : 13)}</button></td>`; }).join('')}</tr>`).join('')}
+    </tbody></table>${rest > 0 ? `<div class="muted" style="margin-top:var(--s2)">Ещё ${rest} ${rest % 10 === 1 && rest % 100 !== 11 ? 'сайт' : rest % 10 >= 2 && rest % 10 <= 4 && (rest % 100 < 12 || rest % 100 > 14) ? 'сайта' : 'сайтов'} без входа: войти - «сайт» в карточке аккаунта.</div>` : ''}`;
+  // В: добавить аккаунт
+  $('accAdd').innerHTML = accAddOpen ? icon('x', 14) + 'Закрыть' : icon('plus', 14) + 'Добавить';
+  $('accAddBox').hidden = !accAddOpen;
+  if (accAddOpen) {
+    if (!accPick.sites) accPick.sites = new Set(used.length ? used : ['qwen', 'deepseek']);
+    const all = (st.siteList || []);
+    $('accAddBox').innerHTML = `
+      <div class="muted">Чем вы входите на сайты нейросетей</div>
+      <div class="mgrid">${Object.entries(METHOD).map(([k, n]) => `<button class="mbtn ${accPick.method === k ? 'on' : ''} ${k === 'mail' ? 'wide' : ''}" data-m="${k}" ${accAddRun ? 'disabled' : ''}>${k === 'mail' ? 'Почта и пароль на самом сайте' : n}</button>`).join('')}</div>
+      <div class="muted" style="margin-top:var(--s3)">Сразу войти этим аккаунтом на сайты${accPick.method === 'mail' ? '' : ' (можно позже)'}</div>
+      <div class="achips">${all.map((s) => `<button class="schip pick ${accPick.sites.has(s.id) ? 'on' : ''}" data-s="${s.id}" ${accAddRun ? 'disabled' : ''}>${accPick.sites.has(s.id) ? icon('check', 12) : ''}${esc(s.name)}</button>`).join('')}</div>
+      <div class="aerr" id="accAddErr" hidden></div>
+      ${accAddRun ? `<div class="aprog">${icon('loader-circle', 14, 'spin')}<span>${esc(accAddRun.text)}</span></div>` : ''}
+      <div class="row" style="margin-top:var(--s3)">${accAddRun ? `<button class="danger" data-a="addCancel">Отменить вход</button>` : `<button class="pri" data-a="addGo">Добавить аккаунт</button><button class="ghost" data-a="addClose">Отмена</button>`}</div>`;
   }
-};
+}
+$('accAdd').onclick = () => { if (accAddRun) return; accAddOpen = !accAddOpen; if (accAddOpen) { accPick.method = ''; accPick.sites = null; } accSig = ''; renderAccounts(); };
+$('accAddBox').addEventListener('click', (e) => {
+  const m = e.target.closest('[data-m]'), s = e.target.closest('[data-s]'), b = e.target.closest('[data-a]');
+  if (m && !accAddRun) { accPick.method = m.dataset.m; accSig = ''; renderAccounts(); }
+  if (s && !accAddRun) { accPick.sites.has(s.dataset.s) ? accPick.sites.delete(s.dataset.s) : accPick.sites.add(s.dataset.s); accSig = ''; renderAccounts(); }
+  if (!b) return;
+  if (b.dataset.a === 'addClose') { accAddOpen = false; accSig = ''; renderAccounts(); }
+  if (b.dataset.a === 'addCancel') { accAddRun.stop = true; T.loginCancel(); }
+  if (b.dataset.a === 'addGo') addAccount();
+});
+// добавить: вход в сервис (Google ...) в браузере нового аккаунта, потом на отмеченные сайты по очереди
+async function addAccount() {
+  const err = (t) => { $('accAddErr').textContent = t; $('accAddErr').hidden = false; };
+  const m = accPick.method, sites = (st.siteList || []).map((s) => s.id).filter((id) => accPick.sites.has(id));
+  if (!m) return err('Выберите, чем вы входите');
+  if (m === 'mail' && !sites.length) return err('Отметьте хотя бы один сайт: войдёте на нём почтой и паролем');
+  const run = accAddRun = { text: '', stop: false }, step = (t) => { run.text = t; accSig = ''; renderAccounts(); };
+  let id = '', okN = 0;
+  try {
+    if (m !== 'mail') {
+      step(`Войдите в ${METHOD[m]} в открывшемся окне браузера`);
+      const r = await T.accCreate(m);
+      if (!r || !r.ok) { step(''); accAddRun = null; accSig = ''; renderAccounts(); return err(r && r.error ? 'Аккаунт не добавлен: ' + r.error : 'Аккаунт не добавлен'); }
+      id = r.id;
+    }
+    for (const [i, s] of sites.entries()) {
+      if (run.stop) break;
+      step(`Сайт ${i + 1} из ${sites.length}: войдите в ${siteName(s)}${m === 'mail' ? '' : ` - «Продолжить с ${METHOD[m]}»`}`);
+      const r = await T.siteLogin(s, id || 'new', m);
+      if (r && r.ok) { okN++; if (!id) id = r.id; }
+    }
+  } finally { accAddRun = null; }
+  accAddOpen = !id && !run.stop; accSig = ''; renderAccounts();
+  if (id) toast(sites.length ? `Аккаунт добавлен, вошёл на ${okN} из ${sites.length} ${sites.length === 1 ? 'сайта' : 'сайтов'}` : 'Аккаунт добавлен', okN === sites.length ? 'ok' : 'warn');
+  else if (!run.stop) err('Аккаунт не добавлен: ни на одном сайте вход не получился');
+}
 $('accList').addEventListener('keydown', (e) => {
   if (e.target.dataset.f !== 'accName') return;
   if (e.key === 'Enter') e.target.blur();
@@ -225,17 +284,34 @@ $('accList').addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { accEdit = ''; accSig = ''; e.target.blur(); renderAccounts(); }
 });
 $('accList').addEventListener('focusout', (e) => { if (e.target.dataset.f === 'accName' && accEdit) { const id = accEdit, label = e.target.value.trim(); accEdit = ''; accSig = ''; if (label) act(() => T.accRename({ id, label }), null, 'сохранено'); else renderAccounts(); } });
-$('accList').addEventListener('click', (e) => {
-  if (e.target.tagName === 'INPUT') return;
-  const box = e.target.closest('[data-accd]'), row = e.target.closest('[data-acc]');
-  const id = (box && box.dataset.accd) || (row && row.dataset.acc); if (!id) return;
-  const t = e.target.closest('button'), a = t && t.dataset.a;
-  if (!t && row) { accOpenId = accOpenId === id ? '' : id; accDel = ''; accSig = ''; return renderAccounts(); }
-  if (a === 'rename') { accEdit = id; accSig = ''; renderAccounts(); }
-  if (a === 'del') { accDel = id; accSig = ''; renderAccounts(); }
+$('accList').addEventListener('click', async (e) => {
+  const card = e.target.closest('[data-acc]'), t = e.target.closest('button'); if (!card || !t) return;
+  const id = card.dataset.acc, a = t.dataset.a, site = t.dataset.site;
+  if (a === 'menu') {
+    const r = await popMenu(t, [{ id: 'rename', label: 'Переименовать' }, ...(id !== 'main' ? [{ id: 'del', label: 'Удалить', muted: true }] : [])], 'right');
+    if (r === 'rename') { accEdit = id; accSig = ''; renderAccounts(); }
+    if (r === 'del') { accDel = id; accSig = ''; renderAccounts(); }
+  }
   if (a === 'delNo') { accDel = ''; accSig = ''; renderAccounts(); }
-  if (a === 'delYes') act(async () => { await T.accRemove(id); accDel = ''; accOpenId = ''; }, t, 'аккаунт удалён');
-  if (a === 'forget') act(() => T.accForget({ site: t.dataset.site, id }), t, 'вход забыт');
+  if (a === 'delYes') act(async () => { await T.accRemove(id); accDel = ''; }, t, 'аккаунт удалён');
+  if (a === 'relogin') loginAct(() => T.siteLogin(site, id), t);
+  if (a === 'site') {
+    if (accOn(site, id) === 'lost') return loginAct(() => T.siteLogin(site, id), t);
+    const r = await popMenu(t, [{ id: 'open', label: 'Открыть' }, { id: 'forget', label: 'Выйти', muted: true }]);
+    if (r === 'open') { await T.accUse({ site, id }); openSite(site, 'work'); }
+    if (r === 'forget') act(() => T.accForget({ site, id }), t, 'вход забыт');
+  }
+  if (a === 'addsite') {
+    const have = accSites(id);
+    const s = await popMenu(t, (st.siteList || []).filter((x) => !have.includes(x.id)).map((x) => ({ id: x.id, label: x.name })));
+    if (s) loginAct(() => T.siteLogin(s, id), t);
+  }
+});
+$('accGrid').addEventListener('click', async (e) => {
+  const b = e.target.closest('.gcell'); if (!b) return;
+  const { site, acc } = b.dataset;
+  if (b.dataset.a === 'open') { await T.accUse({ site, id: acc }); openSite(site, 'work'); }
+  else loginAct(() => T.siteLogin(site, acc), b);
 });
 
 // ---------- шапка
