@@ -192,7 +192,7 @@ function stateForPanel() {
     view,
     brains: { order: (cfg.brains && cfg.brains.order) || ['qwen', 'deepseekweb', 'kimiweb', 'glmweb', 'mistralweb', 'grokweb', 'chatgptweb', 'geminiweb', 'copilotweb', 'gemini', 'groq', 'openrouter', 'deepseek'], has: Object.fromEntries(Object.keys(PRESETS).map((k) => [k, !!((cfg.brains || {}).keys || {})[k]])),
       models: Object.fromEntries(Object.entries(PRESETS).map(([k, p]) => [k, ((cfg.brains || {}).models || {})[k] || p.model])), presets: PRESETS,
-      pin: (cfg.brains || {}).pin || '', pinOnly: !!(cfg.brains || {}).pinOnly, pinModel: pinModel((cfg.brains || {}).pin),
+      pin: (cfg.brains || {}).pin || '', pinOnly: !!(cfg.brains || {}).pinOnly, keysFirst: !!(cfg.brains || {}).keysFirst, pinModel: pinModel((cfg.brains || {}).pin),
       choices: [{ id: 'qwen', name: 'Qwen' }, ...Object.entries(SITES).map(([k, x]) => ({ id: k + 'web', name: x.name.replace(/ \(сайт\)$/, '') })),
         ...Object.entries(PRESETS).filter(([k]) => ((cfg.brains || {}).keys || {})[k]).map(([k, p]) => ({ id: k, name: p.name + ' (ключ)' }))],
       now: router ? (router.order().find((b) => b.id === router.lastBrain) || {}).name || '' : '', active: router ? router.order().map((b) => b.name + (router.isResting(b.id) ? ' (отдыхает)' : '')) : [] }, birthYear: cfg.birthYear || '', qwen: cfg.qwen || {}, botBusy: !!(bridge && bridge.busy), captcha: !!(bridge && bridge.captcha),
@@ -878,6 +878,7 @@ ipcMain.handle('brains-save', (_e, v) => {
   }
   const ord = String(v.order || '').split(/[\s,>]+/).map((x) => x.trim().toLowerCase()).filter((x) => x === 'qwen' || (/web$/.test(x) && SITES[x.replace(/web$/, '')]) || PRESETS[x]);
   if (ord.length) b.order = [...new Set(ord)];
+  if ('keysFirst' in v) b.keysFirst = !!v.keysFirst;   // «Сначала спрашивать: по ключу» (панель, 29.11)
   saveCfg();
   return true;
 });

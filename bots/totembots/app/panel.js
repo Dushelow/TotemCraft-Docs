@@ -609,6 +609,12 @@ const keyOpen = new Set();
 let draftOrder = null;
 const savedOn = () => st.brains.order.filter((x) => !String(x).startsWith('-'));
 const curOn = () => draftOrder || savedOn();
+// Порядок хранится одним списком (по нему спрашивает роутер), показывается двумя: сайты и по ключу. Свести обратно:
+// сайты и ключи подряд, кто первый - «Сначала спрашивать».
+const isKey = (id) => id !== 'qwen' && !/web$/.test(id);
+const keysFirst = () => !!(st.brains && st.brains.keysFirst);
+function combine(on, kf = keysFirst()) { const s = on.filter((x) => !isKey(x)), k = on.filter(isKey); return kf ? k.concat(s) : s.concat(k); }
+const siteOpen = new Set();   // у каких сайтов раскрыты настройки
 function brainItems() {
   const B = st.brains;
   const on = curOn();
@@ -620,25 +626,32 @@ function brainItems() {
     return { id, on: on.includes(id), site, key: !sid, has: !sid && !!(B.has || {})[id], name: site ? site.name : p ? p.name + ' по ключу' : BRAIN_NAMES[id] || id, url: p ? p.keyUrl : '' };
   });
 }
+function rowHtml(x) {
+  const S = x.site;
+  const st1 = S ? (S.captcha ? ['bad', 'просит проверку'] : S.busy ? ['ok', 'работает'] : S.logged ? ['ok', 'вошёл'] : ['', 'нет входа']) : x.has ? ['ok', 'ключ есть'] : ['', 'нет ключа'];
+  const accs = S && S.id !== 'qwen' && (S.accs || []).length ? `<span class="accs">${S.accs.map((a) => accAv(accById(a))).join('')}</span>` : '';
+  const main = S ? (S.captcha ? `<button class="pri sm" data-a="work">Пройти проверку</button>` : S.logged ? `<button class="sm" data-a="work">Открыть</button>` : `<button class="pri sm" data-a="login">Войти</button>`)
+    : `<button class="${x.has ? '' : 'pri'} sm" data-a="key">Ключ</button>`;
+  const keyBox = x.key && keyOpen.has(x.id) ? `<div class="bkey"><div class="row"><input class="grow" data-key="${x.id}" placeholder="${x.has ? 'вставьте новый ключ' : 'вставьте ключ'}" aria-label="Ключ"><select style="width:42%" data-model="${x.id}" aria-label="Модель"></select></div><div class="muted" data-mnote="${x.id}"></div></div>` : '';
+  // настройки сайта: у Qwen - свои (режимы, модели, проект); у остальных - честно, что настроек в программе пока нет
+  const sp = S && siteOpen.has(S.id) ? (S.id === 'qwen' ? '<div data-spslot="qwen"></div>'
+    : `<div class="spanel"><p class="muted" style="margin:0 0 var(--s2)">Режим и модель этого сайта программа пока не меняет: они выбираются на самом сайте.</p><button class="sm" data-a="mine">${icon('user', 14)}Открыть своё окно («Вы»)</button></div>`) : '';
+  return `<div class="brow ${x.on ? '' : 'off'}" data-b="${x.id}" data-on="${x.on ? 1 : 0}"><span class="grip ${x.on ? '' : 'no'}" title="Перетащите, чтобы поменять порядок">${icon('grip-vertical', 14)}</span>
+    <button class="mini ${x.on ? 'on' : ''}" data-a="use" role="switch" aria-checked="${x.on}" title="${x.on ? 'Боты спрашивают эту нейросеть' : 'Боты её не спрашивают'}"></button>
+    <span class="bn">${esc(x.key ? x.name.replace(/ по ключу$/, "") : x.name)}${accs}<span class="bst ${st1[0]}">${st1[1]}</span></span>${main}<button class="quiet icon sm" data-a="menu" title="Ещё" aria-label="Ещё">${icon('ellipsis', 16)}</button></div>${keyBox}${sp}`;
+}
 function renderBrainList() {
-  const box = $('brainList'); if (!box || !st.brains) return;
-  if (box.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) return;   // печатают ключ
+  const boxes = [$('brainList'), $('keyList')]; if (!boxes[0] || !st.brains) return;
+  if (boxes.some((b) => b.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName))) return;   // печатают ключ или настройку
+  if (boxes.some((b) => b.querySelector('.lift'))) return;   // тащат строку - не перерисовывать под рукой
   const items = brainItems();
-  if (box.querySelector('.lift')) return;   // тащат строку - не перерисовывать под рукой
-  const sig = JSON.stringify([items.map((x) => [x.id, x.on, x.has, x.site && [x.site.logged, x.site.busy, x.site.captcha, x.site.accs]]), st.accounts, [...keyOpen]]);
+  const sig = JSON.stringify([items.map((x) => [x.id, x.on, x.has, x.site && [x.site.logged, x.site.busy, x.site.captcha, x.site.accs]]), st.accounts, [...keyOpen], [...siteOpen]]);
   if (sig === brainSig) return;
   brainSig = sig;
-  box.innerHTML = items.map((x) => {
-    const S = x.site;
-    const st1 = S ? (S.captcha ? ['bad', 'просит проверку'] : S.busy ? ['ok', 'работает'] : S.logged ? ['ok', 'вошёл'] : ['', 'нет входа']) : x.has ? ['ok', 'ключ есть'] : ['', 'нет ключа'];
-    const accs = S && S.id !== 'qwen' && (S.accs || []).length ? `<span class="accs">${S.accs.map((a) => accAv(accById(a))).join('')}</span>` : '';
-    const main = S ? (S.captcha ? `<button class="pri sm" data-a="work">Пройти проверку</button>` : S.logged ? `<button class="sm" data-a="work">Открыть</button>` : `<button class="pri sm" data-a="login">Войти</button>`)
-      : `<button class="${x.has ? '' : 'pri'} sm" data-a="key">Ключ</button>`;
-    const keyBox = x.key && keyOpen.has(x.id) ? `<div class="bkey"><div class="row"><input class="grow" data-key="${x.id}" placeholder="${x.has ? 'вставьте новый ключ' : 'вставьте ключ'}" aria-label="Ключ"><select style="width:42%" data-model="${x.id}" aria-label="Модель"></select></div><div class="muted" data-mnote="${x.id}"></div></div>` : '';
-    return `<div class="brow ${x.on ? '' : 'off'}" data-b="${x.id}" data-on="${x.on ? 1 : 0}"><span class="grip ${x.on ? '' : 'no'}" title="Перетащите, чтобы поменять порядок">${icon('grip-vertical', 14)}</span>
-      <button class="mini ${x.on ? 'on' : ''}" data-a="use" role="switch" aria-checked="${x.on}" title="${x.on ? 'Боты спрашивают эту нейросеть' : 'Боты её не спрашивают'}"></button>
-      <span class="bn">${esc(x.name)}${accs}<span class="bst ${st1[0]}">${st1[1]}</span></span>${main}<button class="quiet icon sm" data-a="menu" title="Ещё" aria-label="Ещё">${icon('ellipsis', 16)}</button></div>${keyBox}`;
-  }).join('');
+  $('siteSettings').appendChild($('sp-qwen'));   // настройки Qwen - живой блок: убрать перед перерисовкой, иначе пропадёт
+  $('brainList').innerHTML = items.filter((x) => !x.key).map(rowHtml).join('');
+  $('keyList').innerHTML = items.filter((x) => x.key).map(rowHtml).join('');
+  const slot = document.querySelector('[data-spslot="qwen"]'); if (slot) slot.replaceWith($('sp-qwen'));
   for (const k of keyOpen) loadKeyModels(k);
 }
 function saveOrder(list) { draftOrder = list; brainSig = ''; renderBrainList(); paintFab(); }
@@ -662,24 +675,25 @@ $('fabCancel').onclick = () => { flip(() => { draftOrder = null; brainSig = ''; 
 $('fabSave').onclick = () => act(async () => { $('brainOrder').value = draftOrder.join(', '); st.brains.order = draftOrder; await saveBrains(null); draftOrder = null; paintFab(); }, $('fabSave'), 'порядок сохранён');
 // FLIP: строки плавно переезжают с прежних мест на новые (вместо скачка)
 function flip(change) {
-  const box = $('brainList'), before = new Map([...box.querySelectorAll('.brow')].map((r) => [r.dataset.b, r.getBoundingClientRect().top]));
+  const all = () => document.querySelectorAll('.blist .brow'), before = new Map([...all()].map((r) => [r.dataset.b, r.getBoundingClientRect().top]));
   change();
-  for (const r of box.querySelectorAll('.brow')) {
+  for (const r of all()) {
     const was = before.get(r.dataset.b); if (was === undefined) continue;
     const dy = was - r.getBoundingClientRect().top; if (!dy) continue;
     r.style.transition = 'none'; r.style.transform = `translateY(${dy}px)`;
     requestAnimationFrame(() => { r.style.transition = 'transform .22s cubic-bezier(.22,1,.36,1)'; r.style.transform = ''; });
   }
 }
-$('brainList').addEventListener('click', async (e) => {
+for (const L of ['brainList', 'keyList']) $(L).addEventListener('click', async (e) => {
   const t = e.target.closest('button'); if (!t) return;
   const row = t.closest('[data-b]'); if (!row) return;
   const id = row.dataset.b, x = brainItems().find((y) => y.id === id), S = x.site, on = curOn();
   const a = t.dataset.a;
-  if (a === 'use') flip(() => saveOrder(x.on ? on.filter((y) => y !== id) : on.concat(id)));
+  if (a === 'use') flip(() => saveOrder(combine(x.on ? on.filter((y) => y !== id) : on.concat(id))));
+  if (a === 'mine') openSite(S.id, 'mine');
   if (a === 'work') openSite(S.id, 'work');
   if (a === 'login') { if (S.id === 'qwen') act(() => T.siteLogin('qwen'), t); else chooseLogin(t, S.id, 'right'); }
-  if (a === 'key') { keyOpen.has(id) ? keyOpen.delete(id) : keyOpen.add(id); brainSig = ''; if (document.activeElement) document.activeElement.blur(); renderBrainList(); const inp = $('brainList').querySelector(`[data-key="${id}"]`); if (inp) inp.focus(); }
+  if (a === 'key') { keyOpen.has(id) ? keyOpen.delete(id) : keyOpen.add(id); brainSig = ''; if (document.activeElement) document.activeElement.blur(); renderBrainList(); const inp = $('keyList').querySelector(`[data-key="${id}"]`); if (inp) inp.focus(); }
   if (a === 'menu') {
     if (S) return siteMenu(t, S.id);
     const r = await popMenu(t, [{ id: 'url', label: 'Где взять ключ' }, ...(x.has ? [{ id: 'del', label: 'Удалить ключ', muted: true }] : [])], 'right');
@@ -688,16 +702,16 @@ $('brainList').addEventListener('click', async (e) => {
   }
 });
 // ключ и модель сохраняются сами: вставили ключ - список моделей сервиса, сохранено
-$('brainList').addEventListener('change', async (e) => {
+for (const L of ['brainList', 'keyList']) $(L).addEventListener('change', async (e) => {
   const k = e.target.dataset.key, m = e.target.dataset.model;
   if (k) { await loadKeyModels(k, e.target.value.trim()); saveBrains(null); }
   if (m) saveBrains(null);
 });
 // Перетаскивание за ручку (как @dnd-kit в tokencalculator): строка едет за курсором, соседи плавно расступаются,
 // отпустили - строка встаёт на место с анимацией. Только включённые нейросети (их порядок и спрашивают боты).
-$('brainList').addEventListener('pointerdown', (e) => {
+for (const L of ['brainList', 'keyList']) $(L).addEventListener('pointerdown', (e) => {
   const grip = e.target.closest('.grip'); if (!grip || grip.classList.contains('no') || e.button !== 0) return;
-  const row = grip.closest('.brow'), box = $('brainList');
+  const row = grip.closest('.brow'), box = grip.closest('.blist');
   const rows = [...box.querySelectorAll('.brow')].filter((r) => r.getAttribute('data-on') === '1');
   const from = rows.indexOf(row); if (from < 0) return;
   e.preventDefault(); grip.setPointerCapture(e.pointerId);
@@ -720,7 +734,7 @@ $('brainList').addEventListener('pointerdown', (e) => {
     row.style.transition = 'transform .18s cubic-bezier(.22,1,.36,1)'; row.style.transform = `translateY(${target}px)`;
     setTimeout(() => {
       rows.forEach((r) => { r.style.transition = ''; r.style.transform = ''; }); row.classList.remove('lift');
-      if (to !== from) { const ids = rows.map((r) => r.dataset.b); ids.splice(to, 0, ids.splice(from, 1)[0]); saveOrder(ids.concat(curOn().filter((x) => !ids.includes(x)))); }
+      if (to !== from) { const ids = rows.map((r) => r.dataset.b); ids.splice(to, 0, ids.splice(from, 1)[0]); saveOrder(combine(ids.concat(curOn().filter((x) => !ids.includes(x))))); }
     }, 180);
   };
   grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
@@ -728,10 +742,11 @@ $('brainList').addEventListener('pointerdown', (e) => {
 // «…» у сайта: всё, что нужно реже главной кнопки
 async function siteMenu(el, id) {
   const sObj = (st.siteList || []).find((x) => x.id === id) || {};
-  const items = [{ id: 'work', label: 'Открыть окно бота' }, { id: 'mine', label: 'Открыть своё окно («Вы»)' }, { id: 'test', label: 'Проверить, отвечает ли' },
+  const items = [{ id: 'set', label: siteOpen.has(id) ? 'Скрыть настройки сайта' : 'Настройки сайта' }, { sep: true }, { id: 'work', label: 'Открыть окно бота' }, { id: 'mine', label: 'Открыть своё окно («Вы»)' }, { id: 'test', label: 'Проверить, отвечает ли' },
     ...(id !== 'qwen' ? [{ sep: true }, { id: 'more', label: sObj.logged ? 'Войти ещё одним аккаунтом' : 'Войти аккаунтом...' }] : []),
     ...(id !== 'qwen' && !sObj.logged ? [{ id: 'mark', label: 'Уже вошёл прямо в окне', muted: true }] : [])];
   const r = await popMenu(el, items, 'right');
+  if (r === 'set') { siteOpen.has(id) ? siteOpen.delete(id) : siteOpen.add(id); brainSig = ''; renderBrainList(); }
   if (r === 'work' || r === 'mine') openSite(id, r);
   if (r === 'more') chooseLogin(el, id, 'right');
   if (r === 'mark') act(() => T.siteMarkLogged(id), el, 'отмечено: вошёл');
@@ -765,11 +780,15 @@ async function loadPinModels(refresh) {
 function renderBrains() {
   const B = st.brains; if (!B) return;
   document.querySelectorAll('#limitSeg button').forEach((b) => b.classList.toggle('on', st.accounts && b.dataset.v === st.accounts.limitPolicy));
+  document.querySelectorAll('#firstSeg button').forEach((b) => b.classList.toggle('on', (b.dataset.v === 'keys') === keysFirst()));
   $('brainsNow').textContent = B.now ? 'сейчас думает: ' + B.now.replace(/ \(сайт\)/, '') : '';
   if (!brainsFilled) { brainsFilled = true; $('brainOrder').value = B.order.join(', '); }
   renderBrainList();
 }
 document.querySelectorAll('#limitSeg button').forEach((b) => { b.onclick = () => act(() => T.limitPolicy(b.dataset.v), null, 'сохранено'); });
+document.querySelectorAll('#firstSeg button').forEach((b) => { b.onclick = () => act(async () => {
+  const kf = b.dataset.v === 'keys'; await T.brainsSave({ keys: {}, models: {}, order: combine(savedOn(), kf).join(', '), keysFirst: kf }); brainsFilled = false; brainSig = '';
+}, null, 'сохранено'); });
 function saveBrains(btn) {
   return act(async () => {
     const keys = {}, models = {};
@@ -895,7 +914,7 @@ $('host').oninput = paintSrvSeg; $('port').oninput = paintSrvSeg;
 const saveSettings = () => act(() => T.saveSettings({ host: $('host').value, port: $('port').value, masters: $('masters').value, birthYear: $('birthYear').value, chatMode: $('chatMode').value, planMode: $('planMode').value, models: $('models').value, serviceModels: $('serviceModels').value }),
   null, 'сохранено' + (st.running ? ' (новый сервер - после перезапуска ботов)' : ''));
 $('sec-settings').addEventListener('change', (e) => { if (e.target.closest('input,select') && !e.target.dataset.part) saveSettings(); });
-$('qwenTune').addEventListener('change', (e) => { if (e.target.closest('input,select')) saveSettings(); });
+$('sp-qwen').addEventListener('change', (e) => { if (e.target.closest('input,select') && e.target.id !== 'pEnabled') saveSettings(); });
 $('birthYear').addEventListener('change', () => saveSettings());
 document.querySelectorAll('#srvSeg button').forEach((b) => b.addEventListener('click', () => saveSettings()));
 

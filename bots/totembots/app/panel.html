@@ -71,6 +71,10 @@
   #fab button { flex: none; }
   body.fab-on main { padding-bottom: 76px; }   /* плашка не закрывает низ списка */
   .bkey { padding: 0 0 var(--s2) 24px; }
+  /* настройки сайта под его строкой */
+  .spanel { padding: var(--s2) 0 var(--s3) 24px; border-top: 1px dashed var(--line); }
+  .spanel .sph { margin: var(--s3) 0 0; font-size: var(--f-xs); font-weight: 600; color: var(--text-2); text-transform: none; }
+  .spanel .sph:first-child { margin-top: 0; }
   .mini { flex: none; width: 30px; height: 18px; border-radius: 999px; background: var(--line-2); position: relative; cursor: pointer; border: 0; padding: 0; }
   .mini::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: left .12s ease; }
   .mini.on { background: var(--ok-btn); } .mini.on::after { left: 14px; }
@@ -512,31 +516,39 @@
         <label class="chk" id="pinOnlyRow" title="Не переходить на другие нейросети, даже при лимите"><input type="checkbox" id="pinOnly">Только эта нейросеть</label>
         <p class="muted" id="pinModelNote" style="margin:4px 0 0"></p><p id="pinLead" hidden></p>
         <div class="setrow"><span>При лимите</span><div class="seg nowrap" id="limitSeg"><button data-v="account">Другой аккаунт</button><button data-v="site">Другой сайт</button></div></div>
-      </div>
-      <div class="card">
-        <h2><i data-i="list-checks"></i>Нейросети</h2>
-        <p class="muted" style="margin:0 0 var(--s2)">Боты спрашивают их сверху вниз. Порядок - перетаскиванием.</p>
-        <input id="brainOrder" type="hidden">
-        <div id="brainList"></div>
+        <div class="setrow"><span>Сначала спрашивать</span><div class="seg nowrap" id="firstSeg"><button data-v="sites">Сайты</button><button data-v="keys">По ключу</button></div></div>
         <div id="brainsNow" class="muted" style="margin-top:var(--s2)"></div>
       </div>
-      <details class="card more" id="qwenTune">
-        <summary class="h"><i data-i="sliders-horizontal"></i>Qwen: режимы и модели<span class="grow"></span><i data-i="chevron-down" class="chev"></i></summary>
-        <p class="lead">Только для сайта Qwen: у других сайтов режим и модель выбираются на самом сайте.</p>
+      <div class="card">
+        <h2><i data-i="globe"></i>Сайты</h2>
+        <p class="muted" style="margin:0 0 var(--s2)">Вход - вашим аккаунтом, бесплатно. Сверху вниз - порядок, в котором их спрашивают боты.</p>
+        <input id="brainOrder" type="hidden">
+        <div id="brainList" class="blist" data-g="site"></div>
+      </div>
+      <div class="card">
+        <h2><i data-i="key-round"></i>По ключу</h2>
+        <p class="muted" style="margin:0 0 var(--s2)">Быстрее сайтов и без проверок «не робот». Ключ хранится только на этом компьютере.</p>
+        <div id="keyList" class="blist" data-g="key"></div>
+      </div>
+      <!-- настройки сайтов: вставляются под строку сайта в списке («…» - «Настройки сайта»). Пока они есть у Qwen;
+           у других сайтов места те же - режимы, модели, проекты появятся по мере того, как программа научится их ставить -->
+      <div id="siteSettings" hidden>
+        <div class="spanel" id="sp-qwen" data-sp="qwen">
+          <h3 class="sph">Режимы и модели</h3>
+
         <label>Режим для разговоров</label>
         <select id="chatMode"><option value="fast">Быстро</option><option value="auto">Авто</option><option value="think">Мышление</option><option value="">Как выбрано на сайте</option></select>
         <label>Режим для заданий</label>
         <select id="planMode"><option value="auto">Авто</option><option value="think">Мышление</option><option value="fast">Быстро</option><option value="">Как выбрано на сайте</option></select>
         <label>Модели по порядку, через запятую (пусто - как выбрано на сайте)</label><input id="models" placeholder="например Qwen3.7-Plus, Qwen3.5-Flash">
         <label>Модель для пересказа общего чата (лучше самая быстрая)</label><input id="serviceModels" placeholder="например Qwen3.5-Flash">
-      </details>
-      <details class="card more">
-        <summary class="h"><i data-i="folder-open"></i>Хранить чаты в проекте (только сайт Qwen)<span class="grow"></span><i data-i="chevron-down" class="chev"></i></summary>
-        <p class="lead">Необязательно: чаты ботов и их память лежат отдельным проектом на сайте Qwen.</p>
-        <label class="chk"><input type="checkbox" id="pEnabled"> Хранить чаты и память в проекте Qwen</label>
+          <h3 class="sph">Проект</h3>
+
+        <label class="chk"><input type="checkbox" id="pEnabled"> Хранить чаты ботов и их память в проекте на сайте</label>
         <div id="pStatus" class="muted" style="margin-top:6px"></div>
         <div class="row" style="margin-top:var(--s3)"><button id="pOpen" class="sm"><i data-i="external-link" data-s="14"></i>Открыть проект</button><button id="pSync" class="sm"><i data-i="rotate-cw" data-s="14"></i>Обновить память</button></div>
-      </details>
+        </div>
+      </div>
     </section>
 
     <!-- АККАУНТЫ -->
