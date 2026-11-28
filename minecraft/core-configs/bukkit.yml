@@ -35,7 +35,7 @@ ticks-per:
   animal-spawns: 400
   monster-spawns: 1
   water-spawns: 600
-  water-ambient-spawns: 600
+  water-ambient-spawns: 40 # 29.11.2026: было 600 (раз в 30 с), фермы тропических рыб почти не работали
   water-underground-creature-spawns: 400
   axolotl-spawns: 400
   ambient-spawns: 600
