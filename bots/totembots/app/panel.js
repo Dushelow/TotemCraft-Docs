@@ -73,25 +73,27 @@ function paintStrip() {
   if (!st || !st.siteList) return;
   const v = st.view || { mode: 'work', site: 'qwen' };
   document.querySelectorAll('#modeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === v.mode));
-  const sig = JSON.stringify([v, st.siteList]);
+  const sig = JSON.stringify([v, st.siteList, st.accounts]);
   if ($('siteTabs').dataset.sig !== sig) {
     $('siteTabs').dataset.sig = sig;
-    $('siteTabs').innerHTML = st.siteList.map((s) => {
+    // вкладками - только сайты в деле: Qwen, сайты со входом и открытый сейчас; остальные - под «+» (было 17 вкладок)
+    $('siteTabs').innerHTML = st.siteList.filter(tabShown).map((s) => {
       const dot = s.captcha ? 'bad' : s.busy ? 'ok pulse' : s.logged ? 'ok' : '';
       const tip = s.captcha ? 'просит пройти проверку' : s.busy ? 'бот сейчас работает здесь' : s.logged ? 'вход выполнен' : 'вход не выполнен';
       return `<button data-site="${s.id}" class="${s.id === v.site ? 'on' : ''} ${!s.logged ? 'off' : ''}" title="${esc(s.name)}: ${tip}">${s.captcha ? icon('triangle-alert', 14).replace('class="i ', 'style="color:var(--bad)" class="i ') : `<span class="dot ${dot}"></span>`}${esc(s.name)}</button>`;
     }).join('');
     const on = $('siteTabs').querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     tabArrows();
+    paintAccPill();
   }
   const cur = st.siteList.find((s) => s.id === v.site) || {};
   let text, cls = '';
   if (v.mode === 'mine' && !cur.logged) { text = `Ваше окно ${cur.name}: вход не выполнен. Кнопка «Войти через браузер» - в окне сайта справа.`; cls = 'bad'; }
   else if (v.mode === 'mine') text = `Ваше окно ${cur.name}: тот же вход, бот сюда не заходит. Здесь можно писать, менять настройки и голос.`;
   else if (cur.captcha) { text = `${cur.name} просит пройти проверку «не робот»: пройдите её прямо здесь, программа ждёт и ничего не нажимает.`; cls = 'bad'; }
-  else if (cur.busy) { text = `Бот сейчас работает в этом окне: листать можно, нажимать и печатать нельзя. Писать самому - «Моё окно».`; cls = 'busy'; }
+  else if (cur.busy) { text = `Бот сейчас работает в этом окне: листать можно, нажимать и печатать нельзя. Писать самому - «Я».`; cls = 'busy'; }
   else if (!cur.logged) { text = `Окно бота ${cur.name}: вход не выполнен. Кнопка «Войти через браузер» - в окне сайта справа.`; cls = 'bad'; }
-  else text = `Окно бота ${cur.name}: бот может начать работу в любой момент. Писать самому - «Моё окно».`;
+  else text = `Окно бота ${cur.name}: бот может начать работу в любой момент. Писать самому - «Я».`;
   $('stripText').textContent = text;
   if ($('stripHint').className !== 'r2 ' + cls) {
     $('stripHint').className = 'r2 ' + cls;
@@ -114,6 +116,104 @@ $('siteTabs').onclick = (e) => { const b = e.target.closest('[data-site]'); if (
 document.querySelectorAll('#modeSeg button').forEach((b) => { b.onclick = () => T.viewShow({ mode: b.dataset.mode, site: (st.view || {}).site || 'qwen' }).then((v) => { st.view = v; paintStrip(); }); });
 for (const [id, what] of [['navBack', 'back'], ['navReload', 'reload'], ['navHome', 'home']]) $(id).onclick = async () => { const r = await T.viewNav(what); if (r) toast(r); };
 function openSite(site, mode) { T.viewShow({ mode, site }).then((v) => { st.view = v; paintStrip(); }); }
+
+// ---------- аккаунты
+const accById = (id) => ((st.accounts || {}).list || []).find((a) => a.id === id) || { id, label: id, color: '#555' };
+const accAv = (a, cls = '') => `<span class="av ${cls}" style="background:${esc(a.color)}" title="${esc(a.label)}">${esc((a.label || '?')[0].toUpperCase())}</span>`;
+const tabShown = (s) => s.id === 'qwen' || s.logged || (s.accs || []).length || s.id === (st.view || {}).site;
+// всплывающее меню поверх окон сайтов (popup.html) у элемента el; ответ - id пункта или null
+function popMenu(el, items, align = 'left') {
+  const r = el.getBoundingClientRect();
+  return T.popupMenu({ x: align === 'right' ? r.right : r.left, y: r.bottom + 4, items, align });
+}
+// Меню «войти»: аккаунтами, которых на сайте ещё нет (у них свой браузер со входом в Google), или новым аккаунтом.
+// Ничего, кроме «Основного» без входов, - вход сразу, без меню (новичок).
+async function chooseLogin(el, site, align) {
+  const A = st.accounts || { list: [], sites: {} };
+  const on = (A.sites || {})[site] || [];
+  const used = (id) => Object.values(A.sites || {}).filter((arr) => arr.includes(id)).length;
+  const free = A.list.filter((a) => !on.includes(a.id));
+  if (A.list.length === 1 && !used('main') && !on.length) return act(() => T.siteLogin(site, 'main'), el);
+  const items = [{ title: 'Войти на сайт аккаунтом' }, ...free.map((a) => ({ id: a.id, label: a.label, color: a.color, letter: a.label[0], sub: used(a.id) ? `уже вошёл на ${used(a.id)} ${used(a.id) === 1 ? 'сайте' : 'сайтах'}` : 'ещё нигде не входил' })),
+    ...(free.length ? [{ sep: true }] : []), { id: 'new', label: 'Новый аккаунт', muted: true }];
+  const id = await popMenu(el, items, align);
+  if (id) act(() => T.siteLogin(site, id), el);
+}
+function paintAccPill() {
+  const v = st.view || {}, cur = (st.siteList || []).find((s) => s.id === v.site) || {}, pill = $('accPill');
+  if (!st.accounts || v.site === 'qwen' || !cur.id) { pill.hidden = true; return; }
+  const a = accById(cur.acc), logged = (cur.accs || []).includes(cur.acc);
+  pill.hidden = false;
+  pill.innerHTML = logged ? `${accAv(a)}<span class="tx">${esc(a.label)}</span>${icon('chevron-down', 13)}` : `${icon('user-plus', 14)}<span class="tx">Войти</span>`;
+  pill.title = logged ? `${cur.name}: открыт аккаунтом ${a.label}. Сменить или добавить ещё` : `${cur.name}: войти аккаунтом`;
+}
+$('accPill').onclick = async () => {
+  const v = st.view || {}, cur = (st.siteList || []).find((s) => s.id === v.site); if (!cur) return;
+  const accs = cur.accs || [];
+  if (!accs.length) return chooseLogin($('accPill'), cur.id);
+  const A = st.accounts, free = A.list.filter((a) => !accs.includes(a.id));
+  const items = [{ title: `${cur.name}: каким аккаунтом` }, ...accs.map((id) => { const a = accById(id); return { id: 'use:' + id, label: a.label, color: a.color, on: id === cur.acc }; }),
+    { sep: true }, ...free.map((a) => ({ id: 'login:' + a.id, label: `Войти как ${a.label}`, color: a.color, letter: a.label[0] })), { id: 'login:new', label: 'Ещё аккаунт', muted: true },
+    { sep: true }, { id: 'all', label: 'Все аккаунты', muted: true }];
+  const r = await popMenu($('accPill'), items);
+  if (!r) return;
+  if (r === 'all') return goSection('accounts');
+  const [k, id] = r.split(':');
+  if (k === 'use') act(async () => { await T.accUse({ site: cur.id, id }); await refresh(); });
+  if (k === 'login') act(() => T.siteLogin(cur.id, id), $('accPill'));
+};
+$('moreSites').onclick = async () => {
+  const rest = (st.siteList || []).filter((s) => !tabShown(s));
+  if (!rest.length) return toast('все сайты уже во вкладках');
+  const id = await popMenu($('moreSites'), [{ title: 'Другие сайты' }, ...rest.map((s) => ({ id: s.id, label: s.name }))], 'right');
+  if (id) openSite(id, (st.view || {}).mode || 'work');
+};
+function goSection(sec) { const b = document.querySelector(`#nav [data-sec="${sec}"]`); if (b) b.click(); }
+
+// раздел «Аккаунты»
+let accSig = '', accEdit = '';
+function renderAccounts() {
+  const A = st.accounts; if (!A) return;
+  document.querySelectorAll('#limitSeg button').forEach((b) => b.classList.toggle('on', b.dataset.v === A.limitPolicy));
+  const sig = JSON.stringify([A, accEdit, (st.siteList || []).map((s) => s.name)]);
+  if (sig === accSig) return;
+  accSig = sig;
+  const names = Object.fromEntries((st.siteList || []).map((s) => [s.id, s.name]));
+  $('accList').innerHTML = A.list.map((a) => {
+    const sites = Object.entries(A.sites || {}).filter(([, arr]) => arr.includes(a.id)).map(([k]) => names[k] || k);
+    const name = accEdit === a.id ? `<input data-f="accName" value="${esc(a.label)}" aria-label="Имя аккаунта">` : `<div class="nm">${esc(a.label)}</div>`;
+    return `<div class="accrow" data-acc="${esc(a.id)}">${accAv(a, 'lg')}<div class="grow">${name}<div class="muted">${sites.length ? esc(sites.join(', ')) : 'ещё нигде не вошёл'}${a.browser ? ' · свой браузер' : ''}</div></div>
+      <button class="sm" data-a="accOpen" title="Открыть браузер этого аккаунта: добавить аккаунты Google, войти куда-то самому">${icon('external-link', 14)}Браузер</button>
+      <button class="quiet icon sm" data-a="accMenu" title="Ещё" aria-label="Ещё">${icon('ellipsis', 16)}</button></div>`;
+  }).join('');
+  const inp = $('accList').querySelector('[data-f="accName"]'); if (inp) { inp.focus(); inp.select(); }
+}
+$('accAdd').onclick = () => act(async () => { const a = await T.accAdd(''); accEdit = a.id; await refresh(); }, $('accAdd'));
+document.querySelectorAll('#limitSeg button').forEach((b) => { b.onclick = () => act(async () => { await T.limitPolicy(b.dataset.v); await refresh(); }, null, 'сохранено'); });
+$('accList').addEventListener('keydown', (e) => {
+  if (e.target.dataset.f !== 'accName') return;
+  const id = e.target.closest('[data-acc]').dataset.acc;
+  if (e.key === 'Enter') { const label = e.target.value.trim(); accEdit = ''; if (label) act(async () => { await T.accRename({ id, label }); await refresh(); }); else refresh(); }
+  if (e.key === 'Escape') { accEdit = ''; accSig = ''; renderAccounts(); }
+});
+$('accList').addEventListener('focusout', (e) => { if (e.target.dataset.f === 'accName' && accEdit) { const id = accEdit, label = e.target.value.trim(); accEdit = ''; if (label) act(async () => { await T.accRename({ id, label }); await refresh(); }); } });
+$('accList').addEventListener('click', async (e) => {
+  const t = e.target.closest('button'); if (!t) return;
+  const id = t.closest('[data-acc]').dataset.acc, a = accById(id);
+  if (t.dataset.a === 'accOpen') act(() => T.accOpen(id), t, 'браузер аккаунта открыт');
+  if (t.dataset.a === 'accMenu') {
+    const br = await T.browsers();
+    const items = [{ id: 'rename', label: 'Переименовать' }, { sep: true }, { title: 'Браузер аккаунта' },
+      { id: 'br:', label: `Общий (${br.short || 'не найден'})`, on: !a.browser },
+      ...br.list.map((b) => ({ id: 'br:' + b.exe, label: b.name, on: a.browser === b.exe })),
+      ...(id !== 'main' ? [{ sep: true }, { id: 'remove', label: 'Удалить аккаунт', muted: true }] : [])];
+    const r = await popMenu(t, items, 'right');
+    if (!r) return;
+    if (r === 'rename') { accEdit = id; accSig = ''; renderAccounts(); }
+    if (r.startsWith('br:')) act(async () => { await T.accBrowser({ id, exe: r.slice(3) }); await refresh(); }, null, 'сохранено');
+    if (r === 'remove' && confirm(`Удалить аккаунт «${a.label}»? Его входы на сайты в программе и его браузер будут стёрты. В самих сайтах и Google ничего не удалится.`)) act(async () => { await T.accRemove(id); await refresh(); }, null, 'аккаунт удалён');
+  }
+});
 
 // ---------- шапка
 let pausedNow = false;
@@ -168,10 +268,10 @@ function renderStart() {
   const pinName = B.pin ? ((B.choices || []).find((c) => c.id === B.pin) || {}).name || B.pin : '';
   const out = [
     check('ok', 'Сервер: ' + srvName(st.host), `${st.host}:${st.port}`, '<button class="ghost sm" data-go="settings">Сменить</button>'),
-    cap.length ? check('bad', `${cap.map((s) => s.name).join(', ')} просит проверку «не робот»`, 'пройдите её в окне справа', '<button class="ghost sm" data-go="brains">Мозги</button>')
-      : ready.length ? check('ok', 'Мозги: ' + ready.map((s) => s.name).join(', '), pinName ? 'выбран вручную: ' + pinName : 'по порядку, при лимите - следующий', '<button class="ghost sm" data-go="brains">Мозги</button>')
-      : sites.some((s) => s.logged) ? check('bad', 'Вход есть, но мозг выключен', `вошли: ${sites.filter((s) => s.logged).map((s) => s.name).join(', ')} - включите галочку в разделе «Мозги»`, '<button class="pri sm" data-go="brains">Мозги</button>')
-      : check('bad', 'Нет ни одного мозга с входом', 'войдите хотя бы в один сайт: раздел «Мозги»', '<button class="pri sm" data-go="brains">Войти</button>'),
+    cap.length ? check('bad', `${cap.map((s) => s.name).join(', ')} просит проверку «не робот»`, 'пройдите её в окне справа', '<button class="ghost sm" data-go="brains">Нейросети</button>')
+      : ready.length ? check('ok', 'Мозги: ' + ready.map((s) => s.name).join(', '), pinName ? 'выбран вручную: ' + pinName : 'по порядку, при лимите - следующий', '<button class="ghost sm" data-go="brains">Нейросети</button>')
+      : sites.some((s) => s.logged) ? check('bad', 'Вход есть, но мозг выключен', `вошли: ${sites.filter((s) => s.logged).map((s) => s.name).join(', ')} - включите галочку в разделе «Нейросети»`, '<button class="pri sm" data-go="brains">Нейросети</button>')
+      : check('bad', 'Нет ни одного мозга с входом', 'войдите хотя бы в один сайт: раздел «Нейросети»', '<button class="pri sm" data-go="brains">Войти</button>'),
     st.bots.length ? check(picked.length ? 'ok' : 'warn', picked.length ? `Запустятся: ${picked.map((b) => b.name).join(', ')}` : 'Не выбран ни один бот', 'кого запускать - переключатель «Запускать» в карточке бота')
       : check('warn', 'Ботов нет', 'добавьте первого внизу: «Добавить бота»'),
   ];
@@ -232,8 +332,8 @@ function renderNow() {
   if (cap.length) out.push(step('bad', `${cap.map((s) => s.name).join(', ')}: просит пройти проверку`, 'откройте вкладку сайта справа («Окно бота») и пройдите её - программа ждёт'));
   if (st.paused) out.push(step('warn', 'Пауза', 'боты стоят на сервере и ничего не делают сами, к нейросетям не обращаются; сообщения игроков копятся. «Продолжить» вверху - ответят и продолжат'));
   const logged = sites.filter((s) => s.inOrder && s.logged);
-  out.push(logged.length ? step('ok', 'Мозги готовы: ' + logged.map((s) => s.name).join(', '), st.brains && st.brains.now ? 'сейчас думает через ' + st.brains.now : 'список и вход - раздел «Мозги»')
-    : step('bad', 'Нет ни одного мозга с входом', 'раздел «Мозги»: войдите хотя бы в Qwen («Войти через браузер»)'));
+  out.push(logged.length ? step('ok', 'Мозги готовы: ' + logged.map((s) => s.name).join(', '), st.brains && st.brains.now ? 'сейчас думает через ' + st.brains.now : 'список и вход - раздел «Нейросети»')
+    : step('bad', 'Нет ни одного мозга с входом', 'раздел «Нейросети»: войдите хотя бы в Qwen («Войти через браузер»)'));
   if (!st.bots.length) out.push(step('warn', 'Ботов нет', 'добавьте бота ниже: «Добавить бота»'));
   for (const b of st.bots) {
     const s = b.state || {}, br = b.brain;
@@ -274,7 +374,7 @@ const logFilter = new Map();   // ник -> что показывать в жу�
 const LOGF = [['all', 'Всё', 'list-checks'], ['chat', 'Чат', 'message-square'], ['brain', 'Мозг', 'brain'], ['body', 'Тело', 'footprints'], ['err', 'Ошибки', 'triangle-alert']];
 function logLines(b) { const f = logFilter.get(b.name) || 'all'; return b.log.filter((l) => f === 'all' || logKind(l) === f); }
 function errCount(b) { return b.log.filter((l) => logKind(l) === 'err').length; }
-const TABS = [['life', 'Жизнь', 'heart'], ['log', 'Журнал', 'scroll-text'], ['behave', 'Поведение', 'smile'], ['chats', 'Чаты', 'message-circle'], ['persona', 'Характер', 'sparkles'], ['map', 'Карта', 'map'], ['server', 'Доступ', 'key-round']];
+const TABS = [['life', 'Жизнь', 'heart'], ['log', 'Журнал', 'scroll-text'], ['brainv', 'Мозг и голос', 'brain'], ['behave', 'Поведение', 'smile'], ['chats', 'Чаты', 'message-circle'], ['persona', 'Характер', 'sparkles'], ['map', 'Карта', 'map'], ['server', 'Доступ', 'key-round']];
 function meter(ic, val, label) {
   const v = Math.max(0, Math.min(20, +val || 0)), cls = v <= 6 ? 'bad' : v <= 12 ? 'warn' : '';
   return `<div class="meter ${cls}" title="${label} ${v} из 20">${icon(ic, 14)}<div class="bar"><i style="width:${v * 5}%"></i></div><span>${v}</span></div>`;
@@ -337,6 +437,20 @@ function botCard(b) {
     <label>Характер (после сохранения начнётся новый чат)</label><textarea data-f="persona" rows="8">${esc(b.persona || '')}</textarea>
     <div class="row" style="margin-top:var(--s3)"><button data-a="savePersona" class="pri">${icon('check', 14)}Сохранить характер</button></div>`;
   if (tab === 'map') body = `<div data-f="mapslot"></div>`;
+  if (tab === 'brainv') {
+    // своё правило при лимите и свой голос - поверх общих настроек; по умолчанию «как в общих»
+    const V = st.voice || {}, bv = b.voice || {}, prov = bv.provider || '';
+    const PROV = [['', 'Как в разделе «Голос»'], ['silero', 'Silero'], ['edge', 'Edge TTS'], ['google', 'Google'], ['piper', 'Piper'], ['rhvoice', 'RHVoice'], ['system', 'Голоса Windows']];
+    const voices = prov === 'silero' ? Object.entries((V.silero || {}).voices || {}) : prov === 'edge' ? Object.entries((V.edge || {}).voices || {})
+      : prov === 'piper' ? ((V.piper || {}).voices || []).map((n) => [n, n]) : prov === 'rhvoice' ? [['Aleksandr', 'Александр'], ['Irina', 'Ирина'], ['Anna', 'Анна'], ['Elena', 'Елена']] : [];
+    body = `
+    <label>Когда сайт упёрся в лимит</label>
+    <div class="seg">${[['', 'Как в «Аккаунтах»'], ['account', 'Другой аккаунт'], ['site', 'Другой сайт']].map(([v, t]) => `<button data-a="limit" data-v="${v}" class="${(b.limitPolicy || '') === v ? 'on' : ''}">${t}</button>`).join('')}</div>
+    <label>Голос этого бота</label>
+    <div class="row"><select data-f="vprov" class="grow">${PROV.map(([v, t]) => `<option value="${v}" ${v === prov ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      ${voices.length ? `<select data-f="vname" class="grow">${voices.map(([v, t]) => `<option value="${esc(v)}" ${v === bv.voice ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` : ''}</div>
+    <div class="muted" style="margin-top:6px">Голоса ставятся в разделе «Голос». Проверить голос бота - кнопка там же.</div>`;
+  }
   if (tab === 'life') body = lifeTab(b);
   if (tab === 'server') body = `
     <div class="muted">Один раз выполнить на сервере (консоль или в игре от админа, с «/» в начале):</div>
@@ -412,6 +526,7 @@ $('bots').addEventListener('click', (e) => {
   if (a === 'chatmode') act(async () => { await T.botChatMode({ name, mode: t.dataset.v }); re(); });
   if (a === 'aliases') act(async () => { await T.botChatMode({ name, aliases: f('aliases').value }); f('aliases').blur(); re(); }, t, 'прозвища сохранены');
   if (a === 'combat') act(async () => { await T.botCombat({ name, combat: t.dataset.v }); re(); });
+  if (a === 'limit') act(async () => { await T.botLimit({ name, policy: t.dataset.v }); re(); }, null, 'сохранено');
   if (a === 'newchat') act(() => T.botNewChat(name), t, 'начнётся новый чат');
   if (a === 'savePersona') act(async () => { await T.botPersona({ name, persona: f('persona').value }); f('persona').blur(); re(); }, t, 'характер сохранён');
   if (a === 'remove' && ask(`Удалить бота ${name}? Пароль его аккаунта на сервере забудется.`)) act(() => T.botRemove(name), t);
@@ -421,6 +536,14 @@ $('bots').addEventListener('change', (e) => { const n = e.target.dataset && e.ta
 $('bots').addEventListener('input', (e) => { if (e.target.dataset.f === 'fd') { const c = e.target.closest('.bot'); c.querySelector('[data-f="fdv"]').textContent = e.target.value; } });
 $('bots').addEventListener('change', (e) => {
   if (e.target.dataset.f === 'aliases') { const name = e.target.closest('.bot').dataset.name; act(async () => { await T.botChatMode({ name, aliases: e.target.value }); lastHtml = ''; }, null, 'прозвища сохранены'); return; } if (e.target.dataset.f === 'fd') { const name = e.target.closest('.bot').dataset.name; e.target.blur(); act(async () => { await T.botFollowDist({ name, dist: +e.target.value }); lastHtml = ''; }); } });
+// свой голос бота: способ и голос; смена способа - голос по умолчанию у этого способа
+$('bots').addEventListener('change', (e) => {
+  const f = e.target.dataset.f; if (f !== 'vprov' && f !== 'vname') return;
+  const card = e.target.closest('.bot'), name = card.dataset.name;
+  const provider = card.querySelector('[data-f="vprov"]').value, vn = card.querySelector('[data-f="vname"]');
+  const voice = f === 'vname' && vn ? vn.value : '';
+  act(async () => { await T.botVoice({ name, voice: provider ? { provider, voice } : null }); lastHtml = ''; await refresh(); }, null, 'голос бота сохранён');
+});
 $('bots').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.dataset.f === 'order') { e.preventDefault(); e.target.closest('.bot').querySelector('[data-a="order"]').click(); }
 });
@@ -437,16 +560,17 @@ $('add').onclick = () => act(async () => {
 // ---------- мозги: все сайты одинаково
 let sitesSig = '';
 function renderSites() {
-  const sig = JSON.stringify(st.siteList);
+  const sig = JSON.stringify([st.siteList, st.accounts]);
   if (sig === sitesSig) return;
   sitesSig = sig;
   $('siteList').innerHTML = st.siteList.map((s) => {
     const pill = s.captcha ? `<span class="pill bad">${icon('triangle-alert', 12)}просит проверку</span>` : s.busy ? `<span class="pill acc">${icon('loader-circle', 12, 'spin')}работает</span>`
       : s.logged ? `<span class="pill ok">${icon('check', 12)}вошёл</span>` : '<span class="pill">нужен вход</span>';
-    return `<div class="site"><div class="nm"><span class="dot ${s.logged ? 'ok' : ''}"></span>${esc(s.name)} ${pill}${s.inOrder ? '' : ' <span class="pill" title="не в порядке мозгов: бот его не спрашивает">не используется</span>'}</div>
+    const accs = (s.accs || []).length && s.id !== 'qwen' ? `<span class="accs">${s.accs.map((id) => accAv(accById(id))).join('')}</span>` : '';
+    return `<div class="site"><div class="nm"><span class="dot ${s.logged ? 'ok' : ''}"></span>${esc(s.name)}${accs} ${pill}${s.inOrder ? '' : ' <span class="pill" title="не в порядке мозгов: бот его не спрашивает">не используется</span>'}</div>
       <div class="acts">${s.captcha ? `<button class="pri sm" data-site-work="${s.id}" title="пройти проверку в окне бота">${icon('triangle-alert', 14)}Пройти проверку</button>`
         : s.logged ? `<button class="sm" data-site-work="${s.id}" title="окно, где работает бот">${icon('app-window', 14)}Окно бота</button><button class="sm" data-site-mine="${s.id}" title="ваше окно с тем же входом: писать самому, менять модель и голос">${icon('user', 14)}Моё окно</button>
-          <button class="quiet sm" data-site-test="${s.id}" title="проверить, отвечает ли">${icon('activity', 14)}Проверить</button>`
+          <button class="quiet sm" data-site-test="${s.id}" title="проверить, отвечает ли">${icon('activity', 14)}Проверить</button>${s.id !== 'qwen' ? `<button class="quiet sm" data-site-more="${s.id}" title="войти на сайт ещё одним аккаунтом">${icon('user-plus', 14)}Ещё аккаунт</button>` : ''}`
         : `<button class="pri sm" data-site-login="${s.id}" title="откроется ваш браузер (Chrome или Firefox): войдите там, вход перенесётся в программу">${icon('log-in', 14)}Войти через браузер</button><button class="sm" data-site-work="${s.id}" title="войти прямо в окне программы">${icon('app-window', 14)}Окно бота</button>
           ${s.id !== 'qwen' ? `<button class="quiet sm" data-site-mark="${s.id}" title="уже вошли прямо в окне сайта">${icon('check', 14)}Я вошёл</button>` : ''}`}</div></div>`;
   }).join('');
@@ -455,7 +579,8 @@ $('siteList').addEventListener('click', (e) => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.siteWork) openSite(t.dataset.siteWork, 'work');
   if (t.dataset.siteMine) openSite(t.dataset.siteMine, 'mine');
-  if (t.dataset.siteLogin) act(() => T.siteLogin(t.dataset.siteLogin), t);
+  if (t.dataset.siteLogin) { if (t.dataset.siteLogin === 'qwen') act(() => T.siteLogin('qwen'), t); else chooseLogin(t, t.dataset.siteLogin); }
+  if (t.dataset.siteMore) chooseLogin(t, t.dataset.siteMore);
   if (t.dataset.siteMark) act(() => T.siteMarkLogged(t.dataset.siteMark), t, 'отмечено: вошёл');
   if (t.dataset.siteTest) act(async () => {
     const site = t.dataset.siteTest;
@@ -1026,7 +1151,7 @@ function lifeDraw() {
 // ---------- общий цикл
 async function refresh() {
   try { st = await T.state(); } catch { return; }
-  paintTop(); paintPin(); paintStrip(); renderStart(); renderNow(); renderFeatures(); renderBrains(); fillVoice(st.voice);
+  paintTop(); paintPin(); paintStrip(); renderStart(); renderNow(); renderFeatures(); renderBrains(); renderAccounts(); fillVoice(st.voice);
   if (!settingsFilled) {
     $('host').value = st.host; $('port').value = st.port; $('masters').value = st.masters.join(', '); $('birthYear').value = st.birthYear || '';
     $('chatMode').value = st.qwen.chatMode ?? 'fast'; $('planMode').value = st.qwen.planMode ?? 'auto'; $('models').value = (st.qwen.models || []).join(', '); $('serviceModels').value = (st.qwen.serviceModels || []).join(', ');

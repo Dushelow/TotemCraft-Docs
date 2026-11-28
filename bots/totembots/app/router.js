@@ -36,16 +36,37 @@ class Router {
   transcribe(pcm) { return this.qwen.transcribe(pcm); }
 
   /** Мозги по порядку из настроек; Qwen-сайт - всегда есть, ключевые - только если ключ вставлен. */
-  order() {
+  /**
+   * Сайт с несколькими аккаунтами (accounts.js) - несколько мозгов: deepseekweb (аккаунт «Основной»),
+   * deepseekweb~<аккаунт> (остальные). policy 'account' - при лимите следующий аккаунт этого сайта, потом следующий
+   * сайт; 'site' - сначала все сайты своим основным аккаунтом, запасные аккаунты - в самом конце.
+   */
+  order(policy = '') {
     const c = this.cfg().brains || {};
-    const list = (c.order || ['deepseekweb', 'geminiweb', 'arenaweb', 'qwen', 'kimiweb', 'glmweb', 'mistralweb', 'grokweb', 'chatgptweb', 'geminiweb', 'copilotweb', 'gemini', 'groq', 'openrouter', 'deepseek']).map((id) => {
-      if (id === 'qwen') return c.qwen === false ? null : { id: 'qwen', name: 'Qwen (сайт)' };
-      if (/web$/.test(id)) { const w = this.webFor ? this.webFor(id.replace(/web$/, '')) : this.webs[id]; return w ? { id, name: w.site.name, web: w } : null; }
+    policy = policy || (this.limitPolicy ? this.limitPolicy() : 'account');
+    const tail = [];
+    const list = (c.order || ['deepseekweb', 'geminiweb', 'arenaweb', 'qwen', 'kimiweb', 'glmweb', 'mistralweb', 'grokweb', 'chatgptweb', 'geminiweb', 'copilotweb', 'gemini', 'groq', 'openrouter', 'deepseek']).flatMap((id) => {
+      if (id === 'qwen') return c.qwen === false ? [] : [{ id: 'qwen', name: 'Qwen (сайт)' }];
+      if (/web$/.test(id)) {
+        const site = id.replace(/web$/, ''), accs = this.accountsFor ? this.accountsFor(site) : [{ id: 'main', label: '' }];
+        const out = [];
+        for (const a of accs) {
+          const w = this.webFor ? this.webFor(site, a.id) : this.webs[id];
+          if (w) out.push({ id: a.id === 'main' ? id : `${id}~${a.id}`, site, acc: a.id, name: w.site.name + (accs.length > 1 ? ` · ${a.label}` : ''), web: w });
+        }
+        if (policy === 'site') { tail.push(...out.slice(1)); return out.slice(0, 1); }
+        return out;
+      }
       const p = PRESETS[id], k = (c.keys || {})[id];
-      return p && k ? { id, name: p.name, url: p.url, key: k, model: (c.models || {})[id] || p.model, claude: !!p.claude } : null;
-    }).filter(Boolean);
+      return p && k ? [{ id, name: p.name, url: p.url, key: k, model: (c.models || {})[id] || p.model, claude: !!p.claude }] : [];
+    });
+    list.push(...tail);
     // выбран вручную (панель, «Мозг») - он первый, остальные запасные только если включено «запасные»
-    if (c.pin) { const i = list.findIndex((x) => x.id === c.pin); if (i > 0) list.unshift(...list.splice(i, 1)); if (i >= 0 && c.pinOnly && !this.isResting(c.pin)) list.splice(1); }   // выбранный упёрся в лимит - запасные всё равно (22.11: бот молчал час при живых DeepSeek и ChatGPT)
+    if (c.pin) {
+      // выбранный мозг - вперёд со всеми своими аккаунтами; «только он» - только его аккаунты
+      const mine = list.filter((x) => x.id === c.pin || x.id.startsWith(c.pin + '~'));
+      if (mine.length) { const rest = list.filter((x) => !mine.includes(x)); list.length = 0; list.push(...mine, ...(c.pinOnly && mine.some((x) => !this.isResting(x.id)) ? [] : rest)); }
+    }   // выбранный упёрся в лимит - запасные всё равно (22.11: бот молчал час при живых DeepSeek и ChatGPT)
     return list.length ? list : [{ id: 'qwen', name: 'Qwen (сайт)' }];
   }
 
@@ -84,7 +105,7 @@ class Router {
       this.chats.set(id, ch);
     }
     let last;
-    for (const b of this.order()) {
+    for (const b of this.order(opt.limitPolicy)) {
       if (this.isResting(b.id)) continue;
       // не частить: сайты режут за сообщения подряд («Messages too frequent», DeepSeek 23.11 - бот слал каждые 8 с);
       // между запросами к одному мозгу - не меньше 12 с для сайтов, 3 с для Qwen

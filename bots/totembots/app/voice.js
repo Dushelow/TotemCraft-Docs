@@ -131,7 +131,7 @@ class Voice {
   }
 
   /** Озвучить через Silero: процесс держится запущенным, фразы - по очереди. */
-  silero(text) {
+  silero(text, speaker) {
     const st = this.sileroState();
     if (!st.program || !st.voice) throw new Error('Silero не установлен (кнопка «Скачать Silero» в разделе «Голос»)');
     if (!this.sp || this.sp.exitCode !== null) {
@@ -151,7 +151,7 @@ class Voice {
     return new Promise((ok, fail) => {
       const t = setTimeout(() => fail(new Error('Silero не ответил за 30 с')), 30000);
       this.spWait.push({ ok: (r) => { clearTimeout(t); ok(r); }, fail: (e) => { clearTimeout(t); fail(e); } });
-      this.sp.stdin.write(JSON.stringify({ text: String(text).replace(/\s+/g, ' '), speaker: this.settings().sileroVoice || 'xenia' }) + '\n');
+      this.sp.stdin.write(JSON.stringify({ text: String(text).replace(/\s+/g, ' '), speaker: speaker || this.settings().sileroVoice || 'xenia' }) + '\n');
     });
   }
 
@@ -184,8 +184,8 @@ class Voice {
     return this.piperState();
   }
 
-  piper(text) {
-    const v = this.settings().piperVoice;
+  piper(text, voiceName) {
+    const v = voiceName || this.settings().piperVoice;
     if (!fs.existsSync(this.piperExe()) || !fs.existsSync(this.voiceFile(v))) throw new Error('Piper не скачан (кнопка в настройках голоса)');
     const meta = JSON.parse(fs.readFileSync(this.voiceFile(v) + '.json', 'utf8'));
     const rate = (meta.audio && meta.audio.sample_rate) || 22050;
@@ -219,10 +219,10 @@ class Voice {
     status('Edge TTS готов');
     return this.edgeState();
   }
-  async edge(text) {
+  async edge(text, over) {
     if (!this.edgeState().program) throw new Error('Edge TTS не установлен (кнопка «Скачать» у Edge в разделе «Голос»)');
     this.ew = this.ew || new PyWorker(pyScript('edge_tts_pcm.py'), { EDGE_DIR: this.edgeDir() }, 'Edge TTS');
-    const s = this.settings();
+    const s = { ...this.settings(), ...(over || {}) };
     const pct = (v, unit) => `${v >= 0 ? '+' : ''}${Math.round(v)}${unit}`;
     return { pcm: await this.ew.ask({ text: String(text).replace(/\s+/g, ' '), voice: s.edgeVoice, rate: pct(+s.edgeRate || 0, '%'), pitch: pct(+s.edgePitch || 0, 'Hz') }), rate: 24000 };
   }
@@ -270,7 +270,10 @@ class Voice {
 
   // --- озвучить реплику бота
   async speak(text, botCfg, o = {}) {
-    const s = this.settings();
+    // у бота может быть свой голос (карточка бота, «Голос»): способ и голос поверх общих настроек (29.11)
+    const own = botCfg && botCfg.voice && botCfg.voice.provider ? botCfg.voice : null;
+    const FIELD = { silero: 'sileroVoice', edge: 'edgeVoice', piper: 'piperVoice', rhvoice: 'rhVoice', system: 'systemVoice' };
+    const s = { ...this.settings(), ...(own ? { provider: own.provider, ...(FIELD[own.provider] && own.voice ? { [FIELD[own.provider]]: own.voice } : {}) } : {}) };
     if (!s.enabled || !text) return;
     // голос Windows - только если выбран сам; запасным не включается (звучит плохо - владелец 15.11)
     // Запасной голос - только если выбранный не работает несколько раз подряд: одна осечка - фраза без звука (текст
@@ -299,9 +302,9 @@ class Voice {
           if (!a.pcm.length) throw new Error('Qwen вернул пустой звук');
           this.play(a, botCfg.name, how);
         } else if (how === 'silero') {
-          this.play(await this.silero(text), botCfg.name, how);
+          this.play(await this.silero(text, s.sileroVoice), botCfg.name, how);
         } else if (how === 'edge') {
-          this.play(await this.edge(text), botCfg.name, how);
+          this.play(await this.edge(text, s), botCfg.name, how);
         } else if (how === 'google') {
           // голос Google Переводчика (как в донатах Twitch): тот же помощник, что у Edge (нужен его пакет miniaudio)
           if (!this.edgeState().program) throw new Error('для голоса Google нужен пакет Edge TTS (кнопка «Скачать» у Edge)');
@@ -313,7 +316,7 @@ class Voice {
           if (!v) throw new Error(`RHVoice ${s.rhVoice} не установлен (кнопка «Установить» у RHVoice в разделе «Голос»)`);
           this.play(await this.sapi(text, v.name), botCfg.name, how);
         } else if (how === 'piper') {
-          this.play(await this.piper(text), botCfg.name, how);
+          this.play(await this.piper(text, s.piperVoice), botCfg.name, how);
         } else if (how === 'system') {
           this.play(await this.sapi(text, s.systemVoice || ''), botCfg.name, how);
         }

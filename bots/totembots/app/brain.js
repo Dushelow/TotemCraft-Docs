@@ -634,7 +634,7 @@ class Brain {
       if (!into && (h.length || qt)) tail = '\n\n[перед обрывом] Прошлый чат оборвался (лимит, ошибка или перезапуск). Последнее, что было (время UTC):\n' +
         h.join('\n') + (qt ? '\n[квест] ' + qt : '') + '\nПродолжай с этого места: незаконченную просьбу доделай, квест тело ведёт само.';
     } catch {}
-    const { answer, chatId } = await this.bridge.ask(into, head + text + tail, { mode: q.chatMode ?? 'fast', models: q.models || [] });
+    const { answer, chatId } = await this.bridge.ask(into, head + text + tail, { mode: q.chatMode ?? 'fast', models: q.models || [], limitPolicy: this.botCfg.limitPolicy || '' });
     this.botCfg.warmHash = hash(text);
     if (chatId !== this.botCfg.chatId) { this.sent = {}; this.sentDigest = -1; }   // новый чат ничего не знает
     this.botCfg.chatId = chatId;
@@ -684,7 +684,8 @@ class Brain {
       const q = this.cfg().qwen || {};
       const isPlan = batch.some((x) => /^\[приказ/.test(x.line) || (x.from && this.isMaster(x.from)
         && /(возьми|принеси|отнеси|отдай|собери|сходи|положи|забери|найди|построй|отведи)/i.test(x.line)));
-      const opt = { mode: isPlan ? (q.planMode ?? 'auto') : (q.chatMode ?? 'fast'), models: q.models || [] };
+      // при лимите: другой аккаунт сайта или сразу другой сайт - своё у бота или общее (аккаунты, 29.11)
+      const opt = { mode: isPlan ? (q.planMode ?? 'auto') : (q.chatMode ?? 'fast'), models: q.models || [], limitPolicy: this.botCfg.limitPolicy || '' };
       const { answer, chatId } = await this.bridge.ask(this.botCfg.chatId, msg, opt);
       if (this.bridge.lastPick) this.log(`Qwen: ${this.bridge.lastPick.model} / ${this.bridge.lastPick.mode}`);
       this.inProgress = 0;

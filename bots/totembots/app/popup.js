@@ -1,0 +1,26 @@
+// Всплывающее меню (popup.html): main.js присылает место и пункты, выбранный пункт (или ничего) уходит обратно.
+// Пункт: { id, label, sub, color, letter, on, muted, sep, title }.
+const m = document.getElementById('m');
+const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const CHECK = '<svg class="ck" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+let done = false;
+const pick = (id) => { if (done) return; done = true; window.popup.pick(id); };
+window.popup.onOpen(({ x, y, items, align }) => {
+  done = false;
+  m.innerHTML = items.map((it) => it.sep ? '<hr>' : it.title ? `<div class="t">${esc(it.title)}</div>`
+    : `<button role="menuitem" data-id="${esc(it.id)}" class="${it.on ? 'on' : ''} ${it.muted ? 'mu' : ''}">${it.color ? `<span class="av" style="background:${esc(it.color)}">${esc((it.letter || it.label || '?')[0].toUpperCase())}</span>` : ''}<span class="tx">${esc(it.label)}${it.sub ? `<div class="sub">${esc(it.sub)}</div>` : ''}</span>${it.on ? CHECK : ''}</button>`).join('');
+  m.hidden = false;
+  const w = m.offsetWidth, h = m.offsetHeight;
+  m.style.left = Math.max(4, Math.min(align === 'right' ? x - w : x, innerWidth - w - 4)) + 'px';
+  m.style.top = Math.max(4, Math.min(y, innerHeight - h - 4)) + 'px';
+  const first = m.querySelector('button'); if (first) first.focus();
+});
+m.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) pick(b.dataset.id); });
+document.addEventListener('mousedown', (e) => { if (!m.contains(e.target)) pick(null); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') pick(null);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    const bs = [...m.querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+    bs[(i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length].focus(); e.preventDefault();
+  }
+});

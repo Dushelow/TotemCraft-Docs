@@ -21,6 +21,7 @@ window.overlay.onShow(async (d) => {
   if (!d.keepStatus && !logoImg && logo.dataset.src !== d.icon) { logo.textContent = name.slice(0, 1).toUpperCase(); logo.className = 'logo'; logo.dataset.src = ''; }
   if (logoImg) placeLogo(logo, d.icon, logoImg);
   if (!d.keepStatus) { busy(false, ''); showBrowser(); }   // браузер могли сменить в «Мозгах»
+  if (d.accs) paintAccs(d.accs);
   document.querySelector('.card').classList.remove('blank'); $('shot').classList.remove('blank');
 });
 // окно спрятано (переключили на сайт со входом) - очистить, чтобы при следующем показе не мелькнул прошлый сайт
@@ -63,15 +64,27 @@ window.overlay.onStatus((t) => {
   $('status').textContent = t;
   $('status').className = /не вышло|ошибка|нужен вход/i.test(t) ? 'bad' : /готово|вошёл/i.test(t) ? 'ok' : '';
 });
-$('login').onclick = async () => {
+let accsNow = [];
+// Аккаунты, которых на сайте ещё нет: «войти как» (у них свой браузер со входом в Google - на сайте только выбрать
+// аккаунт). Есть такие - главная кнопка становится «Новый аккаунт», нет - «Войти через <браузер>» (новичок).
+function paintAccs(list) {
+  accsNow = list;
+  const E = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  $('accs').innerHTML = list.map((a) => `<button class="acc" data-acc="${E(a.id)}"><span class="av" style="background:${E(a.color)}">${E((a.label || '?')[0].toUpperCase())}</span><span class="tx">Войти как ${E(a.label)}<span class="sub">${a.sites ? `уже вошёл на ${a.sites} ${a.sites === 1 ? 'сайте' : 'сайтах'}` : 'ещё нигде не входил'}</span></span></button>`).join('');
+  $('login').className = list.length ? 'ghost' : 'pri';
+  if (!$('login').disabled) paintLogin();
+}
+async function doLogin(id) {
   busy(true, '');
-  try { const r = await window.overlay.login(site); if (r && r.ok === false) busy(false); } catch (e) { busy(false, 'не вышло: ' + e.message); }
+  try { const r = await window.overlay.login(site, id); if (r && r.ok === false) busy(false); } catch (e) { busy(false, 'не вышло: ' + e.message); }
   busy(false);
-};
+}
+$('login').onclick = () => doLogin(accsNow.length ? 'new' : '');
+$('accs').onclick = (e) => { const b = e.target.closest('[data-acc]'); if (b) doLogin(b.dataset.acc); };
 
 // главная кнопка называет браузер; «Другой браузер» - своё меню (как в «Мозгах»)
 let br = { list: [], current: '' };
-function paintLogin() { $('login').textContent = br.short ? `Войти через ${br.short}` : 'Войти через браузер'; }
+function paintLogin() { $('login').textContent = accsNow.length ? 'Новый аккаунт' : br.short ? `Войти через ${br.short}` : 'Войти через браузер'; }
 async function showBrowser(r) { br = r || await window.overlay.browsers(); if (!$('login').disabled) paintLogin(); }
 function menu(open) {
   const m = $('menu');

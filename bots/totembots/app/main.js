@@ -20,6 +20,7 @@ const { WorldMap } = require('./worldmap');
 const { Travel } = require('./travel');
 const { QwenProject, PROJECT_NAME } = require('./qwen-project');
 const { Router, PRESETS } = require('./router');
+const { Accounts } = require('./accounts');
 const { WebChat, SITES } = require('./web-chat');
 
 const PANEL_WIDTH = 440;
@@ -47,7 +48,7 @@ if (!process.env.TOTEMBOTS_CONFIG) {
   app.setPath('userData', path.join(LOCAL, 'userdata'));
 }
 
-let win, qwen, dsView, bridge, router, voice, memory, project, worldMap, travel, passCache;
+let win, qwen, dsView, bridge, router, voice, accounts, memory, project, worldMap, travel, passCache;
 // Память у каждого бота своя (22.11, владелец: «всё развести, общим - только объективное, мир»): места, люди, факты,
 // дневник, симпатии, зоны, жители - в memory/totemcraft-<ник>.json. Общие только карта мира (worldmap), тропы
 // (travel) и кэш проходимости: это рельеф, а не воспоминания. Старая общая память достаётся ботам, что уже были.
@@ -181,10 +182,13 @@ function stateForPanel() {
   return {
     host: cfg.host, port: cfg.port, masters: cfg.masters, paused: !!cfg.paused, startOnLaunch: !!cfg.startOnLaunch, features: cfg.features || {},
     running: [...live.values()].filter((l) => l.body && l.body.status !== 'off').length,
-    sites: Object.fromEntries(Object.entries(SITES).map(([k, s]) => [k, { name: s.name, logged: k === 'deepseek' || !!(cfg.webLogged || {})[k] }])),
-    siteList: siteList().map((x) => ({ id: x.id, name: x.name, logged: x.id === 'qwen' ? !!siteLogged.qwen : (siteLogged[x.id] ?? !!(cfg.webLogged || {})[x.id]),
-      busy: x.id === 'qwen' ? !!(bridge && bridge.busy) : !!(webChats[x.id] && webChats[x.id].busy),
-      captcha: x.id === 'qwen' ? !!(bridge && bridge.captcha) : false, open: x.id === 'qwen' || !!webViews[x.id], mine: !!myViews[x.id], inOrder: brainOrder().some((o) => o === x.id || o === x.id + 'web') })),
+    sites: Object.fromEntries(Object.entries(SITES).map(([k, s]) => [k, { name: s.name, logged: k === 'deepseek' || !!(accounts && accounts.ofSite(k).length) }])),
+    siteList: siteList().map((x) => { const a = accOf(x.id), k = keyOf(x.id, a); return { id: x.id, name: x.name,
+      logged: x.id === 'qwen' ? !!siteLogged.qwen : (siteLogged[k] ?? (accounts ? accounts.isLogged(x.id, a) : false)),
+      acc: a, accs: x.id === 'qwen' ? ['main'] : accounts ? accounts.ofSite(x.id) : [],
+      busy: x.id === 'qwen' ? !!(bridge && bridge.busy) : !!(webChats[k] && webChats[k].busy),
+      captcha: x.id === 'qwen' ? !!(bridge && bridge.captcha) : false, open: x.id === 'qwen' || !!webViews[k], mine: !!myViews[k], inOrder: brainOrder().some((o) => o === x.id || o === x.id + 'web') }; }),
+    accounts: accounts ? { list: accounts.list(), sites: cfg.siteAccounts || {}, active: cfg.activeAcc || {}, limitPolicy: accounts.limitPolicy() } : null,
     view,
     brains: { order: (cfg.brains && cfg.brains.order) || ['qwen', 'deepseekweb', 'kimiweb', 'glmweb', 'mistralweb', 'grokweb', 'chatgptweb', 'geminiweb', 'copilotweb', 'gemini', 'groq', 'openrouter', 'deepseek'], has: Object.fromEntries(Object.keys(PRESETS).map((k) => [k, !!((cfg.brains || {}).keys || {})[k]])),
       models: Object.fromEntries(Object.entries(PRESETS).map(([k, p]) => [k, ((cfg.brains || {}).models || {})[k] || p.model])), presets: PRESETS,
@@ -198,7 +202,7 @@ function stateForPanel() {
     bots: cfg.bots.map((b) => {
       const l = live.get(b.name);
       return { name: b.name, pick: b.pick !== false, chatMode: b.chatMode || 'normal', aliases: (b.aliases || []).join(', '),
-        attention: l && l.brain ? { ...l.brain.attn.count } : null, brain: l && l.brain && l.body && l.body.bot ? l.brain.status() : null, password: b.password, probe: b.probeText || '', persona: b.persona, gender: b.gender || '', chatId: b.chatId || '', chats: b.chats || [], combat: b.combat || 'defend', followDist: b.followDist || 3, state: l && l.body ? l.body.state() : { status: 'off' },
+        attention: l && l.brain ? { ...l.brain.attn.count } : null, brain: l && l.brain && l.body && l.body.bot ? l.brain.status() : null, password: b.password, probe: b.probeText || '', persona: b.persona, gender: b.gender || '', chatId: b.chatId || '', chats: b.chats || [], combat: b.combat || 'defend', followDist: b.followDist || 3, limitPolicy: b.limitPolicy || '', voice: b.voice || null, state: l && l.body ? l.body.state() : { status: 'off' },
         log: l ? l.log.slice(-150) : [] };
     }),
   };
@@ -284,8 +288,8 @@ async function fetchLogo(site, mode = '') {
   const have = logoOf(site), m = metaOf(site);
   if (have && !mode) return have;
   if (have && mode === 'stale' && Date.now() - (m.at || 0) < LOGO_TTL) return have;
-  const view = site === 'qwen' ? qwen : webViews[site] || myViews[site];
-  const ses = view ? view.webContents.session : session.fromPartition(x.part);
+  const view = site === 'qwen' ? qwen : webViews[keyOf(site)] || myViews[keyOf(site)];
+  const ses = view ? view.webContents.session : session.fromPartition(partOf(site));
   const { links, base } = await logoLinks(site, x, view, ses, mode === 'page');
   if (have && mode === 'page' && (!links.length || links[0] === m.url)) return have;   // адрес тот же - сеть не нужна
   // запасной /favicon.ico (мелкий) - только когда логотипа ещё нет: хороший сохранённый им не заменять (28.11:
@@ -303,7 +307,7 @@ async function fetchLogo(site, mode = '') {
       const type = imgType(buf); if (!type) continue;
       cachePut('logo', site, logos, `data:${type};base64,${buf.toString('base64')}`);
       metaPut(site, { url, etag: r.headers.get('etag') || '', modified: r.headers.get('last-modified') || '', at: Date.now() });
-      if (overlay && overlayOn && overlaySite.endsWith(':' + site)) overlay.webContents.send('overlay-show', { site, name: x.name, icon: logos[site], keepStatus: true });
+      if (overlay && overlayOn && overlaySite.includes(':' + site + ':')) overlay.webContents.send('overlay-show', { site, name: x.name, icon: logos[site], keepStatus: true });
       return logos[site];
     } catch {}
   }
@@ -340,15 +344,16 @@ async function siteShot(site) {
 // Вход на сайте: проверен (siteLogged) или, пока проверки не было, - «входил ли когда-нибудь» (cfg.webLogged).
 // Ни разу не входил - окно входа сразу, не дожидаясь проверки раз в 10 с: раньше сайт успевал показаться (28.11).
 function loggedGuess(site) {
-  if (siteLogged[site] !== undefined) return siteLogged[site];
-  if (site === 'qwen' || site === 'deepseek') return undefined;
-  return (cfg.webLogged || {})[site] ? undefined : false;
+  const a = accOf(site), k = keyOf(site, a);
+  if (siteLogged[k] !== undefined) return siteLogged[k];
+  if (site === 'qwen' || (site === 'deepseek' && a === 'main')) return undefined;
+  return accounts && accounts.isLogged(site, a) ? undefined : false;
 }
 let overlayLoaded = false;
 function overlayWanted(site) {
   // и в «Моём окне»: вход у него общий с окном бота (одна сессия сайта), без входа оно так же пустое
   return !panelFull && !!(cfg.setupDone && cfg.host) && loggedGuess(site) === false
-    && !(webChats[site] && webChats[site].busy);   // бот работает в окне (страница грузится) - это не «нет входа»
+    && !(webChats[keyOf(site)] && webChats[keyOf(site)].busy);   // бот работает в окне (страница грузится) - это не «нет входа»
 }
 // Показать окно входа - синхронно, в том же такте, что и окно сайта: раньше оно ложилось поверх после снимка
 // страницы, и сайт мелькал (28.11). Снимок под размытие и логотип приходят следом.
@@ -356,13 +361,13 @@ function updateOverlay() {
   if (!win || !qwen) return Promise.resolve();
   const site = view.site;
   if (!overlayWanted(site)) { if (overlayOn) { overlayOn = false; overlaySite = ''; layout(); try { overlay.webContents.send('overlay-hide'); } catch {} } return Promise.resolve(); }
-  const key = view.mode + ':' + site;
+  const key = view.mode + ':' + site + ':' + accOf(site);
   if (overlayOn && overlaySite === key) return Promise.resolve();
   overlayOn = true; overlaySite = key;
   const show = () => {
     if (overlaySite !== key) return;   // пока грузилось, переключили вкладку
     const x = siteOf(site);
-    overlay.webContents.send('overlay-show', { site, name: x ? x.name : site, icon: logoOf(site), shot: shotOf(site) });   // запомненные - сразу
+    overlay.webContents.send('overlay-show', { site, name: x ? x.name : site, icon: logoOf(site), shot: shotOf(site), ...overlayAccounts(site) });   // запомненные - сразу
     win.contentView.addChildView(overlay);   // поверх окна сайта
     layout();
     siteShot(site).then((shot) => { if (shot && overlaySite === key) overlay.webContents.send('overlay-show', { site, name: x ? x.name : site, icon: logoOf(site), shot, keepStatus: true }); });
@@ -371,34 +376,86 @@ function updateOverlay() {
   if (overlayLoaded) { show(); return Promise.resolve(); }
   return ensureOverlay().then(() => { overlayLoaded = true; show(); });
 }
-// сайт догрузился: проверить вход сразу (а не через 10 с) и обновить размытый снимок под окном входа
-async function siteLoaded(site) {
-  try { const v = await Promise.race([site === 'qwen' ? qwen.webContents.executeJavaScript('!!localStorage.getItem("token")') : webChat(site).loggedIn(), new Promise((r) => setTimeout(() => r(undefined), 3000))]); if (v !== undefined) siteLogged[site] = v; } catch {}
-  await updateOverlay().catch(() => {});
-  if (overlay && overlayOn && overlaySite.endsWith(':' + site)) { const shot = await siteShot(site); if (shot) overlay.webContents.send('overlay-show', { site, name: (siteOf(site) || {}).name || site, icon: logoOf(site), shot, keepStatus: true }); fetchLogo(site).catch(() => {}); }
+// Окно входа: какими аккаунтами войти. Аккаунты, что уже есть в программе, но ещё не вошли на этот сайт, - «войти
+// как»: в браузере аккаунта уже есть вход в Google, остаётся выбрать его на сайте. Новичку (один пустой аккаунт)
+// - одна кнопка «Войти через <браузер>».
+function overlayAccounts(site) {
+  if (!accounts || site === 'qwen') return { accs: [] };
+  const used = (id) => Object.values(cfg.siteAccounts || {}).filter((arr) => arr.includes(id)).length;
+  const list = accounts.list().filter((a) => !accounts.isLogged(site, a.id)).map((a) => ({ id: a.id, label: a.label, color: a.color, sites: used(a.id) }));
+  const simple = accounts.list().length === 1 && !used('main');
+  return { accs: simple ? [] : list };
 }
-ipcMain.handle('overlay-login', async (_e, site) => {
-  const r = await (site === 'qwen' ? loginQwen() : site === 'deepseek' ? loginDeepseek() : loginSite(site));
+// сайт догрузился: проверить вход сразу (а не через 10 с) и обновить размытый снимок под окном входа
+async function siteLoaded(site, a) {
+  a = accOf(site, a);
+  const k = keyOf(site, a);
+  try { const v = await Promise.race([site === 'qwen' ? qwen.webContents.executeJavaScript('!!localStorage.getItem("token")') : webChat(site, a).loggedIn(), new Promise((r) => setTimeout(() => r(undefined), 3000))]); if (v !== undefined) siteLogged[k] = v; } catch {}
+  if (a !== accOf(site)) return;   // окно не того аккаунта, что сейчас открыт у сайта
+  await updateOverlay().catch(() => {});
+  if (overlay && overlayOn && overlaySite.includes(':' + site + ':')) { const shot = await siteShot(site); if (shot) overlay.webContents.send('overlay-show', { site, name: (siteOf(site) || {}).name || site, icon: logoOf(site), shot, keepStatus: true }); fetchLogo(site).catch(() => {}); }
+}
+// Всплывающее меню поверх всего окна (popup.html): панель не может нарисовать меню поверх окон сайтов, а меню
+// аккаунта у вкладки сайта уходило бы под сайт. Прозрачный слой на всё окно, пока меню открыто.
+let popup = null, popupReady = null, popupWait = null;
+function ensurePopup() {
+  if (!popupReady) {
+    popup = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'popup-preload.js') } });
+    popup.setBackgroundColor('#00000000');
+    popupReady = popup.webContents.loadFile(path.join(__dirname, 'popup.html')).catch(() => {});
+  }
+  return popupReady;
+}
+ipcMain.on('popup-pick', (_e, id) => {
+  const [w, h] = win.getContentSize();
+  popup.setBounds({ x: w + 10, y: 0, width: w, height: h });
+  const done = popupWait; popupWait = null; if (done) done(id);
+});
+// { x, y, items, align } - координаты окна программы; ответ - id выбранного пункта или null
+ipcMain.handle('popup-menu', async (_e, d) => {
+  await ensurePopup();
+  if (popupWait) popupWait(null);
+  const [w, h] = win.getContentSize();
+  popup.setBounds({ x: 0, y: 0, width: w, height: h });
+  win.contentView.addChildView(popup);   // поверх всего, и окна входа тоже
+  popup.webContents.send('popup-open', d);
+  popup.webContents.focus();
+  return new Promise((ok) => { popupWait = ok; });
+});
+// войти на сайт: аккаунтом id, 'new' - новым аккаунтом, пусто - тем, каким сайт сейчас открыт
+ipcMain.handle('overlay-login', async (_e, site, id) => loginTo(site, id));
+async function loginTo(site, id) {
+  if (site === 'qwen') { const r = await loginQwen(); await checkLogins(); return r; }
+  const a = id === 'new' ? accounts.add().id : id || accOf(site);
+  const r = await loginSite(site, a);
+  if (r && r.ok) { accounts.setActive(site, a); showView(view.mode, view.site); }
   await checkLogins();
   return r;
-});
+}
 
 // Окна лежат друг на друге: показанное - сверху, остальные продолжают работать (бот отвечает и в скрытом окне).
 // «Моё окно» сайта - отдельная страница с тем же входом: там владелец меняет настройки, голос, пишет сам, а бот
 // туда не заходит. Создаётся при первом открытии.
+// Окна сайтов - по аккаунтам (accounts.js): ключ окна - сайт у «Основного», сайт~аккаунт у остальных.
+// Без аккаунта в вызове - аккаунт, которым сайт сейчас открыт (активный). Qwen - пока один аккаунт («Основной»).
+const accOf = (site, a) => (site === 'qwen' ? 'main' : a || (accounts ? accounts.active(site) : 'main'));
+const keyOf = (site, a) => (accounts ? accounts.key(site, accOf(site, a)) : site);
+const partOf = (site, a) => (site === 'qwen' ? 'persist:qwen' : accounts ? accounts.part(site, accOf(site, a)) : 'persist:' + site);
 const myViews = {};
-function myView(site) {
-  if (myViews[site]) return myViews[site];
+function myView(site, a) {
+  a = accOf(site, a);
+  const k = keyOf(site, a);
+  if (myViews[k]) return myViews[k];
   const x = siteOf(site);
-  const ses = session.fromPartition(x.part);
+  const ses = session.fromPartition(partOf(site, a));
   const v = new WebContentsView({ webPreferences: { session: ses } });
   win.contentView.addChildView(v, 0);
   v.webContents.loadURL(x.home);
   v.webContents.on('page-favicon-updated', () => setFavicon(site));
-  v.webContents.on('did-finish-load', () => setTimeout(() => siteLoaded(site), 800));
+  v.webContents.on('did-finish-load', () => setTimeout(() => siteLoaded(site, a), 800));
   rejectCookies(v.webContents);
   v.webContents.setWindowOpenHandler(() => ({ action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 700, webPreferences: { session: ses } } }));
-  myViews[site] = v;
+  myViews[k] = v;
   layout();
   return v;
 }
@@ -408,8 +465,8 @@ function showView(mode, site) {
   mode = mode === 'mine' ? 'mine' : 'work';
   // та же вкладка ещё раз (нажимают подряд) - ничего не трогать: раньше окно входа пряталось и показывалось
   // заново, и мерцало всё (28.11)
-  if (view.mode === mode && view.site === site && win.contentView.children.includes(viewOf(mode, site))) return view;
-  view = { mode, site };
+  if (view.mode === mode && view.site === site && view.acc === accOf(site) && win.contentView.children.includes(viewOf(mode, site))) return view;
+  view = { mode, site, acc: accOf(site) };
   win.contentView.addChildView(viewOf(view.mode, site));   // уже добавленное окно переносится наверх
   if (overlayOn && overlayWanted(site)) {
     // с сайта без входа на другой без входа: окно входа не прятать, а сразу поверх с новым содержимым
@@ -424,7 +481,7 @@ function showView(mode, site) {
 }
 // старые названия вкладок: bot - окно бота Qwen, mine - моё окно Qwen, имя сайта - окно бота на сайте
 function showTab(name) { return name === 'mine' ? showView('mine', 'qwen') : showView('work', name === 'bot' ? 'qwen' : name); }
-function openMine(url) { showView('mine', 'qwen'); myViews.qwen.webContents.loadURL(url); }
+function openMine(url) { showView('mine', 'qwen'); myView('qwen').webContents.loadURL(url); }
 function brainOrder() { return (cfg.brains && cfg.brains.order) || ['deepseekweb', 'geminiweb', 'arenaweb', 'qwen']; }
 // вошёл ли владелец на сайтах (по окнам бота, которые уже открыты)
 async function checkLogins() {
@@ -432,7 +489,7 @@ async function checkLogins() {
   // и окно входа поверх сайта не появлялось (28.11)
   const within = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(undefined), ms))]);
   try { if (qwen) { const v = await within(qwen.webContents.executeJavaScript('!!localStorage.getItem("token")'), 3000); if (v !== undefined) siteLogged.qwen = v; } } catch {}
-  await Promise.all(Object.keys(webViews).map(async (id) => { try { const v = await within(webChat(id).loggedIn(), 3000); if (v !== undefined) siteLogged[id] = v; } catch {} }));
+  await Promise.all(Object.entries(viewInfo).map(async ([k, x]) => { try { const v = await within(webChat(x.site, x.acc).loggedIn(), 3000); if (v !== undefined) siteLogged[k] = v; } catch {} }));
   updateOverlay().catch(() => {});
 }
 setInterval(checkLogins, 10000);
@@ -440,8 +497,9 @@ setTimeout(() => { if (app.isReady()) try { ensureOverlay(); } catch {} }, 3000)
 // сайты, где владелец уже входил, открыть заранее в фоне по одному: первое нажатие на вкладку - сразу готовая
 // страница, а не загрузка с нуля (28.11). Без входа сайты не грузим заранее: их всё равно закрывает окно входа
 setTimeout(() => {
-  const ids = Object.keys(cfg.webLogged || {}).filter((id) => cfg.webLogged[id] && SITES[id] && !webViews[id]);
-  ids.forEach((id, i) => setTimeout(() => { try { if (win && !webViews[id]) webView(id); } catch {} }, i * 1500));
+  // окно активного аккаунта каждого сайта со входом (остальные аккаунты - когда понадобятся: лимит, переключение)
+  const ids = Object.keys(cfg.siteAccounts || {}).filter((id) => SITES[id] && accounts.ofSite(id).length && !webViews[keyOf(id)]);
+  ids.forEach((id, i) => setTimeout(() => { try { if (win && !webViews[keyOf(id)]) webView(id); } catch {} }, i * 1500));
 }, 6000);
 setTimeout(checkLogins, 2500);   // сразу после загрузки страниц, а не через 10 с («сайты загрузились, а пишет - нет мозгов»)
 
@@ -456,28 +514,33 @@ const COOKIE_REJECT = `(() => { if (window.__tbCk) return; window.__tbCk = 1;
   if (go()) return; const mo = new MutationObserver(() => { if (go()) mo.disconnect(); });
   mo.observe(document.documentElement, { childList: true, subtree: true }); setTimeout(() => mo.disconnect(), 30000); })()`;
 const rejectCookies = (wc) => wc.on('did-finish-load', () => wc.executeJavaScript(COOKIE_REJECT).catch(() => {}));
-const webViews = {}, webChats = {};
-function webView(site) {
-  if (webViews[site]) return webViews[site];
-  const ses = session.fromPartition('persist:' + site);
-  ses.setUserAgent((cfg.siteUA && cfg.siteUA[site]) || CHROME_UA);
+const webViews = {}, webChats = {}, viewInfo = {};   // viewInfo: ключ окна -> { site, acc }
+function webView(site, a) {
+  a = accOf(site, a);
+  const k = keyOf(site, a);
+  if (webViews[k]) return webViews[k];
+  const ses = session.fromPartition(partOf(site, a));
+  ses.setUserAgent((cfg.siteUA && cfg.siteUA[k]) || CHROME_UA);
   const v = new WebContentsView({ webPreferences: { session: ses, backgroundThrottling: false } });
   win.contentView.addChildView(v, 0);
   v.webContents.setAudioMuted(true);
   v.webContents.loadURL(SITES[site].home);
   v.webContents.on('page-favicon-updated', () => setFavicon(site));
-  v.webContents.on('did-finish-load', () => setTimeout(() => siteLoaded(site), 800));   // SPA дорисовывает поле ввода
+  v.webContents.on('did-finish-load', () => setTimeout(() => siteLoaded(site, a), 800));   // SPA дорисовывает поле ввода
   rejectCookies(v.webContents);
   v.webContents.setWindowOpenHandler(() => ({ action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 700, webPreferences: { session: ses } } }));
-  webViews[site] = v;
+  webViews[k] = v; viewInfo[k] = { site, acc: a };
   layout();
   return v;
 }
-function webChat(site) {
-  if (webChats[site]) return webChats[site];
-  const w = new WebChat(webView(site).webContents, site, (t) => { try { loginStatus(t); } catch {} });
-  w.inUse = () => view.mode === 'work' && view.site === site;
-  return (webChats[site] = w);
+function webChat(site, a) {
+  a = accOf(site, a);
+  const k = keyOf(site, a);
+  if (webChats[k]) return webChats[k];
+  const w = new WebChat(webView(site, a).webContents, site, (t) => { try { loginStatus(t); } catch {} });
+  w.acc = a;
+  w.inUse = () => view.mode === 'work' && view.site === site && accOf(site) === a;
+  return (webChats[k] = w);
 }
 
 function createWindow() {
@@ -498,6 +561,7 @@ function createWindow() {
   qwen.webContents.loadURL(QWEN_URL);
   qwen.webContents.setAudioMuted(true);   // сайт сам не звучит: голос идёт только туда, где выбрано в «Голосе»
   bridge = new QwenBridge(qwen.webContents);
+  accounts = new Accounts(() => cfg, saveCfg, app.getPath('userData'));
   bridge.birthYear = () => cfg.birthYear || '';
   // мозги по очереди: Qwen-сайт и нейросети по ключу (router.js)
   // DeepSeek и другие сайты: у каждого своё окно со своим входом (под окном бота; показать - вкладка сайта).
@@ -526,7 +590,15 @@ function createWindow() {
   };
   bridge.onAttention = (t) => { for (const name of live.keys()) logTo(name, t); loginStatus(t); };
   router.onAttention = bridge.onAttention;
-  router.webFor = (site) => (site === 'deepseek' || (cfg.webLogged || {})[site]) && SITES[site] ? webChat(site) : null;
+  // сайт как мозг - только аккаунтом, которым на нём вошли (DeepSeek «Основной» - как раньше, всегда)
+  router.webFor = (site, a = 'main') => SITES[site] && ((site === 'deepseek' && a === 'main') || accounts.isLogged(site, a)) ? webChat(site, a) : null;
+  // аккаунты сайта: активный первым, дальше по порядку входа
+  router.accountsFor = (site) => {
+    const on = accounts.ofSite(site), act = accounts.active(site);
+    const ids = on.length ? [act, ...on.filter((x) => x !== act)].filter((x) => on.includes(x)) : ['main'];
+    return ids.map((id) => ({ id, label: (accounts.get(id) || {}).label || id }));
+  };
+  router.limitPolicy = () => accounts.limitPolicy();
 
   // Вход через Google открывается всплывающим окном: в том же профиле, чтобы вход сохранился.
   qwen.webContents.setWindowOpenHandler(() => ({
@@ -642,13 +714,50 @@ ipcMain.handle('view-show', (_e, { mode, site }) => showView(mode, site));
 ipcMain.handle('view-nav', (_e, what) => {
   const wc = viewOf(view.mode, view.site).webContents;
   // окно бота, пока он там работает, не перезагружать - сорвётся ответ
-  if (view.mode === 'work' && ((view.site === 'qwen' && bridge.busy) || (webChats[view.site] && webChats[view.site].busy))) return 'бот сейчас работает в этом окне - подождите';
+  if (view.mode === 'work' && ((view.site === 'qwen' && bridge.busy) || (webChats[keyOf(view.site)] && webChats[keyOf(view.site)].busy))) return 'бот сейчас работает в этом окне - подождите';
   if (what === 'back' && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
   else if (what === 'home') wc.loadURL(siteOf(view.site).home);
   else if (what === 'reload') wc.reload();
   return '';
 });
-ipcMain.handle('site-login', (_e, site) => (site === 'qwen' ? loginQwen() : site === 'deepseek' ? loginDeepseek() : loginSite(site)));
+ipcMain.handle('site-login', (_e, site, id) => loginTo(site, id));
+
+// --- аккаунты (accounts.js): панель - раздел «Аккаунты», значок аккаунта у вкладки сайта, окно входа
+ipcMain.handle('acc-add', (_e, label) => accounts.add(label || ''));
+ipcMain.handle('acc-rename', (_e, { id, label }) => accounts.rename(id, label));
+ipcMain.handle('acc-browser', (_e, { id, exe }) => accounts.setBrowser(id, exe && fs.existsSync(exe) ? exe : ''));
+// удалить аккаунт: его окна сайтов закрываются, входы (профиль браузера и сессии окон) стираются с диска
+ipcMain.handle('acc-remove', async (_e, id) => {
+  if (id === 'main' || !accounts.get(id)) return false;
+  for (const [k, x] of Object.entries(viewInfo)) if (x.acc === id) { try { win.contentView.removeChildView(webViews[k]); webViews[k].webContents.close(); } catch {} delete webViews[k]; delete webChats[k]; delete viewInfo[k]; delete siteLogged[k]; }
+  for (const k of Object.keys(myViews)) if (k.endsWith('~' + id)) { try { win.contentView.removeChildView(myViews[k]); myViews[k].webContents.close(); } catch {} delete myViews[k]; }
+  for (const site of Object.keys(SITES)) { try { await session.fromPartition(accounts.part(site, id)).clearStorageData(); } catch {} }
+  try { fs.rmSync(path.join(app.getPath('userData'), 'accounts', id), { recursive: true, force: true }); } catch {}
+  accounts.remove(id);
+  showView(view.mode, view.site);
+  return true;
+});
+// какой аккаунт у сайта открыт и думает первым
+ipcMain.handle('acc-use', (_e, { site, id }) => { if (accounts.get(id)) { accounts.setActive(site, id); if (view.site === site) showView(view.mode, site); } return accOf(site); });
+// выйти аккаунтом с сайта (вход в программе забывается; браузер аккаунта не трогаем)
+ipcMain.handle('acc-forget', async (_e, { site, id }) => {
+  accounts.markLogged(site, id, false);
+  try { await session.fromPartition(accounts.part(site, id)).clearStorageData(); } catch {}
+  delete siteLogged[accounts.key(site, id)];
+  if (view.site === site) { view.acc = ''; showView(view.mode, site); }
+  return true;
+});
+// открыть браузер аккаунта (добавить туда аккаунты Google, войти куда-то самому): без ожидания входа
+ipcMain.handle('acc-open', (_e, id) => {
+  const a = accounts.get(id); if (!a) return false;
+  const exe = a.browser || cfg.browserPath || findChrome();
+  if (!exe) return false;
+  const dir = accounts.profileDir(id);
+  const gecko = /firefox|zen|librewolf|waterfox|floorp/i.test(path.basename(exe));
+  require('child_process').spawn(exe, gecko ? ['-profile', dir + '-firefox', '-no-remote', 'https://accounts.google.com/'] : [`--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', 'https://accounts.google.com/'], { detached: true, stdio: 'ignore' }).unref();
+  return true;
+});
+ipcMain.handle('limit-policy', (_e, p) => { accounts.setLimitPolicy(p); return accounts.limitPolicy(); });
 ipcMain.handle('qwen-state', async () => {
   try {
     return await qwen.webContents.executeJavaScript('({ url: location.href, loggedIn: !!localStorage.getItem("token") })');
@@ -824,6 +933,9 @@ ipcMain.handle('bot-skin', async (_e, url) => {
   if (skinCache.has(url)) return skinCache.get(url);
   try { const r = await fetch(url); if (!r.ok) return ''; const d = 'data:image/png;base64,' + Buffer.from(await r.arrayBuffer()).toString('base64'); skinCache.set(url, d); return d; } catch { return ''; }
 });
+// бот: при лимите - своё правило ('' - как в общих настройках, 'account', 'site'); голос - свой или общий
+ipcMain.handle('bot-limit', (_e, { name, policy }) => { const b = cfg.bots.find((x) => x.name === name); if (b) { b.limitPolicy = ['account', 'site'].includes(policy) ? policy : ''; saveCfg(); } return b ? b.limitPolicy : ''; });
+ipcMain.handle('bot-voice', (_e, { name, voice: v }) => { const b = cfg.bots.find((x) => x.name === name); if (b) { b.voice = v && v.provider ? { provider: String(v.provider), voice: String(v.voice || '') } : null; saveCfg(); } return b ? b.voice : null; });
 ipcMain.handle('bot-quiet', (_e, { name, on }) => {
   const b = cfg.bots.find((x) => x.name === name); if (!b) return false;
   b.quiet = !!on; saveCfg();
@@ -1038,51 +1150,43 @@ ipcMain.handle('bot-chat', (_e, name) => {
 ipcMain.handle('site-login-chrome', (_e, site) => loginSite(site));
 // Вход через Chrome - каждый раз чистый профиль (22.11: Google сразу входил прежним аккаунтом, другой не выбрать).
 // Прежний профиль - в .old (на случай отката), старый .old убирается.
-function freshProfile(dir) {
-  try { fs.rmSync(dir + '.old', { recursive: true, force: true }); } catch {}
-  try { if (fs.existsSync(dir)) fs.renameSync(dir, dir + '.old'); } catch {}
-  return dir;
-}
-async function loginSite(site) {
+/**
+ * Вход на сайт аккаунтом a через его постоянный профиль браузера (accounts.js): Google и сайты, куда уже входили в
+ * этом профиле, не просят входа заново. Куки и localStorage - в окно сайта этого аккаунта. Аккаунт с именем
+ * «Аккаунт N» получает имя по почте Google, в которую вошли в его браузере.
+ */
+async function loginSite(site, a) {
+  a = a || accOf(site);
   const status = (t) => { loginStatus(t); try { fs.mkdirSync(path.join(LOCAL, 'logs'), { recursive: true }); fs.appendFileSync(path.join(LOCAL, 'logs', 'login.log'), new Date().toISOString() + ' ' + t + String.fromCharCode(10)); } catch {} };
   if (!SITES[site]) return { ok: false };
+  const acc = accounts.get(a) || {};
   try {
-    const { cookies, token, ua } = await loginViaChrome(freshProfile(path.join(app.getPath('userData'), 'chrome-login-' + site)), status, site);
-    const v = webView(site), ses = v.webContents.session;
-    cfg.siteUA = { ...(cfg.siteUA || {}), [site]: ua || '' }; saveCfg();
+    const { cookies, token, ua, google } = await loginViaChrome(accounts.profileDir(a), status, site, { keep: true, exe: acc.browser || '' });
+    const k = keyOf(site, a), v = webView(site, a), ses = v.webContents.session;
+    cfg.siteUA = { ...(cfg.siteUA || {}), [k]: ua || '' }; saveCfg();
     ses.setUserAgent(ua || CHROME_UA);
     await importCookies(ses, cookies);
     await v.webContents.loadURL(SITES[site].home);
-    try { const ls = JSON.parse(token); for (const [k, val] of Object.entries(ls)) await v.webContents.executeJavaScript(`localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(val)})`); } catch {}
+    if (site === 'deepseek') await v.webContents.executeJavaScript(`localStorage.setItem("userToken", ${JSON.stringify(token)})`).catch(() => {});
+    else { try { const ls = JSON.parse(token); for (const [kk, val] of Object.entries(ls)) await v.webContents.executeJavaScript(`localStorage.setItem(${JSON.stringify(kk)}, ${JSON.stringify(val)})`); } catch {} }
     await v.webContents.loadURL(SITES[site].home);
-    cfg.webLogged = { ...(cfg.webLogged || {}), [site]: true }; saveCfg();
+    accounts.markLogged(site, a, true);
+    if (acc.auto && google && google[0]) accounts.rename(a, google[0].email);
     // 23.11: вошёл в DeepSeek, пока Qwen без лимитов - а бот так и сидел на Qwen до перезапуска; после перезапуска
     // DeepSeek начал «снова в игре» в пустом чате без вводной
-    try { if (router) { router.rest[site + 'web'] = 0; for (const ch of router.chats.values()) if (ch.webIds) delete ch.webIds[site + 'web']; router.log(`${SITES[site].name}: вход есть - можно сразу, старый чат сайта забыт`); } } catch {}
+    const bid = a === 'main' ? site + 'web' : `${site}web~${a}`;
+    try { if (router) { router.rest[bid] = 0; for (const ch of router.chats.values()) if (ch.webIds) delete ch.webIds[bid]; router.log(`${SITES[site].name} (${(accounts.get(a) || {}).label}): вход есть - можно сразу`); } } catch {}
     status(`Готово: ${SITES[site].name} вошёл в программе`); win.focus();
     return { ok: true };
   } catch (e) { status(`${SITES[site].name}: не вышло - ${e.message}`); return { ok: false, error: e.message }; }
 }
-// вошли прямо во вкладке сайта - отметить вручную
-ipcMain.handle('site-mark-logged', (_e, site) => { if (SITES[site]) { cfg.webLogged = { ...(cfg.webLogged || {}), [site]: true }; saveCfg(); } return true; });
+// вошли прямо во вкладке сайта - отметить вручную (аккаунт, которым сайт открыт)
+ipcMain.handle('site-mark-logged', (_e, site) => { if (SITES[site]) accounts.markLogged(site, accOf(site), true); return true; });
 ipcMain.handle('site-test', async (_e, site) => { try { const r = await webChat(site).ask('', 'Это проверка связи. Ответь одним словом: работает'); return 'ответ: ' + String(r.answer).slice(0, 80); } catch (e) { return 'ошибка: ' + e.message; } });
 
 // Вход в DeepSeek через настоящий Chrome (встроенное окно Google не пускает): куки и userToken - в окно DeepSeek
-ipcMain.handle('deepseek-login-chrome', () => loginDeepseek());
-async function loginDeepseek() {
-  const status = (t) => { loginStatus(t); try { fs.mkdirSync(path.join(LOCAL, 'logs'), { recursive: true }); fs.appendFileSync(path.join(LOCAL, 'logs', 'login.log'), new Date().toISOString() + ' ' + t + String.fromCharCode(10)); } catch {} };
-  try {
-    const { cookies, token } = await loginViaChrome(freshProfile(path.join(app.getPath('userData'), 'chrome-login-deepseek')), status, 'deepseek');
-    const ds = dsView.webContents.session;
-    await importCookies(ds, cookies);
-    await dsView.webContents.loadURL(SITES.deepseek.home);
-    await dsView.webContents.executeJavaScript(`localStorage.setItem("userToken", ${JSON.stringify(token)})`);
-    await dsView.webContents.loadURL(SITES.deepseek.home);
-    status('Готово: DeepSeek вошёл в программе');
-    win.focus();
-    return { ok: true };
-  } catch (e) { status('DeepSeek: не вышло - ' + e.message); return { ok: false, error: e.message }; }
-}
+// DeepSeek входит так же, как остальные сайты (аккаунты, 29.11)
+ipcMain.handle('deepseek-login-chrome', () => loginTo('deepseek'));
 
 // Вход через настоящий Chrome: забираем куки и token Qwen в профиль программы.
 const SAME_SITE = { Strict: 'strict', Lax: 'lax', None: 'no_restriction' };
@@ -1107,7 +1211,7 @@ ipcMain.handle('qwen-login-chrome', () => loginQwen());
 async function loginQwen() {
   const status = (t) => { loginStatus(t); try { fs.mkdirSync(path.join(LOCAL, 'logs'), { recursive: true }); fs.appendFileSync(path.join(LOCAL, 'logs', 'login.log'), new Date().toISOString() + ' ' + t + String.fromCharCode(10)); } catch {} };
   try {
-    const { cookies, token, ua } = await loginViaChrome(freshProfile(path.join(app.getPath('userData'), 'chrome-login')), status);
+    const { cookies, token, ua } = await loginViaChrome(accounts.profileDir('main'), status, 'qwen', { keep: true });
     const qs = qwen.webContents.session;
     // вход из Firefox: сайт привязал его к браузеру - представляться тем же Firefox (23.11 у друга: через 17 мин Qwen
     // перестал принимать сообщения, «Сетевая ошибка»); вход из Chrome - обычный Chrome

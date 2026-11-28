@@ -44,6 +44,19 @@
   button:hover { background: var(--hover); }
   button:active { transform: translateY(1px); }
   button.pri { background: var(--acc); color: #fff; } button.pri:hover { background: #6a6ff0; }
+  /* аккаунты: значок у вкладки сайта, строки раздела «Аккаунты», кружки аккаунтов у сайтов */
+  .accpill { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; max-width: 170px; padding: 0 8px 0 3px; border-radius: 999px; background: var(--surface); color: var(--text); border: 1px solid var(--line-2); font-weight: 500; }
+  .accpill:hover { background: var(--hover); }
+  .accpill .tx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .av { flex: none; width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-size: 11px; font-weight: 600; }
+  .av.lg { width: 32px; height: 32px; font-size: 14px; }
+  .accrow { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) 0; border-bottom: 1px solid var(--line); }
+  .accrow:last-child { border-bottom: 0; }
+  .accrow .nm { font-weight: 500; }
+  .accrow input { height: 28px; }
+  .accs { display: inline-flex; gap: 2px; margin-left: 6px; vertical-align: middle; }
+  .accs .av { width: 18px; height: 18px; font-size: 9px; }
+  #nav button.icon { flex: 0 0 auto; padding: 0 10px; }
   /* строка настройки: подпись слева, выбор справа, своё меню (меню Windows выглядело чужим, 28.11) */
   .setrow { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s2) 0; margin-bottom: var(--s3); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
   .setrow > span { color: var(--text); }
@@ -106,8 +119,8 @@
   .ctx .field { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 0 0 10px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r1); color: var(--text-2); font-size: var(--f-xs); }
   .ctx .field select { height: 30px; border: 0; background: transparent; padding: 0 6px; box-shadow: none; }
   #srvChip { padding-right: 10px; cursor: pointer; } #srvChip b { color: var(--text); font-weight: 600; }
-  nav#nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; margin-top: var(--s3); padding: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r2); }
-  nav#nav button { height: 32px; background: none; color: var(--text-2); border-radius: 7px; font-size: var(--f-sm); position: relative; }
+  nav#nav { display: flex; gap: 2px; margin-top: var(--s3); padding: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r2); }
+  nav#nav button { flex: 1 1 auto; min-width: 0; padding: 0 6px; gap: 5px; height: 32px; background: none; color: var(--text-2); border-radius: 7px; font-size: var(--f-sm); position: relative; }
   nav#nav button:hover { color: var(--text); background: var(--surface); }
   nav#nav button.on { background: var(--surface-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-2); }
   nav .badge { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--bad); color: #fff; font-size: 10.5px; font-weight: 700; line-height: 16px; }
@@ -371,12 +384,14 @@
 
 <div id="strip">
   <div class="r1">
-    <div class="seg" id="modeSeg" title="«Окно бота» - сайт, через который думает бот (смотреть можно, мешать нельзя). «Моё окно» - тот же сайт для вас: писать самому, менять настройки">
-      <button data-mode="work"><i data-i="bot" data-s="14"></i>Окно бота</button><button data-mode="mine"><i data-i="user" data-s="14"></i>Моё окно</button>
+    <div class="seg" id="modeSeg" title="«Бот» - окно, через которое думает бот (смотреть можно, мешать нельзя). «Я» - тот же сайт для вас: писать самому, менять настройки">
+      <button data-mode="work"><i data-i="bot" data-s="14"></i>Бот</button><button data-mode="mine"><i data-i="user" data-s="14"></i>Я</button>
     </div>
+    <button id="accPill" class="accpill" title="Каким аккаунтом открыт этот сайт" hidden></button>
     <button id="tabsLeft" class="quiet icon tabarr" aria-label="Листать сайты влево" title="Листать влево"><i data-i="chevron-left" data-s="16"></i></button>
     <div id="siteTabs"></div>
     <button id="tabsRight" class="quiet icon tabarr" aria-label="Листать сайты вправо" title="Листать вправо"><i data-i="chevron-right" data-s="16"></i></button>
+    <button id="moreSites" class="quiet icon" aria-label="Другие сайты" title="Другие сайты"><i data-i="plus" data-s="16"></i></button>
     <div id="nav2">
       <button id="navBack" class="quiet icon" title="Назад" aria-label="Назад"><i data-i="arrow-left"></i></button>
       <button id="navReload" class="quiet icon" title="Обновить страницу" aria-label="Обновить страницу"><i data-i="rotate-cw"></i></button>
@@ -399,15 +414,16 @@
     </div>
     <div class="ctx">
       <div class="field" id="srvChip" title="Сервер, на который заходят боты. Нажмите, чтобы сменить"></div>
-      <div class="field grow" title="Каким мозгом думает бот. Авто - по порядку из раздела «Мозги», при лимите или сбое сам переходит к следующему">
+      <div class="field grow" title="Каким мозгом думает бот. Авто - по порядку из раздела «Нейросети», при лимите или сбое сам переходит к следующему">
         <i data-i="cpu" data-s="14"></i><span>Мозг</span><select id="pinSel"></select>
       </div>
     </div>
     <nav id="nav">
       <button data-sec="bots" class="on"><i data-i="bot"></i>Боты</button>
-      <button data-sec="brains"><i data-i="brain"></i>Мозги<span class="badge" id="brainsBadge" style="display:none"></span></button>
+      <button data-sec="brains"><i data-i="brain"></i>Нейросети<span class="badge" id="brainsBadge" style="display:none"></span></button>
+      <button data-sec="accounts"><i data-i="users"></i>Аккаунты</button>
       <button data-sec="voice"><i data-i="audio-lines"></i>Голос</button>
-      <button data-sec="settings"><i data-i="settings"></i>Настройки</button>
+      <button data-sec="settings" class="icon" title="Настройки" aria-label="Настройки"><i data-i="settings"></i></button>
     </nav>
   </header>
 
@@ -449,7 +465,6 @@
       </div>
       <div class="card">
         <h2 style="display:flex;align-items:center;gap:8px"><i data-i="globe"></i>Сайты нейросетей</h2>
-        <div class="setrow"><span>Браузер для входа</span><button id="browserBtn" class="pick" aria-haspopup="menu" aria-expanded="false"><span>...</span><i data-i="chevron-down" data-s="14"></i></button><div id="browserMenu" class="pop" role="menu" hidden></div></div>
         <div id="siteList"></div>
       </div>
       <details class="card more">
@@ -469,6 +484,26 @@
         <input id="brainOrder" type="hidden"><div id="brainOrderList" style="display:flex;flex-direction:column;gap:4px"></div>
         <div id="brainsNow" class="muted" style="margin-top:var(--s2)"></div>
       </details>
+    </section>
+
+    <!-- АККАУНТЫ -->
+    <section id="sec-accounts">
+      <div class="card">
+        <h2><i data-i="users"></i>Аккаунты</h2>
+        <p class="lead">У каждого аккаунта свой браузер и свои входы. В Google входите один раз, на других сайтах просто выбираете его.</p>
+        <div id="accList"></div>
+        <div class="row" style="margin-top:var(--s3)"><button id="accAdd" class="ghost"><i data-i="user-plus" data-s="14"></i>Новый аккаунт</button></div>
+      </div>
+      <div class="card">
+        <h2><i data-i="repeat"></i>Когда сайт упёрся в лимит</h2>
+        <div class="seg" id="limitSeg"><button data-v="account">Другой аккаунт этого сайта</button><button data-v="site">Сразу другой сайт</button></div>
+        <p class="muted" style="margin:6px 0 0">У бота можно задать своё - в его карточке, «Мозг и голос».</p>
+      </div>
+      <div class="card">
+        <h2><i data-i="globe"></i>Браузер</h2>
+        <div class="setrow"><span>Браузер для входа</span><button id="browserBtn" class="pick" aria-haspopup="menu" aria-expanded="false"><span>...</span><i data-i="chevron-down" data-s="14"></i></button><div id="browserMenu" class="pop" role="menu" hidden></div></div>
+        <p class="muted" style="margin:0">У аккаунта может быть свой браузер - в меню аккаунта.</p>
+      </div>
     </section>
 
     <!-- ГОЛОС -->

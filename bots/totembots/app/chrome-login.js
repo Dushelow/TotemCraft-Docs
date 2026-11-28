@@ -72,10 +72,29 @@ async function sitePage(url) {
  * Открывает Chrome и ждёт входа. onStatus(text) - что показать в панели.
  * Возвращает { cookies, token }. Таймаут 10 минут.
  */
-async function loginViaChrome(profileDir, onStatus, siteId = 'qwen') {
+/** Почты аккаунтов Google, в которые вошли в этом Chrome (для имени аккаунта программы). [] - нет или не вышло. */
+async function googleAccounts() {
+  try {
+    const t = await (await fetch(`http://127.0.0.1:${PORT}/json/new?https://accounts.google.com/ListAccounts?gpsia=1&source=ChromiumBrowser&json=standard`, { method: 'PUT' })).json();
+    await sleep(2500);
+    const c = await cdp(t.webSocketDebuggerUrl);
+    try {
+      const r = await c.send('Runtime.evaluate', { expression: 'document.body ? document.body.innerText : ""', returnByValue: true });
+      const j = JSON.parse(r.result.value || '[]');
+      return (j[1] || []).filter((x) => x && x[3]).map((x) => ({ name: x[2] || '', email: x[3] }));
+    } finally { c.close(); fetch(`http://127.0.0.1:${PORT}/json/close/${t.id}`).catch(() => {}); }
+  } catch { return []; }
+}
+
+/**
+ * opts.exe - браузер аккаунта; opts.keep - профиль постоянный (аккаунты, 29.11): вход, что уже есть в нём, берётся
+ * сразу (окно браузера мелькнёт и закроется), а не «выйдите и войдите заново».
+ */
+async function loginViaChrome(profileDir, onStatus, siteId = 'qwen', opts = {}) {
   const S = SITES[siteId];
-  const own = process.env.TOTEMBOTS_BROWSER;   // браузер, выбранный вручную в «Мозгах»
+  const own = opts.exe || process.env.TOTEMBOTS_BROWSER;   // браузер аккаунта или общий («Браузер для входа»)
   if (own && fs.existsSync(own) && (isGecko(own) || (listBrowsers().find((b) => b.exe === own) || {}).gecko)) return loginViaFirefox(profileDir + '-firefox', onStatus, S, own);
+  const keep = !!opts.keep;
   const exe = own && fs.existsSync(own) ? own : findChrome();
   if (!exe) { if (findFirefox()) return loginViaFirefox(profileDir + '-firefox', onStatus, S); throw new Error('браузер не найден: нажмите «Выбрать браузер» в разделе «Мозги» и укажите chrome.exe или firefox.exe'); }
   // свой профиль входа без навязчивых окон Chrome (28.11, владелец): «Sign in to Chrome?», предложение войти в сам
@@ -111,15 +130,16 @@ async function loginViaChrome(profileDir, onStatus, siteId = 'qwen') {
         const r = await c.send('Runtime.evaluate', { expression: S.ready, returnByValue: true });
         const token = r.result && r.result.value;
         if (first === undefined) {
-          first = token || '';
+          first = keep ? '' : token || '';
           if (first) { onStatus(`В Chrome уже есть вход в ${S.name}. Чтобы сменить аккаунт - выйдите там и войдите в другой; окно закроется само. Менять не нужно - просто закройте Chrome`); continue; }
         }
         if (!token || token === first) { seen = 0; continue; }
         // вход подтверждён дважды подряд (2 с): страница могла на миг показать поле ввода до окна входа
         if (++seen < 2) continue;
         const { cookies } = await c.send('Network.getCookies', S.all ? {} : { urls: [S.url] });
+        const google = await googleAccounts();
         onStatus('Вход получен, закрываю Chrome');
-        return { cookies, token };
+        return { cookies, token, google };
       } finally {
         c.close();
       }
@@ -240,4 +260,4 @@ async function loginViaFirefox(profileDir, onStatus, S, exe) {
   } finally { proc.kill(); }
 }
 
-module.exports = { loginViaChrome, findChrome: () => findChrome() || findFirefox(), listBrowsers, SITES };
+module.exports = { loginViaChrome, findChrome: () => findChrome() || findFirefox(), listBrowsers, SITES, PORT };
