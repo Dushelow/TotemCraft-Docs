@@ -279,6 +279,7 @@
   .sp-view { display: flex; flex-direction: column; min-width: 0; }
   .sp-bar { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 12px; border-bottom: 1px solid var(--line); flex: none; }
   .sp-view .sp-bar:last-child { border-bottom: 0; border-top: 1px solid var(--line); }
+  #schemPane .seg { flex-wrap: nowrap; flex: none; }
   #schemPane .seg button { height: 24px; min-height: 24px; padding: 0 10px; border: 0; }
   .sp-canvas { position: relative; flex: 1; min-height: 0; background: var(--surface); }
   .sp-canvas canvas { width: 100%; height: 100%; display: block; cursor: grab; outline: none; }
@@ -725,11 +726,12 @@
     <div class="sp-bar">
       <div class="seg" id="spMode"><button data-m="orbit" class="on" title="Мышь - вращать, колесо - ближе, Shift - сдвиг">Вокруг</button><button data-m="fly" title="WASD, пробел и Shift - лететь, мышь - смотреть">Полёт</button><button data-m="slice" title="Смотреть слой за слоем">Срез</button></div>
       <div class="seg" id="spWhere" title="Схема отдельно или примерка на месте в мире"><button data-w="schem" class="on">Схема</button><button data-w="fit">На месте</button></div>
-      <span class="grow"></span><span class="sp-meta" id="spDims"></span>
+      <span class="grow"></span><span class="sp-meta" id="spDims" hidden></span>
       <button id="spReset" class="ic" title="Вернуть вид" aria-label="Вернуть вид"><i data-i="rotate-cw" data-s="14"></i></button>
     </div>
     <div class="sp-canvas"><canvas id="spGl" tabindex="0"></canvas><div class="sp-hint" id="spHint">Выберите схему слева</div></div>
     <div class="sp-bar">
+      <select id="spSky" aria-label="Фон" title="Фон и время суток"><option value="day">Небо: день</option><option value="eve">Небо: закат</option><option value="night">Небо: ночь</option><option value="dark">Тёмный фон</option><option value="light">Светлый фон</option></select>
       <span class="sp-label">Слои</span>
       <select id="spAxis" aria-label="Ось"><option value="y">По высоте</option><option value="x">По X</option><option value="z">По Z</option></select>
       <select id="spLayerMode" aria-label="Какие слои"><option value="all">Все</option><option value="below">До слоя</option><option value="one">Один слой</option><option value="above">От слоя</option></select>

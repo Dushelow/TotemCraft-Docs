@@ -10,7 +10,7 @@ const { parseSchematic, transformBlocks } = require('./goals');
 
 const EXT = /\.(litematic|schem|schematic)$/i;
 const MAX_CELLS = 6e6;   // больше - предпросмотр слишком тяжёл, стройке это не мешает
-const THUMBS = '.thumbs';
+const THUMBS = '.thumbs2';   // 30.11: старые картинки были с голубым фоном - переснять
 const coll = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });   // «дом10» после «дом2»
 // сырьё: дальше не раскладывать
 const BASE = /(_log|_stem|^cobblestone|^cobbled_deepslate|^sand|^red_sand|^gravel|^dirt|^clay_ball|_ingot|^diamond|^emerald|^coal|^redstone|^lapis_lazuli|^quartz|_wool|^string|^bone_meal|_dye|^slime_ball|^glowstone_dust|^stone|^netherrack|^blackstone|^end_stone|^obsidian|^ice|^snowball|^nether_wart|^prismarine_shard|^prismarine_crystals|^amethyst_shard|^copper_ingot|^honeycomb|^leather|^paper|^sugar_cane|^wheat|^kelp|^bamboo)$/;

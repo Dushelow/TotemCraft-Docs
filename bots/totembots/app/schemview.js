@@ -8,12 +8,15 @@
   const T = window.totem, $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const ico = (n, s = 14) => (window.icon ? window.icon(n, s) : '');
-  const BG = [0.16, 0.165, 0.18];   // фон 3D - как карточки панели (--surface), а не голубое небо
-  const S = {
+  const SKY = { day: [null, 6000], eve: [null, 12600], night: [null, 18000], dark: [[0.16, 0.165, 0.18], 6000], light: [[0.86, 0.87, 0.9], 6000] };
+  let BG = null, TOD = 6000;
+  function sky(v) { const s = SKY[v] || SKY.day; BG = s[0]; TOD = s[1]; for (const g of [S && S.gl, S && S.tgl]) if (g) g.bg = BG; }
+  const S0 = {
     on: false, items: [], folder: '', open: new Set(JSON.parse(localStorage.schemOpen || '[]')), cur: null, data: null, gl: null,
     grid: localStorage.schemGrid === '1', rot: 0, mirror: false, mode: 'orbit',
     yaw: 0.7, pitch: -0.5, dist: 20, cx: 0, cy: 0, cz: 0, fly: null, keys: new Set(), raf: 0, prog: null,
   };
+  const S = S0; sky(localStorage.schemSky || 'day');
 
   // ---------- вкладка: показать / убрать (окна сайтов на это время прячет главный процесс - panelFull)
   function show(on) {
@@ -23,7 +26,15 @@
     $('schemTab').classList.toggle('on', on);
     if (on) document.querySelectorAll('#modeSeg button[data-mode]').forEach((b) => b.classList.remove('on'));
     try { T.panelFull(on); } catch {}
-    if (on) { refresh(); bots(); draw(); progLoop(); }
+    if (on) { refresh(); bots(); progLoop(); setTimeout(redraw, 60); }
+  }
+
+  // вернуть картинку: после смены вкладок холст бывал 0 px или контекст WebGL терялся - чёрное окно (владелец 29.11)
+  async function redraw() {
+    if (!S.on || !S.cur) return;
+    let lost = false; try { lost = !S.gl || S.gl.gl.g.isContextLost(); } catch { lost = true; }
+    if (lost) { S.gl = null; await load(true); if (S.where === 'fit') await fit(); return; }
+    draw();
   }
 
   // ---------- библиотека
@@ -46,7 +57,7 @@
         if (!d || d.error || d.tooBig) { it.noThumb = true; continue; }
         await S.tgl.setRegion(d.region);
         const f = [-Math.sin(0.7) * Math.cos(-0.5), Math.sin(-0.5), -Math.cos(0.7) * Math.cos(-0.5)], dist = Math.max(8, Math.hypot(d.sx, d.sy, d.sz) * 1.15);
-        const c = { x: d.sx / 2 - f[0] * dist, y: d.sy / 2.5 - f[1] * dist - 1.62, z: d.sz / 2 - f[2] * dist, yaw: 0.7, pitch: -0.5, dim: 'overworld', tod: 6000, ents: [] };
+        const c = { x: d.sx / 2 - f[0] * dist, y: d.sy / 2.5 - f[1] * dist - 1.62, z: d.sz / 2 - f[2] * dist, yaw: 0.7, pitch: -0.5, dim: 'overworld', tod: TOD, ents: [] };
         S.tgl.track = { at: () => c, push() {} };
         S.tgl.render(performance.now());
         const out = document.createElement('canvas'); out.width = 96; out.height = 96;
@@ -108,7 +119,7 @@
   }
 
   // ---------- 3D
-  function clear() { $('spDims').textContent = ''; $('spMats').innerHTML = ''; $('spHint').textContent = 'Выберите схему слева'; if (S.gl) { S.gl.region = null; try { const g = S.gl.gl.g; g.clearColor(...BG, 1); g.clear(g.COLOR_BUFFER_BIT); } catch {} } }
+  function clear() { $('spDims').textContent = ''; $('spMats').innerHTML = ''; $('spHint').textContent = 'Выберите схему слева'; if (S.gl) { S.gl.region = null; try { const g = S.gl.gl.g; g.clearColor(...(BG || [0.55, 0.7, 0.9]), 1); g.clear(g.COLOR_BUFFER_BIT); } catch {} } }
   async function load(keepView) {
     if (!S.cur) return;
     $('spHint').textContent = 'Читаю схему...';
@@ -128,9 +139,10 @@
     if (!keepView) { S.yaw = 0.7; S.pitch = -0.5; S.dist = Math.max(8, Math.hypot(d.sx, d.sy, d.sz) * 1.2); S.cx = d.sx / 2; S.cy = d.sy / 2.5; S.cz = d.sz / 2; S.fly = null; }
     layerRange();
     await S.gl.setRegion(d.region);
-    $('spHint').textContent = hint();
+    $('spHint').textContent = hint() + missingTex();
     cut();
   }
+  const missingTex = () => { const m = S.gl && S.gl.missing ? [...S.gl.missing].map((k) => k.split('|')[0]).filter((v, i, a) => a.indexOf(v) === i) : []; return m.length ? `. Нет текстур (белые): ${m.slice(0, 6).join(', ')}${m.length > 6 ? '...' : ''}` : ''; };
   const hint = () => (S.mode === 'fly' ? 'WASD - лететь, пробел - вверх, Shift - вниз, мышь - смотреть' : S.mode === 'slice' ? 'Срез: ползунок внизу - слой за слоем' : 'Мышь - вращать, колесо - ближе, Shift + мышь - сдвиг');
   function layerRange() {
     if (!S.data) return;
@@ -176,9 +188,9 @@
     draw(true);
   }
   function cam() {
-    if (S.mode === 'fly' && S.fly) { const f = S.fly; return { x: f.x, y: f.y - 1.62, z: f.z, yaw: f.yaw, pitch: f.pitch, dim: 'overworld', tod: 6000, ents: [] }; }
+    if (S.mode === 'fly' && S.fly) { const f = S.fly; return { x: f.x, y: f.y - 1.62, z: f.z, yaw: f.yaw, pitch: f.pitch, dim: 'overworld', tod: TOD, ents: [] }; }
     const f = [-Math.sin(S.yaw) * Math.cos(S.pitch), Math.sin(S.pitch), -Math.cos(S.yaw) * Math.cos(S.pitch)];
-    return { x: S.cx - f[0] * S.dist, y: S.cy - f[1] * S.dist - 1.62, z: S.cz - f[2] * S.dist, yaw: S.yaw, pitch: S.pitch, dim: 'overworld', tod: 6000, ents: [] };
+    return { x: S.cx - f[0] * S.dist, y: S.cy - f[1] * S.dist - 1.62, z: S.cz - f[2] * S.dist, yaw: S.yaw, pitch: S.pitch, dim: 'overworld', tod: TOD, ents: [] };
   }
   function draw(thumbAfter) {
     if (S.raf || !S.gl || !S.data || S.data.tooBig) return;
@@ -290,6 +302,10 @@
     cv.addEventListener('keyup', (e) => S.keys.delete(e.code));
     cv.addEventListener('blur', () => S.keys.clear());
     new ResizeObserver(() => draw()).observe(cv);
+    $('spSky').value = localStorage.schemSky || 'day';
+    $('spSky').addEventListener('change', (e) => { localStorage.schemSky = e.target.value; sky(e.target.value); draw(); });
+    $('spGl').addEventListener('webglcontextlost', (e) => { e.preventDefault(); setTimeout(redraw, 300); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(redraw, 100); });
     $('spMode').addEventListener('click', (e) => { const b = e.target.closest('button[data-m]'); if (b) setMode(b.dataset.m); });
     $('spWhere').addEventListener('click', async (e) => {
       const b = e.target.closest('button[data-w]'); if (!b) return;

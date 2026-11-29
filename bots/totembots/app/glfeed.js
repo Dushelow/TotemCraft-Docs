@@ -127,7 +127,13 @@ class GlFeed {
       const [n, f] = String(k).split('|');
       let url = '';
       if (n.startsWith('item:')) { try { url = this.tex && this.tex.ready ? this.tex.icon(n.slice(5)) : ''; } catch {} this.texCache.set(k, url); out[k] = url; continue; }
-      const bmp = this.tex && this.tex.ready ? this.tex.bitmap(n, f || 'side') : null;
+      // ступени, полублоки, стены, заборы - текстура их материала (oak_stairs -> oak_planks, stone_brick_slab -> stone_bricks);
+      // 30.11: в просмотре схем они были белыми
+      let bmp = this.tex && this.tex.ready ? this.tex.bitmap(n, f || 'side') : null;
+      if (!bmp && this.tex && this.tex.ready) {
+        const base = n.replace(/_(stairs|slab|wall|fence|fence_gate|pressure_plate|button|trapdoor)$/, '');
+        for (const c of [base, base + '_planks', base + 's', base + '_block', base.replace(/^(smooth_|cut_)/, ''), base.replace(/_brick$/, '_bricks')]) { if (c === n) continue; bmp = this.tex.bitmap(c, f || 'side'); if (bmp) break; }
+      }
       if (bmp) {
         const W = 16, buf = Buffer.alloc(W * W * 4);
         for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
