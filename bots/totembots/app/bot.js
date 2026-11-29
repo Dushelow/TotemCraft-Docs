@@ -224,6 +224,8 @@ class TotemBot extends EventEmitter {
     });
     bot.on('spawn', () => {
       setTimeout(() => { const e = this.errand && this.errand(); if (e && e.state === 'run' && !this._errandBusy) { this.log('продолжаю поручение'); this.errandLoop().catch(() => {}); } }, 12000);
+      // цель (goals.js) после входа, смерти, перезапуска - с того же места: дерево задач пересоберётся по инвентарю
+      setTimeout(() => { const g = this.goal && this.goal(); if (g && g.state === 'run' && !this._goalBusy) { this.log('продолжаю цель'); this.goalLoop().catch(() => {}); } }, 14000);
       if (this.dim && this.dim !== bot.game.dimension) {
         this.event(`ты в другом измерении: ${this.dimName()}`);
         // прошёл портал (а не умер): стоял в портале перед этим - запомнить пару «вход -> выход»
@@ -2663,7 +2665,11 @@ class TotemBot extends EventEmitter {
           case 'put': r = await this.put(a, tok); break;
           case 'undoPut': r = await this.undoPut(a, tok); break;
           case 'errand': r = this.startErrand({ ...a, from: a.from || this.runFrom }); return done.concat(r).join('; ');
-          case 'errandStop': r = this.cancelErrand(); break;
+          case 'errandStop': r = [this.cancelGoal(), this.cancelErrand()].filter(Boolean).join('; ') || 'отменять нечего'; break;
+          case 'goal': r = this.startGoal({ ...a, from: a.from || this.runFrom }); return done.concat(r).join('; ');
+          case 'goalFile': r = await this.startSchematic({ ...a, from: a.from || this.runFrom }); return done.concat(r).join('; ');
+          case 'goalFn': r = await a.fn(tok); break;
+          case 'profession': r = this.setProfession(a); break;
           case 'trades': r = await this.lookTrades(a, tok); break;
           case 'portalFix': r = await this.portalFix(a, tok); break;
           case 'portalBuild': r = await this.portalBuild(a, tok); break;
@@ -2671,7 +2677,7 @@ class TotemBot extends EventEmitter {
           case 'where': { const pc = this.passCacheShared; if (!pc) { r = 'кэша мира нет'; break; } const list = pc.nearest(String(this.bot.game.dimension).replace(/^minecraft:/, ''), a.what || 'chest', this.bot.entity.position, 5); r = list.length ? `ближайшие ${a.what}: ` + list.map((x) => `${x.name} ${x.x} ${x.y} ${x.z} (${Math.round(x.d)} бл.)`).join('; ') : `не видела ${a.what} поблизости (смотрю только там, где была)`; break; }
           case 'trade': r = await this.doTrade(a, tok); break;
           case 'obtain': r = await this.obtain(a, tok); break;
-          case 'errandGo': r = this.resumeErrand(); return done.concat(r).join('; ');
+          case 'errandGo': r = this.resumeGoal() || this.resumeErrand(); return done.concat(r).join('; ');
           case 'give': r = await this.give(a, tok); break;
           case 'portal': r = await this.portal(a, tok); break;
           case 'pickup': r = await this.pickup(a, tok); break;
@@ -2803,7 +2809,7 @@ class TotemBot extends EventEmitter {
 }
 
 // методы из отдельных модулей (разбивка bot.js): транспорт, дом
-for (const M of [require('./scene').Scene, require('./sphere').Sphere, require('./pose').Pose, require('./vehicles').Vehicles, require('./house').House, require('./perception').Perception, require('./water').Water, require('./containers').Containers, require('./errand').Errands, require('./atlas').Atlas, require('./trade').Trade, require('./hearing').Hearing, require('./senses').Senses, require('./marks').Marks, require('./health').Health, require('./portals').Portals, require('./steer').Steer, require('./obtain').Obtain, require('./companion').Companion, require('./gestures').Gestures, require('./presence').Presence, require('./lifeview').LifeView, require('./placesense').PlaceSense, require('./mood').Mood, require('./zones').Zones, require('./chores').Chores, require('./stroll').Stroll, require('./loadout').Loadout, require('./features').Features, require('./navgraph').NavGraph, require('./survey').Survey, require('./mechanics').Mechanics]) {
+for (const M of [require('./scene').Scene, require('./sphere').Sphere, require('./pose').Pose, require('./vehicles').Vehicles, require('./house').House, require('./perception').Perception, require('./water').Water, require('./containers').Containers, require('./errand').Errands, require('./goals').Goals, require('./atlas').Atlas, require('./trade').Trade, require('./hearing').Hearing, require('./senses').Senses, require('./marks').Marks, require('./health').Health, require('./portals').Portals, require('./steer').Steer, require('./obtain').Obtain, require('./companion').Companion, require('./gestures').Gestures, require('./presence').Presence, require('./lifeview').LifeView, require('./placesense').PlaceSense, require('./mood').Mood, require('./zones').Zones, require('./chores').Chores, require('./stroll').Stroll, require('./loadout').Loadout, require('./features').Features, require('./navgraph').NavGraph, require('./survey').Survey, require('./mechanics').Mechanics]) {
   for (const k of Object.getOwnPropertyNames(M.prototype)) if (k !== 'constructor') Object.defineProperty(TotemBot.prototype, k, Object.getOwnPropertyDescriptor(M.prototype, k));
 }
 

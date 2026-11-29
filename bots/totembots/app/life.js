@@ -47,6 +47,10 @@ function needs(tb) {
     const ripe = b.findBlock({ matching: (bl) => /^(wheat|carrots|potatoes|beetroots)$/.test(bl.name) && bl.getProperties && +bl.getProperties().age >= (bl.name === 'beetroots' ? 3 : 7), maxDistance: 12 });
     if (ripe && !tb.skills.builtNear(ripe.position, 0) && Math.hypot(ripe.position.x - h.x, ripe.position.z - h.z) < 40) out.push({ k: 'урожай', s: 25, why: 'спелый урожай у дома', crop: ripe.name });
   }
+  // профессия (goals.js setProfession, 29.11): днём смена работы раз в 8 мин, как круг игрока «дело -> сложить в сундук»
+  // (docs/COMPLEX_TASKS.md §2.7: у игроков 3-10 заходов в день, в каждом одно дело и сундуки)
+  if (tb.profession && tb.profession() && over && t !== undefined && t < 11000 && Date.now() - (tb.workAt || 0) > 8 * 60000 && !(tb.goal && tb.goal() && tb.goal().state === 'run'))
+    out.push({ k: 'работа', s: 30, why: 'смена по профессии' });
   // дома без дел - иногда посидеть на стуле (ступенька или полублок под крышей на уровне пола, не лестница), раз в 10 мин
   if (!out.length && !ownerNear0(tb) && h && Math.hypot(h.x - b.entity.position.x, h.z - b.entity.position.z) < 16 && Date.now() - (tb.chairAt || 0) > 10 * 60000 && Date.now() - (tb.ownerAskAt || 0) > 3 * 60000) {
     const roof = (v) => { for (let dy = 1; dy <= 6; dy++) { const k = b.blockAt(v.offset(0, dy, 0)); if (k && k.boundingBox === 'block') return true; } return false; };
@@ -92,6 +96,7 @@ async function act(tb, n, tok) {
     return;
   }
   if (n.k === 'прогулка') { await tb.stroll({ radius: n.center ? 16 : 12, ms: 60000 + Math.random() * 60000, center: n.center }, tok); return; }
+  if (n.k === 'работа') { await tb.workShift(tok); return; }
   if (n.k === 'урожай') { tb.lifeHarvestAt = Date.now(); await tb.harvest({ crop: n.crop }, tok).catch(() => {}); }
 }
 
