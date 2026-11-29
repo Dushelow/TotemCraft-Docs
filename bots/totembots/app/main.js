@@ -37,14 +37,15 @@ app.userAgentFallback = CHROME_UA;
 // Первый запуск: перенести настройки из %APPDATA%/totembots, если там есть.
 // Установленная программа (установщик): данные у каждого пользователя свои - %APPDATA%/TotemBots (настройки, вход в
 // нейросети, память, журналы). Ничего не лежит рядом с программой и не уходит в установщик. Из исходников - local/.
-const LOCAL = app.isPackaged ? path.join(app.getPath('appData'), 'TotemBots') : path.join(__dirname, '..', 'local');
+// TOTEMBOTS_DATA - своя папка данных (проверка первого запуска на чистых настройках, не трогая настоящие)
+const LOCAL = process.env.TOTEMBOTS_DATA ? path.resolve(process.env.TOTEMBOTS_DATA) : app.isPackaged ? path.join(app.getPath('appData'), 'TotemBots') : path.join(__dirname, '..', 'local');
 process.env.TOTEMBOTS_LOCAL = LOCAL;
 if (!process.env.TOTEMBOTS_CONFIG) {
   try {
     fs.mkdirSync(LOCAL, { recursive: true });
     const old = path.join(app.getPath('appData'), 'totembots', 'config.json');
     const neu = path.join(LOCAL, 'config.json');
-    if (!fs.existsSync(neu) && fs.existsSync(old)) fs.copyFileSync(old, neu);
+    if (!process.env.TOTEMBOTS_DATA && !fs.existsSync(neu) && fs.existsSync(old)) fs.copyFileSync(old, neu);
   } catch {}
   app.setPath('userData', path.join(LOCAL, 'userdata'));
 }
@@ -1165,6 +1166,18 @@ ipcMain.handle('setup-save', (_e, s) => {
   try { qwen.setVisible(true); layout(); } catch {}
   return { ok: true };
 });
+// мастер первого запуска: отвечает ли сервер (как список серверов в игре) - версия и игроки
+ipcMain.handle('server-ping', (_e, { host, port } = {}) => new Promise((ok) => {
+  host = String(host || '').trim();
+  let done = false; const fin = (r) => { if (!done) { done = true; ok(r); } };
+  if (!host) return fin({ ok: false, error: 'Нет адреса' });
+  setTimeout(() => fin({ ok: false, error: 'Сервер не отвечает' }), 7000);
+  const why = (e) => (/ENOTFOUND|EAI_AGAIN/.test(String(e && (e.code || e.message))) ? 'Такого адреса нет' : /ECONNREFUSED/.test(String(e && (e.code || e.message))) ? 'Сервер не принимает подключения на этом порту' : 'Сервер не отвечает');
+  try {
+    require('minecraft-protocol').ping({ host, port: +port || 25565, closeTimeout: 6000 }, (e, r) => fin(e ? { ok: false, error: why(e) }
+      : { ok: true, version: String((r.version && r.version.name) || '').replace(/§./g, '').slice(0, 40), online: r.players ? r.players.online : 0, max: r.players ? r.players.max : 0 }));
+  } catch (e) { fin({ ok: false, error: why(e) }); }
+}));
 // браузер для «Войти через браузер»: список найденных на компьютере, «сам» (пусто) или выбрать файл
 // Браузер для «Войти через браузер». Список браузеров компьютера (реестр Windows, ~0,5 с) - один раз при запуске,
 // а не при каждом нажатии: меню открывалось с задержкой (28.11). Имена короткие: «Chrome», «Zen».

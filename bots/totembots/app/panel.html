@@ -146,6 +146,46 @@
   .mgrid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); margin-top: var(--s2); }
   .mbtn { flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; height: auto; min-height: 44px; padding: 6px 12px; background: var(--panel); text-align: left; }
   .mbtn .msub { font-size: 11px; font-weight: 400; color: var(--text-3); } .mbtn .msub:empty { display: none; }
+  /* мастер первого запуска (29.11, по образцу TokenCalculator): сплошной экран, одна колонка, шаг за шагом.
+     У экрана, карточки и шага анимации без both: не отработай анимация - экран всё равно виден. */
+  .onb { position: fixed; inset: 0; z-index: 9999; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 24px 16px; overflow: auto; animation: onb-fade .28s ease; }
+  .onb.out { opacity: 0; transition: opacity .2s ease; }
+  @keyframes onb-fade { from { opacity: 0; } to { opacity: 1; } }
+  .onb-card { width: 100%; max-width: 440px; margin: auto; animation: onb-rise .34s cubic-bezier(.22,.9,.3,1); }
+  @keyframes onb-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+  .onb-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 28px; }
+  .onb-badge { width: 40px; height: 40px; border-radius: 12px; background: var(--acc); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 14px; letter-spacing: .5px; animation: onb-badge-in .5s cubic-bezier(.22,.9,.3,1) .06s both; }
+  @keyframes onb-badge-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .onb-progress { display: flex; flex-direction: column; align-items: flex-end; gap: 7px; }
+  .onb-bars { display: flex; gap: 5px; }
+  .onb-bars i { width: 16px; height: 4px; border-radius: 2px; background: var(--line-2); transition: width .3s cubic-bezier(.22,.9,.3,1), background .3s; }
+  .onb-bars i.done { background: var(--acc); opacity: .45; } .onb-bars i.cur { width: 32px; background: var(--acc); }
+  .onb-ptext { font-size: 12px; color: var(--text-3); }
+  .onb-step { animation: onb-step-in .3s cubic-bezier(.22,.9,.3,1); }
+  @keyframes onb-step-in { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: none; } }
+  .onb-title { font-size: 21px; font-weight: 700; margin: 0 0 8px; color: var(--text); display: block; }
+  .onb-title::before { content: none; }
+  .onb-lead { font-size: 14px; line-height: 1.55; color: var(--text-2); margin: 0 0 18px; }
+  .onb input, .onb textarea { width: 100%; }
+  .onb-row { display: flex; gap: var(--s2); } .onb-port { width: 96px; flex: none; }
+  .onb-ping { display: flex; align-items: flex-start; gap: 8px; margin-top: var(--s2); font-size: 13px; line-height: 1.45; color: var(--text-2); }
+  .onb-ping .dot { margin-top: 5px; }
+  .onb-hint { font-size: 12.5px; line-height: 1.5; color: var(--text-3); margin: 6px 0 0; }
+  .onb-more { margin-top: var(--s3); } .onb-more summary { cursor: pointer; font-size: 13px; color: var(--text-2); padding: 4px 0; } .onb-more textarea { margin-top: 6px; }
+  .onb-err { margin-top: var(--s3); font-size: 13px; color: var(--bad); }
+  .onb-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 26px; }
+  .onb-actions button { height: 38px; padding: 0 20px; }
+  .onb-done { text-align: center; padding-top: 4px; }
+  .onb-check { width: 56px; height: 56px; margin: 0 auto 14px; border-radius: 50%; background: var(--ok-soft); display: grid; place-items: center; animation: onb-check-pop .4s cubic-bezier(.22,.9,.3,1) both; }
+  .onb-check svg { width: 28px; height: 28px; } .onb-check path { stroke: var(--ok); stroke-width: 2.8; fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 30; stroke-dashoffset: 30; animation: onb-check-draw .45s .15s cubic-bezier(.6,.1,.3,1) forwards; }
+  @keyframes onb-check-pop { from { opacity: 0; transform: scale(.86); } to { opacity: 1; transform: none; } }
+  @keyframes onb-check-draw { to { stroke-dashoffset: 0; } }
+  .onb-list { display: inline-flex; flex-direction: column; gap: 9px; text-align: left; margin: 6px 0 14px; }
+  .onb-list div { display: flex; align-items: baseline; gap: 12px; font-size: 14px; animation: onb-row-in .3s cubic-bezier(.22,.9,.3,1) both; }
+  .onb-list div:nth-child(1) { animation-delay: .3s; } .onb-list div:nth-child(2) { animation-delay: .38s; } .onb-list div:nth-child(3) { animation-delay: .46s; }
+  @keyframes onb-row-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .onb-list span { width: 70px; flex: none; color: var(--text-3); } .onb-list b { color: var(--text); }
+  @media (prefers-reduced-motion: reduce) { .onb, .onb *, .onb-card { animation: none !important; transition: none !important; } .onb-check path { stroke-dashoffset: 0; } }
   /* список сайтов с галочками: новый профиль и «Войти на сайты» в карточке (29.11) */
   .phead { display: flex; align-items: center; gap: var(--s2); margin-top: var(--s3); font-size: var(--f-sm); font-weight: 500; }
   .plist { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 4px; margin-top: var(--s2); }

@@ -89,6 +89,7 @@ contextBridge.exposeInMainWorld('totem', {
   onBrowserChanged: (cb) => ipcRenderer.on('browser-changed', (_e, r) => cb(r)),
   setupState: call('setup-state'),
   setupSave: call('setup-save'),
+  serverPing: call('server-ping'),
   resetChats: call('reset-chats'),
   refocus: call('refocus'),
   itemIcons: call('item-icons'),

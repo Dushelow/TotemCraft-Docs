@@ -21,8 +21,9 @@ class Accounts {
       c.siteAccounts = {};
       for (const [site, on] of Object.entries(c.webLogged || {})) if (on) c.siteAccounts[site] = ['main'];
     }
-    // DeepSeek до аккаунтов считался вошедшим всегда (отдельный вход) - он тоже «Основной»
-    if (!c.accDeepseek) { if (!c.siteAccounts.deepseek) c.siteAccounts.deepseek = ['main']; c.accDeepseek = true; }
+    // DeepSeek до аккаунтов считался вошедшим всегда (отдельный вход) - он тоже «Основной». Только у старых настроек
+    // (есть webLogged): на чистой установке так выходило, что вход уже есть, и стартовый экран не появлялся (29.11)
+    if (!c.accDeepseek) { if (c.webLogged && !c.siteAccounts.deepseek) c.siteAccounts.deepseek = ['main']; c.accDeepseek = true; }
     c.activeAcc = c.activeAcc || {};
     // пустые аккаунты (создан, но ни разу не вошли - до 29.11 аккаунт появлялся сразу по нажатию) и брошенные
     // черновики - убрать: аккаунт теперь появляется только после входа

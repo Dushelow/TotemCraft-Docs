@@ -1756,36 +1756,105 @@ document.addEventListener('click', (e) => {
   sel.addEventListener('change', async () => { const v = await T.mcVersion(sel.value); sel.value = v; st.textContent = 'сохранено: ' + v + ' - перезапустите ботов'; });
 })();
 
-// Мастер первого запуска: сервер, ваш ник (хозяин бота), первый бот. Показывается, пока не заполнено.
+// Мастер первого запуска (29.11, по образцу TokenCalculator): один вопрос на экран, полоска шагов, «Назад / Далее»,
+// в конце «Всё готово» со сводкой. Спрашивает только то, без чего бот не зайдёт: сервер, ваш ник, ник бота. Голос,
+// нейросеть, профили и версия игры работают по умолчанию и меняются потом. Пропуска нет: без сервера бот никуда не зайдёт.
 (async () => {
   if (!T.setupState) return;
-  let st; try { st = await T.setupState(); } catch { return; }
-  if (st.done) return;
+  let s0; try { s0 = await T.setupState(); } catch { return; }
+  if (s0.done) return;
+  const NICK = /^[A-Za-z0-9_]{3,16}$/, N = 4;
+  const d = { host: s0.host || '', port: String(s0.port || 25565), master: (s0.masters || [])[0] || '', bot: '', password: '', persona: '' };
+  let step = 0, ping = null, pingT = 0, pingN = 0, saving = false;
   const box = document.createElement('div');
-  box.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:16px';
-  box.innerHTML = `<div class="card" style="max-width:460px;width:100%;max-height:92vh;overflow:auto">
-    <h2>Добро пожаловать в TotemBots</h2>
-    <p class="lead">Бот-компаньон заходит на сервер Minecraft как игрок. Заполните три вещи - остальное потом в Настройках.</p>
-    <label>Адрес сервера<br><input id="su-host" placeholder="play.example.net" style="width:100%"></label><br><br>
-    <label>Порт<br><input id="su-port" value="25565" style="width:100%"></label><br><br>
-    <label>Ваш ник в игре (бот будет слушаться вас)<br><input id="su-master" style="width:100%"></label><br><br>
-    <label>Ник бота (отдельный аккаунт; на сервере с «пиратским» входом можно любой)<br><input id="su-bot" style="width:100%"></label><br><br>
-    <label>Пароль бота для входа на сервере (AuthMe), если нужен. Аккаунт бота уже есть - впишите его пароль, бот войдёт через /login; новый бот зарегистрируется с этим паролем сам<br><input id="su-pass" type="password" style="width:100%"></label><br><br>
-    <label>Характер бота (по желанию)<br><textarea id="su-persona" rows="3" style="width:100%" placeholder="весёлый парень, любит рыбалку"></textarea></label><br><br>
-    <label>Версия игры<br><select id="su-ver"><option value="26.1">26.1</option><option value="1.21.11">1.21.11</option></select></label>
-    <p class="lead">Сервер должен пускать такого бота: у некоторых серверов белый список или вход только с лицензией. Ботом пользуйтесь по правилам сервера.</p>
-    <p id="su-err" style="color:#e66"></p>
-    <button id="su-ok">Готово</button></div>`;
+  box.className = 'onb';
+  box.innerHTML = `<div class="onb-card" role="dialog" aria-modal="true" aria-labelledby="onbT">
+    <div class="onb-head"><span class="onb-badge">TB</span><div class="onb-progress"><div class="onb-bars"></div><div class="onb-ptext"></div></div></div>
+    <div class="onb-body"></div><div class="onb-err" role="alert" hidden></div>
+    <div class="onb-actions"><button class="ghost" data-a="back">Назад</button><button class="pri" data-a="next">Далее</button></div></div>`;
   document.body.appendChild(box);
-  if (st.host) box.querySelector('#su-host').value = st.host;
-  if (st.port) box.querySelector('#su-port').value = st.port;
-  if (st.masters && st.masters[0]) box.querySelector('#su-master').value = st.masters[0];
-  box.querySelector('#su-ver').value = st.version || '26.1';
-  box.querySelector('#su-ok').onclick = async () => {
-    const v = (id) => box.querySelector(id).value;
-    const r = await T.setupSave({ host: v('#su-host'), port: v('#su-port'), master: v('#su-master'), bot: v('#su-bot'), password: v('#su-pass'), persona: v('#su-persona'), version: v('#su-ver') });
-    if (r && r.ok) { box.remove(); location.reload(); } else box.querySelector('#su-err').textContent = 'Проверьте: ' + ((r && r.error) || 'поля');
+  const q = (s) => box.querySelector(s);
+  const err = (t) => { q('.onb-err').textContent = t || ''; q('.onb-err').hidden = !t; };
+  const field = (k, label, extra = '') => `<label for="onb-${k}">${label}</label><input id="onb-${k}" data-k="${k}" value="${esc(d[k])}" autocomplete="off" spellcheck="false" ${extra}>`;
+  const pingLine = () => {
+    if (!d.host.trim()) return '';
+    if (!ping || ping.busy) return `<div class="onb-ping"><span class="dot warn pulse"></span>Проверяю сервер...</div>`;
+    return ping.ok ? `<div class="onb-ping"><span class="dot ok"></span>Сервер отвечает: ${esc(ping.version || '')}${ping.max ? `, игроков ${ping.online} из ${ping.max}` : ''}</div>`
+      : `<div class="onb-ping"><span class="dot bad"></span>${esc(ping.error)}. Проверьте адрес и порт; если сервер скрыт от списка серверов, всё равно можно продолжить.</div>`;
   };
+  const STEPS = [
+    () => `<h2 class="onb-title" id="onbT">На какой сервер заходит бот</h2><p class="onb-lead">Адрес и порт - как в списке серверов в игре.</p>
+      <div class="onb-row"><div class="grow">${field('host', 'Адрес сервера', 'placeholder="play.example.net"')}</div><div class="onb-port">${field('port', 'Порт', 'inputmode="numeric"')}</div></div><div data-ping>${pingLine()}</div>`,
+    () => `<h2 class="onb-title" id="onbT">Ваш ник в игре</h2><p class="onb-lead">Бот слушается только хозяина: команды в чате он принимает от этого ника.</p>${field('master', 'Ваш ник', 'placeholder="Steve"')}`,
+    () => `<h2 class="onb-title" id="onbT">Ваш бот</h2><p class="onb-lead">Бот заходит на сервер как отдельный игрок со своим ником.</p>
+      ${field('bot', 'Ник бота', 'placeholder="Loki"')}
+      <label for="onb-password">Пароль бота на сервере, если сервер просит /login</label><span class="pw"><input id="onb-password" data-k="password" type="password" value="${esc(d.password)}" autocomplete="new-password"><button type="button" class="quiet icon eye" data-eye aria-label="Показать пароль" title="Показать пароль">${icon('eye', 15)}</button></span>
+      <p class="onb-hint">Бот уже есть на сервере - его пароль. Новый бот зарегистрируется с этим паролем сам.</p>
+      <details class="onb-more"${d.persona ? ' open' : ''}><summary>Характер бота (по желанию)</summary><textarea data-k="persona" rows="3" placeholder="весёлый, любит рыбалку">${esc(d.persona)}</textarea></details>
+      <p class="onb-hint">Сервер должен пускать ботов: на некоторых белый список или вход только с лицензией. Пользуйтесь ботом по правилам сервера.</p>`,
+    () => `<div class="onb-done"><div class="onb-check"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+      <h2 class="onb-title" id="onbT">Всё готово</h2>
+      <div class="onb-list"><div><span>Сервер</span><b>${esc(d.host)}${+d.port !== 25565 ? ':' + esc(d.port) : ''}</b></div><div><span>Хозяин</span><b>${esc(d.master)}</b></div><div><span>Бот</span><b>${esc(d.bot)}</b></div></div>
+      <p class="onb-hint">Дальше: выберите, чем бот думает (нейросеть), и нажмите «Старт». Изменить всё это можно в «Ботах» и «Настройках».</p></div>`,
+  ];
+  function show() {
+    err('');
+    q('.onb-bars').innerHTML = Array.from({ length: N - 1 }, (_, i) => `<i class="${i < step ? 'done' : i === step ? 'cur' : ''}"></i>`).join('');
+    q('.onb-ptext').textContent = step < N - 1 ? `Шаг ${step + 1} из ${N - 1}` : 'Готово';
+    const b = q('.onb-body'); b.innerHTML = `<div class="onb-step">${STEPS[step]()}</div>`;
+    q('[data-a=back]').hidden = step === 0 || step === N - 1;
+    q('[data-a=next]').textContent = step === N - 1 ? 'Начать' : step === N - 2 ? 'Сохранить' : 'Далее';
+    const f = b.querySelector('input'); if (f) setTimeout(() => f.focus(), 30);
+  }
+  function doPing() {
+    clearTimeout(pingT);
+    if (!d.host.trim() || !T.serverPing) { ping = null; return; }
+    ping = { busy: true }; const n = ++pingN;
+    pingT = setTimeout(async () => {
+      let r; try { r = await T.serverPing({ host: d.host, port: d.port }); } catch (e) { r = { ok: false, error: 'не отвечает' }; }
+      if (n !== pingN) return;
+      ping = r; const p = q('[data-ping]'); if (p) p.innerHTML = pingLine();
+    }, 600);
+    const p = q('[data-ping]'); if (p) p.innerHTML = pingLine();
+  }
+  function check() {
+    if (step === 0 && !d.host.trim()) return 'Впишите адрес сервера';
+    if (step === 0 && !/^\d{2,5}$/.test(d.port.trim())) return 'Порт - число, обычно 25565';
+    if (step === 1 && !NICK.test(d.master.trim())) return 'Ник - от 3 до 16 латинских букв, цифр или _';
+    if (step === 2 && !NICK.test(d.bot.trim())) return 'Ник бота - от 3 до 16 латинских букв, цифр или _';
+    if (step === 2 && d.bot.trim().toLowerCase() === d.master.trim().toLowerCase()) return 'Ник бота должен отличаться от вашего';
+    return '';
+  }
+  async function next() {
+    if (saving) return;
+    if (step === N - 1) { box.classList.add('out'); setTimeout(() => { box.remove(); location.reload(); }, 220); return; }
+    const e = check(); if (e) return err(e);
+    if (step === N - 2) {
+      saving = true;
+      let r; try { r = await T.setupSave({ host: d.host.trim(), port: d.port.trim(), master: d.master.trim(), bot: d.bot.trim(), password: d.password, persona: d.persona }); } catch (x) { r = { error: x.message }; }
+      saving = false;
+      if (!r || !r.ok) return err('Не сохранилось: ' + ((r && r.error) || 'ошибка'));
+    }
+    step++; show();
+  }
+  box.addEventListener('input', (e) => {
+    const k = e.target.dataset.k; if (!k) return;
+    d[k] = e.target.value; err('');
+    if (k === 'host' || k === 'port') {
+      // адрес с портом через двоеточие (как в игре) - разложить по полям
+      const m = k === 'host' && d.host.match(/^\s*([^:\s]+):(\d{2,5})\s*$/);
+      if (m) { d.host = m[1]; d.port = m[2]; e.target.value = m[1]; q('#onb-port').value = m[2]; }
+      doPing();
+    }
+  });
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    if (b.dataset.a === 'next') next();
+    if (b.dataset.a === 'back' && step > 0) { step--; show(); }
+  });
+  box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && !e.target.closest('summary')) { e.preventDefault(); next(); } });
+  show();
+  if (d.host) doPing();
 })();
 
 // Порядок мозгов - списком с кнопками: выше - спрашивается первым; галочка - включён (выключенные не спрашиваются)
