@@ -394,6 +394,9 @@
   #siteTabs button:hover { background: var(--surface); color: var(--text); }
   #siteTabs button.on { background: var(--surface-2); color: var(--text); box-shadow: inset 0 -2px 0 var(--acc); }
   #siteTabs button.off { opacity: .6; }
+  /* вход есть, боты сайт не используют - бледно и с пометкой «выкл» */
+  #siteTabs button.idle { color: var(--text-3); }
+  #siteTabs .toff { font-size: 10px; font-weight: 500; line-height: 16px; padding: 0 6px; border-radius: 999px; background: var(--surface-2); color: var(--text-3); }
   /* стрелки полосы сайтов (как в Chrome): тусклая - в ту сторону листать некуда; все сайты влезли - стрелок нет */
   .tabarr { flex: none; width: 26px; height: 26px; padding: 0; }
   .tabarr:disabled { color: var(--line-2); background: transparent; cursor: default; }

@@ -88,9 +88,11 @@ function paintStrip() {
     $('siteTabs').dataset.sig = sig;
     // вкладками - только сайты в деле: Qwen, сайты со входом и открытый сейчас; остальные - под «+» (было 17 вкладок)
     $('siteTabs').innerHTML = st.siteList.filter(tabShown).map((s) => {
-      const dot = s.captcha ? 'bad' : s.busy ? 'ok pulse' : s.logged ? 'ok' : '';
-      const tip = s.captcha ? 'просит пройти проверку' : s.busy ? 'бот сейчас работает здесь' : s.logged ? 'вход выполнен' : 'вход не выполнен';
-      return `<button data-site="${s.id}" class="${s.id === v.site ? 'on' : ''} ${!s.logged ? 'off' : ''}" title="${esc(s.name)}: ${tip}">${s.captcha ? icon('triangle-alert', 14).replace('class="i ', 'style="color:var(--bad)" class="i ') : `<span class="dot ${dot}"></span>`}${esc(s.name)}</button>`;
+      // вход есть, но боты сайт не спрашивают (выключен) - видно прямо на вкладке: ничего не работает тайком
+      const idle = s.logged && !s.inOrder;
+      const dot = s.captcha ? 'bad' : s.busy ? 'ok pulse' : s.logged && !idle ? 'ok' : '';
+      const tip = s.captcha ? 'просит пройти проверку' : s.busy ? 'бот сейчас работает здесь' : idle ? 'вход есть, боты не используют' : s.logged ? 'вход есть, боты используют' : 'вход не выполнен';
+      return `<button data-site="${s.id}" class="${s.id === v.site ? 'on' : ''} ${!s.logged ? 'off' : ''} ${idle ? 'idle' : ''}" title="${esc(s.name)}: ${tip}">${s.captcha ? icon('triangle-alert', 14).replace('class="i ', 'style="color:var(--bad)" class="i ') : `<span class="dot ${dot}"></span>`}${esc(s.name)}${idle ? '<span class="toff">выкл</span>' : ''}</button>`;
     }).join('');
     const on = $('siteTabs').querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     tabArrows();
@@ -134,20 +136,24 @@ $('siteTabs').addEventListener('contextmenu', async (e) => {
   e.preventDefault();
   const id = b.dataset.site, S = (st.siteList || []).find((x) => x.id === id) || {}, v = st.view || {};
   const acc = accById(S.acc || 'main');
-  const items = [{ id: 'work', label: 'Окно бота', on: v.site === id && v.mode === 'work' }, { id: 'mine', label: 'Ваше окно («Вы»)', on: v.site === id && v.mode === 'mine' },
-    { id: 'reload', label: 'Обновить страницу' }, { sep: true }, { id: 'set', label: 'Настройки сайта' },
-    ...(S.logged ? [{ id: 'more', label: 'Добавить аккаунт', plus: true }] : []), { sep: true },
-    S.logged ? { id: 'out', label: `Выйти (${acc.label}) и убрать из шапки`, muted: true } : { id: 'hide', label: 'Убрать из шапки', muted: true }];
+  // коротко: включить/выключить для ботов (вход остаётся), обновить, настройки; ниже - выйти (вход удаляется)
+  const items = [...(S.logged ? [{ id: 'bots', label: S.inOrder ? 'Выключить для ботов' : 'Включить для ботов' }] : []),
+    { id: 'reload', label: 'Обновить страницу' }, { id: 'set', label: 'Настройки сайта' }, { sep: true },
+    S.logged ? { id: 'out', label: `Выйти из аккаунта «${acc.label}»`, muted: true } : { id: 'hide', label: 'Убрать из шапки', muted: true }];
   const r = await popMenu(b, items);
   if (!r) return;
-  if (r === 'work' || r === 'mine') openSite(id, r);
+  if (r === 'bots') {
+    const bid = id === 'qwen' ? 'qwen' : id + 'web', off = S.inOrder;
+    const flipIn = (list) => { const l = list.some((y) => strip(y) === bid) ? list : list.concat('-' + bid); return combine(l.map((y) => (strip(y) === bid ? (off ? '-' + bid : bid) : y))); };
+    if (draftOrder) draftOrder = flipIn(draftOrder);
+    act(async () => { await T.brainsSave({ keys: {}, models: {}, order: flipIn(savedFull()).join(', ') }); brainsFilled = false; brainSig = ''; await refresh(); }, null, `${S.name}: ${off ? 'выключен для ботов, вход остался' : 'боты снова используют'}`);
+  }
   if (r === 'reload') { await T.viewShow({ mode: v.site === id ? v.mode : 'work', site: id }).then((x) => { st.view = x; paintStrip(); }); const m = await T.viewNav('reload'); if (m) toast(m); }
   if (r === 'set') { document.querySelector('#nav [data-sec=brains]').click(); siteOpen.add(id); brainSig = ''; renderBrainList(); setTimeout(() => { const row = document.querySelector(`[data-b="${id === 'qwen' ? 'qwen' : id + 'web'}"]`); if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 60); }
-  if (r === 'more') chooseLogin(b, id);
   // уйти с убранной вкладки на другую вкладку со входом (если она была открыта)
   const away = async () => { if (v.site !== id) return; const next = (st.siteList || []).find((x) => x.id !== id && x.logged); if (next) openSite(next.id, 'work'); else T.startReset(); };
   if (r === 'hide') { st.tabs = (st.tabs || []).filter((x) => x !== id); await T.tabPin({ site: id, on: false }); await away(); paintStrip(); }
-  if (r === 'out' && ask(`Выйти из ${S.name} (аккаунт «${acc.label}»)? Вход в программе забудется, боты перестанут думать этим сайтом этого аккаунта. Войти снова можно в любой момент.`))
+  if (r === 'out' && ask(`Выйти из ${S.name} (аккаунт «${acc.label}»)? Вход будет удалён, вкладка уйдёт из шапки. Вернуть - только войти заново.`))
     act(async () => { await T.accForget({ site: id, id: S.acc || 'main' }); await T.tabPin({ site: id, on: false }); await away(); }, null, `${S.name}: вышли`);
 });
 function openSite(site, mode) { T.viewShow({ mode, site }).then((v) => { st.view = v; paintStrip(); }); }
