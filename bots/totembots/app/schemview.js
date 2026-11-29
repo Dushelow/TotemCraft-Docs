@@ -138,9 +138,34 @@
     L.max = n; if (+L.value > n || !+L.value) L.value = n;
     if ($('spLayerMode').value === 'all') L.value = n;
   }
+  // ---------- примерка на месте: мир вокруг глазами бота и схема поверх (schematics.js fit)
+  const place = () => ({ rel: S.cur, bot: $('spBot').value, x: $('spX').value, y: $('spY').value, z: $('spZ').value, rot: S.rot, mirror: S.mirror });
+  function setWhere(w) {
+    S.where = w;
+    document.querySelectorAll('#spWhere button').forEach((b) => b.classList.toggle('on', b.dataset.w === w));
+    for (const id of ['spAxis', 'spLayerMode', 'spLayer']) $(id).disabled = w === 'fit';   // слои - только у схемы отдельно
+  }
+  async function fit() {
+    if (!S.cur) { $('spMsg').textContent = 'Сначала выберите схему'; return false; }
+    if (!$('spBot').value) { $('spMsg').textContent = 'Примерка на месте - глазами бота: запустите бота'; return false; }
+    if ($('spX').value === '') { $('spMsg').textContent = 'Выберите место: «Где я стою» или «Где бот»'; return false; }
+    $('spHint').textContent = 'Смотрю место глазами бота...';
+    const r = await T.schemFit(place());
+    if (!r || r.error) { $('spHint').textContent = (r && r.error) || 'Не вышло'; return false; }
+    if (!S.gl) { if (!window.GLV || !GLV.ok) return false; S.gl = new GLV.EyeGL($('spGl'), T); S.gl.noFog = true; S.gl.far = 2000; S.gl.bg = BG; }
+    setWhere('fit');
+    await S.gl.setRegion(r.region);
+    const s = r.site;
+    if (!S.fitView || S.fitView !== S.cur) { S.yaw = 0.7; S.pitch = -0.55; S.dist = Math.max(14, Math.hypot(s.sx, s.sy, s.sz) * 1.6); S.fitView = S.cur; }
+    S.cx = s.x + s.sx / 2; S.cy = s.y + s.sy / 3; S.cz = s.z + s.sz / 2; S.fly = null;
+    S.fitInfo = r;
+    $('spHint').textContent = `На месте: встанет ${r.put}, сломать ${r.clear} (красным)${r.same ? `, уже стоит ${r.same}` : ''}${r.unseen ? `, не видно ${r.unseen}` : ''}`;
+    draw();
+    return true;
+  }
   function cut() {
     // слои по оси: что вне выбранного - не рисовать (0xffff - пустая клетка в EyeGL.build)
-    const d = S.data; if (!d || !S.gl || d.tooBig) return;
+    const d = S.data; if (!d || !S.gl || d.tooBig || S.where === 'fit') return;
     const r = d.region, ax = $('spAxis').value, mode = $('spLayerMode').value, k = +$('spLayer').value - 1;
     const n = { x: r.sx, y: r.sy, z: r.sz }[ax];
     $('spLayerN').textContent = mode === 'all' ? `${n} из ${n}` : `${k + 1} из ${n}`;
@@ -195,9 +220,19 @@
     sel.innerHTML = list.length ? list.map((b) => `<option value="${esc(b.name)}">${esc(b.name)} (${b.x} ${b.y} ${b.z})</option>`).join('') : '<option value="">нет ботов на сервере</option>';
     if (list.some((b) => b.name === was)) sel.value = was;
   }
+  async function pendingCheck(bot) {
+    const p = await T.schemPending({ bot }), box = $('spPending');
+    if (!p || p.error || !p.rel) { box.hidden = true; return; }
+    if (box.dataset.at === String(p.at) && !box.hidden) return;
+    box.dataset.at = String(p.at); box.hidden = false;
+    box.innerHTML = `<b>Примерка из чата</b><div>«${esc(p.name)}» у ${p.x} ${p.y} ${p.z}, ждёт «строй»</div><div class="row2"><button id="spPendShow">Показать</button><button id="spPendDrop">Отменить</button></div>`;
+    $('spPendShow').onclick = async () => { S.cur = p.rel; S.rot = p.rot || 0; S.mirror = !!p.mirror; $('spX').value = p.x; $('spY').value = p.y; $('spZ').value = p.z; tree(); await load(true); await fit(); };
+    $('spPendDrop').onclick = async () => { await T.schemPendingClear({ bot }); box.hidden = true; };
+  }
   async function progLoop() {
     if (!S.on) return;
     const bot = $('spBot').value, box = $('spProg');
+    if (bot) pendingCheck(bot);
     if (bot) {
       const p = await T.schemProgress({ bot });
       if (p && !p.error) {
@@ -223,7 +258,7 @@
       const f = e.target.closest('.fold');
       if (f) { const d = f.dataset.dir; if (S.folder === d && S.open.has(d)) S.open.delete(d); else S.open.add(d); S.folder = d; localStorage.schemOpen = JSON.stringify([...S.open]); S.cur = null; tree(); return; }
       const b = e.target.closest('.it'); if (!b) return;
-      S.cur = b.dataset.rel; S.rot = 0; S.mirror = false; const k = S.cur.lastIndexOf('\\'); S.folder = k < 0 ? '' : S.cur.slice(0, k);
+      S.cur = b.dataset.rel; S.rot = 0; S.mirror = false; setWhere('schem'); const k = S.cur.lastIndexOf('\\'); S.folder = k < 0 ? '' : S.cur.slice(0, k);
       tree(); load();
     });
     $('spInfo').addEventListener('click', (e) => { const b = e.target.closest('button[data-fa]'); if (b) fileAct(b.dataset.fa); });
@@ -256,15 +291,26 @@
     cv.addEventListener('blur', () => S.keys.clear());
     new ResizeObserver(() => draw()).observe(cv);
     $('spMode').addEventListener('click', (e) => { const b = e.target.closest('button[data-m]'); if (b) setMode(b.dataset.m); });
+    $('spWhere').addEventListener('click', async (e) => {
+      const b = e.target.closest('button[data-w]'); if (!b) return;
+      if (b.dataset.w === 'fit') { await fit(); return; }
+      setWhere('schem'); if (S.data) { await S.gl.setRegion(S.data.region); S.cx = S.data.sx / 2; S.cy = S.data.sy / 2.5; S.cz = S.data.sz / 2; S.dist = Math.max(8, Math.hypot(S.data.sx, S.data.sy, S.data.sz) * 1.2); $('spHint').textContent = hint(); cut(); }
+    });
+    $('spNudge').addEventListener('click', async (e) => {
+      const b = e.target.closest('button[data-n]'); if (!b) return;
+      if ($('spX').value === '') { $('spMsg').textContent = 'Сначала выберите место'; return; }
+      const [k, d] = b.dataset.n.split(','), el = $('sp' + k.toUpperCase()); el.value = +el.value + +d;
+      $('spPlan').hidden = true; await fit();
+    });
     $('spReset').addEventListener('click', () => { if (S.data) { S.yaw = 0.7; S.pitch = -0.5; S.dist = Math.max(8, Math.hypot(S.data.sx, S.data.sy, S.data.sz) * 1.2); S.cx = S.data.sx / 2; S.cy = S.data.sy / 2.5; S.cz = S.data.sz / 2; S.fly = null; setMode('orbit'); } });
     $('spAxis').addEventListener('change', () => { layerRange(); cut(); });
     $('spLayerMode').addEventListener('change', () => { layerRange(); cut(); });
     $('spLayer').addEventListener('input', () => { if ($('spLayerMode').value === 'all') $('spLayerMode').value = 'below'; cut(); });
     $('spRaw').addEventListener('change', mats);
     $('spBot').addEventListener('change', () => load(true));
-    $('spRot').addEventListener('click', () => { S.rot = (S.rot + 1) % 4; load(true); });
-    $('spMirror').addEventListener('click', () => { S.mirror = !S.mirror; load(true); });
-    $('spHere').addEventListener('click', async () => { await bots(); const b = (S.botList || []).find((x) => x.name === $('spBot').value); if (!b) { $('spMsg').textContent = 'нет бота на сервере'; return; } $('spX').value = b.x + 2; $('spY').value = b.y; $('spZ').value = b.z + 2; });
+    $('spRot').addEventListener('click', async () => { S.rot = (S.rot + 1) % 4; await load(true); if (S.where === 'fit') fit(); });
+    $('spMirror').addEventListener('click', async () => { S.mirror = !S.mirror; await load(true); if (S.where === 'fit') fit(); });
+    $('spHere').addEventListener('click', async () => { await bots(); const b = (S.botList || []).find((x) => x.name === $('spBot').value); if (!b) { $('spMsg').textContent = 'нет бота на сервере'; return; } $('spX').value = b.x + 2; $('spY').value = b.y; $('spZ').value = b.z + 2; fit(); });
     // «Где я стою»: угол и поворот по хозяину (стоит, где строить, смотрит туда) - как «поставить сюда» в Litematica
     $('spAtMe').addEventListener('click', async () => {
       if (!S.cur) { $('spMsg').textContent = 'Сначала выберите схему'; return; }
@@ -273,6 +319,7 @@
       if (r.error) { $('spMsg').textContent = r.error; return; }
       $('spX').value = r.x; $('spY').value = r.y; $('spZ').value = r.z; S.rot = r.rot; S.mirror = false; $('spMsg').textContent = '';
       await load(true);
+      await fit();
       $('spPlace').textContent = `Перед ${r.who}, лицом к нему (смотрит на ${{ north: 'север', south: 'юг', east: 'восток', west: 'запад' }[r.dir]}). Угол ${r.x} ${r.y} ${r.z}`;
     });
     $('spClearXyz').addEventListener('click', () => { $('spX').value = $('spY').value = $('spZ').value = ''; S.rot = 0; S.mirror = false; $('spPlan').hidden = true; load(true); });
@@ -281,7 +328,8 @@
       if (!S.cur) { $('spMsg').textContent = 'Сначала выберите схему'; return; }
       if (!$('spBot').value) { $('spMsg').textContent = 'Нет бота на сервере: запустите бота'; return; }
       if (!$('spX').value) { $('spMsg').textContent = 'Выберите место: «Где я стою» (встаньте в игре, где строить) или «Где бот»'; return; }
-      const a = { rel: S.cur, bot: $('spBot').value, x: $('spX').value, y: $('spY').value, z: $('spZ').value, rot: S.rot, mirror: S.mirror };
+      const a = place();
+      if (S.where !== 'fit' && !(await fit())) return;   // сначала посмотреть на месте, потом сводка
       $('spMsg').textContent = 'Смотрю место...';
       const p = await T.schemPlan(a);
       $('spMsg').textContent = '';
@@ -294,10 +342,11 @@
         ${p.missKinds ? `<div class="warn">Не хватает: ${p.miss.map(([n, c]) => esc(n.replace(/_/g, ' ')) + ' ' + qty(c)).join(', ')}${p.missKinds > p.miss.length ? '...' : ''}. Добудет сам</div>` : '<div>Материалы есть</div>'}
         ${p.foreign ? `<div class="bad">Рядом чужая постройка (${esc(p.foreign)}): вплотную к ней бот строить не будет</div>` : ''}
         ${p.unseen ? `<div class="warn">${p.unseen} клеток боту пока не видно - проверит на месте</div>` : ''}
+        <div class="sp-meta">Проверьте примерку в 3D: полупрозрачное - встанет, красное - сломает. Двигать - кнопками X Z, Выше, Ниже</div>
         <div class="row2"><button class="pri" id="spGo">Строить</button><button id="spNo">Отмена</button></div>`;
       $('spNo').onclick = () => { box.hidden = true; };
       $('spGo').onclick = async () => {
-        box.hidden = true; $('spMsg').textContent = 'Отдаю боту...';
+        box.hidden = true; $('spMsg').textContent = 'Отдаю боту...'; T.schemPendingClear({ bot: a.bot }); $('spPending').hidden = true;
         const r = await T.schemBuild(a);
         $('spMsg').textContent = String((r && r.error) || r || '').slice(0, 200);
       };

@@ -272,7 +272,7 @@
       const { sx, sy, sz, ids, light, pal } = r, A = this.atlas, ox = r.ox, oy = r.oy, oz = r.oz;
       const S = new Buf(65536), W = new Buf(4096);
       const at = (x, y, z) => (x < 0 || y < 0 || z < 0 || x >= sx || y >= sy || z >= sz) ? null : pal[ids[(y * sz + z) * sx + x]] || null;
-      const opaque = (p) => p && p.k === 'full' && !p.c && !p.tr;
+      const opaque = (p) => p && p.k === 'full' && !p.c && !p.tr && !p.g;
       const wetCell = (p) => p && (p.k === 'water' || p.wet);
       const lt = (x, y, z) => { if (x < 0 || y < 0 || z < 0 || x >= sx || y >= sy || z >= sz) return [1, 0]; const v = light[(y * sz + z) * sx + x]; return [(v & 15) / 15, (v >> 4) / 15]; };
       const D = [[0, 1, 0, 'top', 1], [0, -1, 0, 'bottom', 0.55], [0, 0, 1, 'side', 0.88], [0, 0, -1, 'side', 0.88], [1, 0, 0, 'side', 0.78], [-1, 0, 0, 'side', 0.78]];
@@ -286,7 +286,9 @@
           const uv = A.uv('water|top') || [0, 0, 0, 0], h = Y + 0.875;
           W.quad([[X, h, Z + 1], [X + 1, h, Z + 1], [X + 1, h, Z], [X, h, Z]], uv, [1, 1, 1, 0.65], lt(x, y + 1, z));
         }
-        const OUT = p.tr ? W : S;   // цветное стекло, лёд - полупрозрачно, после всего
+        const OUT = p.tr || p.g ? W : S;
+        // примерка схемы (schematics.js fit): g 1 - встанет сюда (полупрозрачно), g 2 - на месте другого блока (красным)
+        const GC = p.g === 2 ? [1, 0.45, 0.45, 0.8] : p.g ? [0.9, 1, 1, 0.55] : null;   // цветное стекло, лёд - полупрозрачно, после всего
         if (p.k === 'wall') {
           // лиана, лишайник: плоско у тех сторон клетки, за которые держится
           const uv = A.uv(p.t + '|side') || A.uv(p.t + '|top'); if (!uv) continue;
@@ -300,7 +302,7 @@
           for (const [dx, dy, dz, f, sh] of D) {
             const nb = at(x + dx, y + dy, z + dz); if (opaque(nb) || (nb && nb.n === p.n && p.c)) continue;
             const uv = A.uv(p.t + '|' + f) || A.uv(p.t + '|side') || [0, 0, 0, 0];
-            const L = p.e ? [-1, 0] : lt(x + dx, y + dy, z + dz), c = [sh, sh, sh, 1];
+            const L = p.e ? [-1, 0] : lt(x + dx, y + dy, z + dz), c = GC ? [GC[0] * sh, GC[1] * sh, GC[2] * sh, GC[3]] : [sh, sh, sh, 1];
             const q = dy === 1 ? [[X, Y + 1, Z + 1], [X + 1, Y + 1, Z + 1], [X + 1, Y + 1, Z], [X, Y + 1, Z]] : dy === -1 ? [[X, Y, Z], [X + 1, Y, Z], [X + 1, Y, Z + 1], [X, Y, Z + 1]]
               : dz === 1 ? [[X, Y, Z + 1], [X + 1, Y, Z + 1], [X + 1, Y + 1, Z + 1], [X, Y + 1, Z + 1]] : dz === -1 ? [[X + 1, Y, Z], [X, Y, Z], [X, Y + 1, Z], [X + 1, Y + 1, Z]]
                 : dx === 1 ? [[X + 1, Y, Z + 1], [X + 1, Y, Z], [X + 1, Y + 1, Z], [X + 1, Y + 1, Z + 1]] : [[X, Y, Z], [X, Y, Z + 1], [X, Y + 1, Z + 1], [X, Y + 1, Z]];
@@ -310,7 +312,7 @@
           const L = p.e ? [-1, 0] : (() => { const a = lt(x, y, z), b = lt(x, y + 1, z); return [Math.max(a[0], b[0]), Math.max(a[1], b[1])]; })();
           for (const s of p.s) {
             // грань коробки берёт ту же часть текстуры, что в игре у блока на этом месте
-            box(OUT, X + s[0], Y + s[1], Z + s[2], X + s[3], Y + s[4], Z + s[5], W1, 0, 0, 0, (f, q) => {
+            box(OUT, X + s[0], Y + s[1], Z + s[2], X + s[3], Y + s[4], Z + s[5], GC || W1, 0, 0, 0, (f, q) => {
               const uv0 = f === 'side' ? (q[0][0] === q[1][0] ? [s[2], 1 - s[4], s[5], 1 - s[1]] : [s[0], 1 - s[4], s[3], 1 - s[1]]) : [s[0], s[2], s[3], s[5]];
               return A.uv(p.t + '|' + f, uv0[0], uv0[1], uv0[2], uv0[3]) || A.uv(p.t + '|side', uv0[0], uv0[1], uv0[2], uv0[3]) || [0, 0, 0, 0];
             }, L);

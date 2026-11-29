@@ -616,8 +616,25 @@ class Goals {
       ({ x, y, z, rot } = placeNear(e.position, e.yaw, dims));
     }
     const blocks = transformBlocks(sch.blocks, rot, !!a.mirror);
-    if (a.here) this.say(`Строю «${path.basename(file).replace(/\.[a-z]+$/, '')}» перед вами: угол ${x} ${y} ${z}, ${blocks.length} блоков. Не туда - скажите «отбой».`, 'local');
+    // «построй тут» из чата - только примерка: стройка начнётся после «строй» (владелец 29.11: «не начинать, пока не
+    // убедился, как выглядит и где встанет»). Посмотреть - вкладка «Схемы», там же «Строить»
+    if (!a.confirmed) {   // и «!buildSchematic» с координатами от нейросети - тоже только примерка
+      const name = path.basename(file).replace(/\.[a-z]+$/, '');
+      const m = this.memory && this.memory.bot(this.opts.name);
+      if (m) { m.pendingBuild = { file: path.basename(file), path: file, name, x, y, z, rot, mirror: !!a.mirror, from: a.from, at: Date.now(), count: blocks.length }; this.memory.save(); }
+      this.say(`Примерка «${name}»: ${a.here ? 'перед вами, ' : ''}угол ${x} ${y} ${z}, ${blocks.length} блоков. Посмотрите во вкладке «Схемы» в программе. Строить - скажите «строй», не то - «отбой».`, 'local');
+      return `примерка «${name}» у ${x} ${y} ${z} ждёт подтверждения («строй»)`;
+    }
     return this.startGoal({ kind: 'build', shape: 'schematic', file: path.basename(file), blocks, x, y, z, from: a.from });
+  }
+  pendingBuild() { const m = this.memory && this.memory.bot(this.opts.name); const p = m && m.pendingBuild; return p && Date.now() - p.at < 3 * 3600000 ? p : null; }
+  clearPendingBuild() { const m = this.memory && this.memory.bot(this.opts.name); if (m && m.pendingBuild) { delete m.pendingBuild; this.memory.save(); return true; } return false; }
+  /** «строй» - начать стройку по примерке (только той, что ждёт подтверждения; без примерки - ничего не строит). */
+  async confirmBuild(a = {}) {
+    const p = this.pendingBuild();
+    if (!p) return 'примерки нет: сначала «построй <схема> тут» или выберите место во вкладке «Схемы»';
+    this.clearPendingBuild();
+    return this.startSchematic({ file: p.path, x: p.x, y: p.y, z: p.z, rot: p.rot, mirror: p.mirror, from: a.from || p.from, confirmed: true });
   }
 
   // ---------- профессия и распорядок (life.js вызывает workShift) ----------

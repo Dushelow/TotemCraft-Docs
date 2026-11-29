@@ -17,7 +17,7 @@ const FLAT = /rail$|pressure_plate|tripwire$|lily_pad|redstone_wire/;
 const CUT = /glass|leaves|ice$|slime|honey_block|spawner|iron_bars|_pane/;
 const EMIT = /torch|lantern|glowstone|sea_lantern|shroomlight|lamp|^lava$|magma|jack_o_lantern|campfire|fire$|end_rod|froglight|candle/;
 const FULL = (s) => s.length === 1 && s[0][0] === 0 && s[0][1] === 0 && s[0][2] === 0 && s[0][3] === 1 && s[0][4] === 1 && s[0][5] === 1;
-const SX = 64, SY = 32, SZ = 64, DOWN = 12;
+const SX0 = 64, SY0 = 32, SZ0 = 64, DOWN = 12;
 
 class GlFeed {
   constructor(tex) { this.tex = tex; this.info = new Map(); this.Block = null; this.texCache = new Map(); this.jobs = new Map(); }
@@ -79,11 +79,13 @@ class GlFeed {
   }
 
   /** Блоки вокруг бота. Промис: { ox, oy, oz, sx, sy, sz, ids (base64 Uint16), light (base64 Uint8, 0..15 - небо, 16.. - свой свет), pal } */
-  region(name, body) {
+  // box - свой кусок мира (вкладка «Схемы», примерка на месте 29.11): { ox, oy, oz, sx, sy, sz }
+  region(name, body, box) {
     if (this.jobs.has(name)) return this.jobs.get(name);
     const b = body && body.bot, e = b && b.entity;
     if (!e) return Promise.resolve(null);
-    const ox = Math.floor(e.position.x) - SX / 2, oy = Math.floor(e.position.y) - DOWN, oz = Math.floor(e.position.z) - SZ / 2;
+    const SX = box ? box.sx : SX0, SY = box ? box.sy : SY0, SZ = box ? box.sz : SZ0;
+    const ox = box ? box.ox : Math.floor(e.position.x) - SX / 2, oy = box ? box.oy : Math.floor(e.position.y) - DOWN, oz = box ? box.oz : Math.floor(e.position.z) - SZ / 2;
     const ids = new Uint16Array(SX * SY * SZ), light = new Uint8Array(SX * SY * SZ), palIdx = new Map(), pal = [];
     const job = new Promise((done) => {
       let x = 0;
@@ -140,4 +142,4 @@ class GlFeed {
   }
 }
 
-module.exports = { GlFeed, REGION: { SX, SY, SZ, DOWN } };
+module.exports = { GlFeed, REGION: { SX: SX0, SY: SY0, SZ: SZ0, DOWN } };

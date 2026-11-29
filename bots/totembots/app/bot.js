@@ -2665,10 +2665,11 @@ class TotemBot extends EventEmitter {
           case 'put': r = await this.put(a, tok); break;
           case 'undoPut': r = await this.undoPut(a, tok); break;
           case 'errand': r = this.startErrand({ ...a, from: a.from || this.runFrom }); return done.concat(r).join('; ');
-          case 'errandStop': r = [this.cancelGoal(), this.cancelErrand()].filter(Boolean).join('; ') || 'отменять нечего'; break;
+          case 'errandStop': r = [this.clearPendingBuild() ? 'примерка отменена' : '', this.cancelGoal(), this.cancelErrand()].filter(Boolean).join('; ') || 'отменять нечего'; break;
           case 'goal': r = this.startGoal({ ...a, from: a.from || this.runFrom }); return done.concat(r).join('; ');
           case 'goalFile': r = await this.startSchematic({ ...a, from: a.from || this.runFrom }); return done.concat(r).join('; ');
           case 'goalFn': r = await a.fn(tok); break;
+          case 'buildConfirm': r = await this.confirmBuild({ from: this.runFrom }); return done.concat(r).join('; ');
           case 'profession': r = this.setProfession(a); break;
           case 'trades': r = await this.lookTrades(a, tok); break;
           case 'portalFix': r = await this.portalFix(a, tok); break;

@@ -911,11 +911,15 @@ ipcMain.handle('schem-at-player', schemTry(async (a) => {
   const e = body.bot.players[who].entity;
   return { ...require('./goals').placeNear(e.position, e.yaw, dims), who };
 }));
+ipcMain.handle('schem-fit', schemTry(async (a) => { const body = bodyOf(a.bot); if (!body) return { error: 'бот не на сервере' }; if (!mcTex.ready) mcTex.ensure(cfg.mcJar); return schem().fit(a.rel, body, glFeed, { x: +a.x, y: +a.y, z: +a.z, rot: a.rot, mirror: a.mirror }); }));
+// примерка из чата («построй домик тут» - ждёт «строй»): показать во вкладке
+ipcMain.handle('schem-pending', schemTry((a) => { const body = bodyOf(a.bot); const p = body && body.pendingBuild && body.pendingBuild(); if (!p) return null; let rel = ''; try { rel = require('path').relative(schem().dir, p.path); } catch {} return { ...p, rel, blocks: undefined }; }));
+ipcMain.handle('schem-pending-clear', schemTry((a) => { const body = bodyOf(a.bot); if (body && body.clearPendingBuild) body.clearPendingBuild(); return true; }));
 ipcMain.handle('schem-plan', schemTry(async (a) => { const body = bodyOf(a.bot); if (!body) return { error: 'бот не на сервере' }; return schem().plan(a.rel, body, { x: +a.x, y: +a.y, z: +a.z, rot: a.rot, mirror: a.mirror, have: haveOf(body) }); }));
 ipcMain.handle('schem-build', schemTry(async (a) => {
   const body = bodyOf(a.bot); if (!body) return 'бот не на сервере';
   const p = body.bot.entity.position, num = (v, d) => (v !== '' && v !== undefined && v !== null && !isNaN(+v) ? +v : d);
-  return body.run([{ act: 'goalFile', file: schem().safe(a.rel), x: num(a.x, Math.floor(p.x) + 2), y: num(a.y, Math.floor(p.y)), z: num(a.z, Math.floor(p.z) + 2), rot: +a.rot || 0, mirror: !!a.mirror }], 'вкладка «Схемы»: стройка', 'master');
+  return body.run([{ act: 'goalFile', file: schem().safe(a.rel), x: num(a.x, Math.floor(p.x) + 2), y: num(a.y, Math.floor(p.y)), z: num(a.z, Math.floor(p.z) + 2), rot: +a.rot || 0, mirror: !!a.mirror, confirmed: true }], 'вкладка «Схемы»: стройка после сводки', 'master');
 }));
 ipcMain.handle('bot-cam', (_e, name) => { const l = live.get(name); return l && l.body ? glFeed.cam(l.body) : null; });
 ipcMain.handle('bot-region', (_e, name) => { const l = live.get(name); return l && l.body ? glFeed.region(name, l.body) : null; });

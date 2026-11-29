@@ -289,6 +289,8 @@
   .sp-mats .hd { color: var(--text-3); font-size: 11px; }
   .sp-mats .r { text-align: right; }
   .sp-mats .bad { color: #ff9a9c; } .sp-mats .ok { color: #8fd694; }
+  .sp-grid6 { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+  #schemPane .sp-grid6 button { padding: 0; min-width: 0; font-size: 11px; }
   .sp-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
   .sp-grid2 > * { width: 100%; min-width: 0; }
   .sp-plan { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; background: var(--surface); }
@@ -722,6 +724,7 @@
   <section class="sp-view">
     <div class="sp-bar">
       <div class="seg" id="spMode"><button data-m="orbit" class="on" title="Мышь - вращать, колесо - ближе, Shift - сдвиг">Вокруг</button><button data-m="fly" title="WASD, пробел и Shift - лететь, мышь - смотреть">Полёт</button><button data-m="slice" title="Смотреть слой за слоем">Срез</button></div>
+      <div class="seg" id="spWhere" title="Схема отдельно или примерка на месте в мире"><button data-w="schem" class="on">Схема</button><button data-w="fit">На месте</button></div>
       <span class="grow"></span><span class="sp-meta" id="spDims"></span>
       <button id="spReset" class="ic" title="Вернуть вид" aria-label="Вернуть вид"><i data-i="rotate-cw" data-s="14"></i></button>
     </div>
@@ -744,10 +747,12 @@
       <button id="spAtMe" class="sp-wide" title="Встаньте в игре, где строить, и смотрите туда: схема встанет перед вами лицом к вам"><i data-i="user" data-s="14"></i>Где я стою</button>
       <div class="sp-grid2"><button id="spHere" title="Угол схемы - рядом с ботом">Где бот</button><button id="spRot" title="Повернуть на 90°">Поворот</button><button id="spMirror" title="Отразить по X">Отразить</button><button id="spClearXyz" title="Очистить координаты">Сбросить</button></div>
       <div class="sp-grid3"><input id="spX" placeholder="x" aria-label="x"><input id="spY" placeholder="y" aria-label="y"><input id="spZ" placeholder="z" aria-label="z"></div>
+      <div class="sp-grid6" id="spNudge" title="Сдвинуть примерку на 1 блок"><button data-n="x,-1">X−</button><button data-n="x,1">X+</button><button data-n="z,-1">Z−</button><button data-n="z,1">Z+</button><button data-n="y,-1">Ниже</button><button data-n="y,1">Выше</button></div>
       <div class="sp-meta" id="spPlace">Встаньте в игре там, где строить, смотрите туда и нажмите «Где я стою». Или скажите боту в чате: «построй домик тут».</div>
     </div>
     <div class="sp-sec">
       <div class="sp-title">Стройка</div>
+      <div id="spPending" class="sp-plan" hidden></div>
       <select id="spBot" aria-label="Кто строит"></select>
       <button class="pri sp-wide" id="spBuild"><i data-i="play" data-s="14"></i>Построить</button>
       <div id="spPlan" class="sp-plan" hidden></div>

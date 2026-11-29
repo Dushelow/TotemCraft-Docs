@@ -175,6 +175,43 @@ class Schematics {
     return { sx, sy, sz, count: blocks.length, done, clear, unseen, miss: miss.slice(0, 8), missKinds: miss.length, foreign: foreign ? `${foreign.name} у ${foreign.position.x} ${foreign.position.y} ${foreign.position.z}` : '', minutes };
   }
 
+  /** Состояние блока по свойствам из схемы (ступени, люки, полублоки - как в схеме) для реестра reg. */
+  stateOf(reg, bl, props) {
+    if (!props) return bl.defaultState;
+    if (!this.Blk2 || this.Blk2Reg !== reg) { this.Blk2 = require('prismarine-block')(reg); this.Blk2Reg = reg; }
+    try { const p = { ...props }; if ((bl.states || []).some((s) => s.name === 'waterlogged') && p.waterlogged === undefined) p.waterlogged = 'false'; return this.Blk2.fromProperties(bl.id, p, 0).stateId; } catch { return bl.defaultState; }
+  }
+
+  /**
+   * Примерка на месте (29.11, владелец: «не строить, пока не увижу, как и где встанет»): настоящий мир вокруг места глазами
+   * бота (feed - GlFeed живых ботов, тот же реестр) и схема поверх полупрозрачно: g = 1 - встанет сюда, g = 2 - здесь
+   * сейчас другой блок, придётся сломать (красным); где уже стоит нужный - мир как есть.
+   */
+  async fit(rel, body, feed, o) {
+    const blocks = transformBlocks(await this.blocksOf(rel), +o.rot || 0, !!o.mirror), reg = body.bot.registry;
+    const sx = Math.max(...blocks.map((k) => k.x)) + 1, sy = Math.max(...blocks.map((k) => k.y)) + 1, sz = Math.max(...blocks.map((k) => k.z)) + 1;
+    const M = 6, box = { ox: o.x - M, oy: o.y - 3, oz: o.z - M, sx: Math.min(96, sx + 2 * M), sy: Math.min(64, sy + 6), sz: Math.min(96, sz + 2 * M) };
+    if (sx + 2 * M > 96 || sz + 2 * M > 96 || sy + 6 > 64) return { error: 'схема слишком большая для примерки на месте (больше 84 блоков)' };
+    const r = await feed.region('fit:' + body.opts.name, body, box);
+    if (!r) return { error: 'бот не на сервере' };
+    const ids = new Uint16Array(Buffer.from(r.ids, 'base64').buffer.slice(0)), pal = r.pal.slice(), ghost = new Map();
+    let put = 0, clear = 0, same = 0, unseen = 0;
+    for (const k of blocks) {
+      const X = k.x + M, Y = k.y + 3, Z = k.z + M;
+      if (X >= box.sx || Y >= box.sy || Z >= box.sz) continue;
+      const i = (Y * box.sz + Z) * box.sx + X, cur = ids[i] === 0xffff ? null : pal[ids[i]];
+      if (ids[i] === 0xffff) unseen++;
+      if (cur && cur.n === k.name) { same++; continue; }
+      const solid = cur && cur.k !== 'air' && cur.k !== 'none' && cur.k !== 'water' && cur.k !== 'cross';
+      const bl = reg.blocksByName[k.name]; if (!bl) continue;
+      const key = `${k.name}${JSON.stringify(k.props || {})}|${solid ? 2 : 1}`;
+      let gi = ghost.get(key);
+      if (gi === undefined) { const v = feed.blockInfo(reg, this.stateOf(reg, bl, k.props)); gi = pal.length; ghost.set(key, gi); pal.push({ n: v.name, t: v.tex, k: v.kind, s: v.shapes, c: v.cut ? 1 : 0, e: 1, l: v.low, w: v.wall || undefined, tr: 0, wet: 0, g: solid ? 2 : 1 }); }
+      ids[i] = gi; if (solid) clear++; else put++;
+    }
+    return { region: { ...r, ids: Buffer.from(ids.buffer).toString('base64'), pal }, site: { x: o.x, y: o.y, z: o.z, sx, sy, sz }, put, clear, same, unseen };
+  }
+
   /** Ход стройки по миру (как в Litematica: стоит / не тот блок / ещё нет) - только где чанки у бота загружены. */
   progress(body) {
     const g = body && body.goal && body.goal();

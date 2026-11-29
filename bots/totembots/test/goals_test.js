@@ -182,6 +182,24 @@ const ok = (name, cond, extra = '') => { results.push(!!cond); console.log(`${co
     ok('смотрит на север - схема севернее в 2 блоках, повёрнута лицом к нему', n.z + 5 - 1 === 8 && n.rot === 2 && n.x === 7, JSON.stringify(n));
     ok('смотрит на восток - схема восточнее в 2 блоках', e.x === 12 && e.rot === 3, JSON.stringify(e));
   }
+  // 8г. Схема из чата - только примерка, стройка после «строй»
+  {
+    const fs = require('fs'), os = require('os');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tbsch-')); process.env.TOTEMBOTS_SCHEMATICS = dir;
+    const sc = nbt.comp({ Width: nbt.short(2), Height: nbt.short(1), Length: nbt.short(1), Palette: nbt.comp({ 'minecraft:stone': nbt.int(0) }), BlockData: nbt.byteArray([0, 0]) }, 'Schematic');
+    fs.mkdirSync(path.join(dir, 'Дома')); fs.writeFileSync(path.join(dir, 'Дома', 'домик.schem'), zlib.gzipSync(nbt.writeUncompressed(sc)));
+    const mem = { bots: {} }, tb = body(mem);
+    tb.bot.players.Valghard = { entity: { position: { x: 10.5, y: 64, z: 10.5 }, yaw: 0 } };
+    let started = 0; const orig = tb.startGoal; tb.startGoal = function (a) { started++; return orig.call(this, a); };
+    const r = await tb.startSchematic({ file: 'домик', here: true, from: 'Valghard' });
+    ok('«построй домик тут» - примерка, стройка не начата', /примерка/.test(r) && !started && tb.pendingBuild() && tb.said.some((s) => /строй/.test(s)), r);
+    const r2 = await tb.startSchematic({ file: 'домик', x: 1, y: 2, z: 3, from: 'Valghard' });
+    ok('и с координатами от нейросети - тоже только примерка', /примерка/.test(r2) && !started);
+    await tb.confirmBuild({ from: 'Valghard' });
+    ok('«строй» - стройка по примерке, примерка снята', started === 1 && !tb.pendingBuild() && tb.goal().kind === 'build');
+    tb.cancelGoal();
+    ok('«строй» без примерки - ничего не строит', /примерки нет/.test(await tb.confirmBuild({})) && started === 1);
+  }
   // 9. Профессия
   {
     const mem = { bots: {} }, tb = body(mem);
