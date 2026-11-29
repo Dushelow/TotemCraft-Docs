@@ -75,6 +75,27 @@ function memFor(name) {
 // тот же вход, бот туда не заходит). Одинаково для всех сайтов: Qwen, DeepSeek, Kimi...
 let view = { mode: 'work', site: 'qwen' };
 const siteLogged = {};   // id сайта -> вошёл ли (проверка окна бота раз в 10 с)
+// Способы входа на сайтах - как на самих страницах входа (проверено 29.11 в окнах программы, без входа):
+const LOGIN_WAYS = {
+  qwen: ['Google', 'GitHub', 'Apple', 'X', 'Discord', 'Hugging Face', 'почта'], deepseek: ['Google', 'Apple', 'телефон', 'почта'],
+  kimi: ['Google', 'телефон', 'SSO'], glm: ['Google', 'GitHub', 'почта'], mistral: ['Google', 'Microsoft', 'Apple'],
+  grok: ['Google', 'X', 'Apple', 'GitHub', 'почта'], chatgpt: ['Google', 'Apple', 'телефон', 'почта'], gemini: ['Google'],
+  arena: ['Google', 'почта'], copilot: ['Microsoft', 'Google', 'Apple'], hugging: ['аккаунт Hugging Face'],
+  perplexity: ['Google', 'Apple', 'почта', 'SSO'], poe: ['Google', 'Apple', 'почта', 'телефон'], characterai: ['Google', 'Apple', 'почта'],
+};
+// Нейросети для стартового экрана: сайт и/или ключ - равные способы одной нейросети (у ключа - что известно о цене)
+const START_LIST = [['qwen', 'Qwen', 'qwen', ''], ['deepseek', 'DeepSeek', 'deepseek', 'deepseek'], ['chatgpt', 'ChatGPT', 'chatgpt', ''],
+  ['gemini', 'Gemini', 'gemini', 'gemini'], ['grok', 'Grok', 'grok', 'xai'], ['claude', 'Claude', '', 'claude'], ['kimi', 'Kimi', 'kimi', ''],
+  ['glm', 'Z.ai GLM', 'glm', ''], ['mistral', 'Mistral', 'mistral', ''], ['copilot', 'Copilot', 'copilot', ''], ['perplexity', 'Perplexity', 'perplexity', ''],
+  ['groq', 'Groq', '', 'groq'], ['openrouter', 'OpenRouter', '', 'openrouter'], ['arena', 'LMArena', 'arena', ''], ['hugging', 'HuggingChat', 'hugging', ''],
+  ['poe', 'Poe', 'poe', ''], ['characterai', 'Character AI', 'characterai', '']];
+const KEY_NOTE = { deepseek: 'платно, недорого', gemini: 'есть бесплатный уровень', xai: 'платно', claude: 'платно', groq: 'бесплатно', openrouter: 'есть бесплатные модели' };
+const WHOSE = { qwen: 'Alibaba', deepseek: 'DeepSeek', chatgpt: 'OpenAI', gemini: 'Google', grok: 'xAI', claude: 'Anthropic', kimi: 'Moonshot', glm: 'Zhipu', mistral: 'Mistral AI',
+  copilot: 'Microsoft', perplexity: 'с поиском', groq: 'быстрые открытые модели', openrouter: 'много моделей', arena: 'разные модели', hugging: 'открытые модели', poe: 'разные модели', characterai: 'персонажи' };
+function startList() {
+  return START_LIST.map(([id, name, site, key]) => ({ id, name, whose: WHOSE[id] || '', site, key, ways: site ? LOGIN_WAYS[site] || [] : [], keyNote: key ? KEY_NOTE[key] || '' : '',
+    keyUrl: key && PRESETS[key] ? PRESETS[key].keyUrl : '', icon: site ? logoOf(site) : '' })).filter((x) => !x.site || siteOf(x.site));
+}
 function siteList() {
   return [{ id: 'qwen', name: 'Qwen', home: QWEN_URL, part: 'persist:qwen' },
     ...Object.entries(SITES).map(([id, s]) => ({ id, name: s.name.replace(/ \(сайт\)$/, ''), home: s.home, part: 'persist:' + id }))];
@@ -186,6 +207,7 @@ function stateForPanel() {
     host: cfg.host, port: cfg.port, masters: cfg.masters, paused: !!cfg.paused, startOnLaunch: !!cfg.startOnLaunch, features: cfg.features || {},
     running: [...live.values()].filter((l) => l.body && l.body.status !== 'off').length,
     sites: Object.fromEntries(Object.entries(SITES).map(([k, s]) => [k, { name: s.name, logged: k === 'deepseek' || !!(accounts && accounts.ofSite(k).length) }])),
+    loginWays: LOGIN_WAYS,
     siteList: siteList().map((x) => { const a = accOf(x.id), k = keyOf(x.id, a); return { id: x.id, name: x.name,
       logged: !!(siteLogged[k] ?? (accounts ? accounts.isLogged(x.id, a) : false)),
       acc: a, accs: x.id === 'qwen' ? qwenAccIds().filter((id) => id === 'main' ? siteLogged.qwen : accounts.isLogged('qwen', id)) : accounts ? accounts.ofSite(x.id) : [],
@@ -377,7 +399,7 @@ function updateStart() {
   }
   startReady.then(() => {
     if (!startOn) return;
-    startView.webContents.send('start-show', { sites: siteList().map((x) => ({ id: x.id, name: String(x.name).replace(/ \(сайт\)$/, ''), icon: logoOf(x.id) })) });
+    startView.webContents.send('start-show', { list: startList() });
     win.contentView.addChildView(startView);   // поверх окон сайтов
     layout(); updateOverlay().catch(() => {});
   });
@@ -387,6 +409,8 @@ ipcMain.handle('start-pick', (_e, site) => { startSkip = true; startOn = false; 
 // вкладки, добавленные «+»: держатся в шапке и без входа, пока их не убрали (29.11)
 ipcMain.handle('tab-pin', (_e, { site, on }) => { const t = new Set(cfg.tabs || []); if (on) t.add(String(site)); else t.delete(String(site)); cfg.tabs = [...t].filter((s) => siteOf(s)); saveCfg(); return cfg.tabs; });
 ipcMain.handle('start-reset', () => { startSkip = false; updateStart(); return startOn; });   // убрали последнюю вкладку, входов нет - снова стартовый экран
+// по ключу - в «Нейросети», к строке этого ключа с открытым полем и «Получить ключ»
+ipcMain.handle('start-key', (_e, id) => { startSkip = true; updateStart(); try { win.webContents.send('panel-key', String(id)); } catch {} return true; });
 ipcMain.handle('start-skip', () => { startSkip = true; updateStart(); return true; });
 ipcMain.handle('start-go', (_e, sec) => { try { win.webContents.send('panel-go', String(sec)); } catch {} return true; });
 function overlayWanted(site) {

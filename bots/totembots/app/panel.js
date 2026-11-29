@@ -159,6 +159,11 @@ $('siteTabs').addEventListener('contextmenu', async (e) => {
 function openSite(site, mode) { T.viewShow({ mode, site }).then((v) => { st.view = v; paintStrip(); }); }
 
 // стартовый экран просит открыть раздел панели («по ключу», «добавить аккаунт»)
+// со стартового экрана «по ключу»: строка ключа в «Нейросетях» - раскрыта, поле в фокусе, рядом «Получить ключ»
+T.onKey((id) => {
+  goSection('brains'); keyOpen.add(id); brainSig = ''; renderBrainList();
+  setTimeout(() => { const row = document.querySelector(`[data-b="${id}"]`); if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' }); const inp = document.querySelector(`[data-key="${id}"]`); if (inp) inp.focus(); }, 80);
+});
 T.onGo((sec) => { const b = document.querySelector(`#nav [data-sec="${sec}"]`); if (b) b.click(); if (sec === 'accounts' && !accAddOpen) $('accAdd').click(); });
 // ---------- аккаунты
 const accById = (id) => ((st.accounts || {}).list || []).find((a) => a.id === id) || { id, label: id, color: '#555' };
@@ -221,6 +226,10 @@ function goSection(sec) { const b = document.querySelector(`#nav [data-sec="${se
 // Раздел «Аккаунты» (29.11, макеты А+Б+В): карточки аккаунтов (кто, чем входит, где вошёл), сетка «где вы вошли»
 // (сайты × аккаунты: сколько запасных у сайта на случай лимита) и окно «Добавить аккаунт»: способ входа и сайты подряд.
 const METHOD = { google: 'Google', microsoft: 'Microsoft', github: 'GitHub', apple: 'Apple', mail: 'почта' };
+// на каких сайтах способ правда есть - по страницам входа (main.js LOGIN_WAYS, проверено 29.11)
+const METHOD_WAY = { google: 'Google', microsoft: 'Microsoft', github: 'GitHub', apple: 'Apple', mail: 'почта' };
+const methodSites = (m) => (st.siteList || []).filter((s) => ((st.loginWays || {})[s.id] || []).includes(METHOD_WAY[m]));
+const methodSub = (m) => { const l = methodSites(m), n = (st.siteList || []).length; return !l.length ? '' : l.length > 3 ? `${l.length} из ${n} сайтов` : l.map((s) => s.name).join(', '); };
 // свёрнутые карточки аккаунтов и блоки раздела - помнятся в этом окне программы
 const accFold = new Set(); try { for (const x of JSON.parse(localStorage.getItem('accFold') || '[]')) accFold.add(x); } catch {}
 const saveFold = () => { try { localStorage.setItem('accFold', JSON.stringify([...accFold])); } catch {} };
@@ -284,9 +293,9 @@ function renderAccounts() {
     const all = (st.siteList || []);
     $('accAddBox').innerHTML = `
       <div class="muted">Чем вы входите на сайты нейросетей</div>
-      <div class="mgrid">${Object.entries(METHOD).map(([k, n]) => `<button class="mbtn ${accPick.method === k ? 'on' : ''} ${k === 'mail' ? 'wide' : ''}" data-m="${k}" ${accAddRun ? 'disabled' : ''}>${k === 'mail' ? 'Почта и пароль на самом сайте' : n}</button>`).join('')}</div>
+      <div class="mgrid">${Object.entries(METHOD).map(([k, n]) => `<button class="mbtn ${accPick.method === k ? 'on' : ''} ${k === 'mail' ? 'wide' : ''}" data-m="${k}" ${accAddRun ? 'disabled' : ''}><span>${k === 'mail' ? 'Почта и пароль на самом сайте' : n}</span><span class="msub">${esc(methodSub(k))}</span></button>`).join('')}</div>
       <div class="muted" style="margin-top:var(--s3)">Сразу войти этим аккаунтом на сайты${accPick.method === 'mail' ? '' : ' (можно позже)'}</div>
-      <div class="achips">${all.map((s) => `<button class="schip pick ${accPick.sites.has(s.id) ? 'on' : ''}" data-s="${s.id}" ${accAddRun ? 'disabled' : ''}>${accPick.sites.has(s.id) ? icon('check', 12) : ''}${esc(s.name)}</button>`).join('')}</div>
+      <div class="achips">${all.filter((s) => !accPick.method || methodSites(accPick.method).some((x) => x.id === s.id)).map((s) => `<button class="schip pick ${accPick.sites.has(s.id) ? 'on' : ''}" data-s="${s.id}" ${accAddRun ? 'disabled' : ''}>${accPick.sites.has(s.id) ? icon('check', 12) : ''}${esc(s.name)}</button>`).join('')}</div>
       <div class="aerr" id="accAddErr" ${accAddErr ? '' : 'hidden'}>${esc(accAddErr)}</div>
       ${accAddRun ? `<div class="aprog">${icon('loader-circle', 14, 'spin')}<span>${esc(accAddRun.text)}</span></div>` : ''}
       <div class="row" style="margin-top:var(--s3)">${accAddRun ? `<button class="danger" data-a="addCancel">Отменить вход</button>` : `<button class="pri" data-a="addGo">Добавить аккаунт</button><button class="ghost" data-a="addClose">Отмена</button>`}</div>`;
@@ -295,7 +304,8 @@ function renderAccounts() {
 $('accAdd').onclick = () => { if (accAddRun) return; accAddOpen = !accAddOpen; accAddErr = ''; if (accAddOpen) { accPick.method = ''; accPick.sites = null; } accSig = ''; renderAccounts(); };
 $('accAddBox').addEventListener('click', (e) => {
   const m = e.target.closest('[data-m]'), s = e.target.closest('[data-s]'), b = e.target.closest('[data-a]');
-  if (m && !accAddRun) { accPick.method = m.dataset.m; accAddErr = ''; accSig = ''; renderAccounts(); }
+  // выбрали способ - сайты без него из выбора убираются (на них этим способом не войти)
+  if (m && !accAddRun) { accPick.method = m.dataset.m; const ok = new Set(methodSites(accPick.method).map((s) => s.id)); for (const id of [...accPick.sites]) if (!ok.has(id)) accPick.sites.delete(id); accAddErr = ''; accSig = ''; renderAccounts(); }
   if (s && !accAddRun) { accPick.sites.has(s.dataset.s) ? accPick.sites.delete(s.dataset.s) : accPick.sites.add(s.dataset.s); accAddErr = ''; accSig = ''; renderAccounts(); }
   if (!b) return;
   if (b.dataset.a === 'addClose') { accAddOpen = false; accSig = ''; renderAccounts(); }

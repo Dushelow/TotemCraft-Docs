@@ -5,5 +5,6 @@ contextBridge.exposeInMainWorld('start', {
   pick: (site) => ipcRenderer.invoke('start-pick', site),
   go: (sec) => ipcRenderer.invoke('start-go', sec),
   skip: () => ipcRenderer.invoke('start-skip'),
+  key: (id) => ipcRenderer.invoke('start-key', id),
   onShow: (cb) => ipcRenderer.on('start-show', (_e, d) => cb(d)),
 });

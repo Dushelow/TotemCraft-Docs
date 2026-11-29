@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:">
 <title>С чего начнём</title>
 <!-- Стартовый экран на месте окна сайта (29.11): ни одного входа ещё нет - вместо Qwen с окном входа владелец сам
-     выбирает нейросеть. Плитки сайтов с логотипами; нажатие - открыть сайт и окно входа в него. -->
+     выбирает нейросеть. Одна сетка: сайт и ключ - равные способы; после выбора - «Через сайт / По ключу». -->
 <style>
   :root {
     --bg: #111214; --surface: #1e1f23; --surface-2: #25272c; --line: #2c2e34; --line-2: #3a3d44;
@@ -29,15 +29,31 @@
   .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tag { display: block; font-size: 11px; font-weight: 400; color: var(--text-3); }
   .more { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--text-3); font-size: 13px; }
-  .more a { color: var(--acc-text); cursor: pointer; text-decoration: none; } .more a:hover { text-decoration: underline; }
+  .more a, .back { color: var(--acc-text); cursor: pointer; text-decoration: none; } .more a:hover, .back:hover { text-decoration: underline; }
+  [hidden] { display: none !important; }
+  .back { display: inline-block; margin-bottom: 20px; font-size: 13px; }
+  .phead { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; } .phead .lg { width: 44px; height: 44px; border-radius: 11px; font-size: 18px; }
+  .pnm { font-size: 20px; font-weight: 600; }
+  .opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; max-width: 620px; }
+  .opt { display: flex; gap: 14px; align-items: flex-start; padding: 16px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--surface); color: var(--text); text-align: left; cursor: pointer; font: inherit; transition: border-color .12s, background .12s; }
+  .opt:hover { background: var(--surface-2); border-color: #4a4e57; } .opt:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+  .opt b { display: block; font-size: 15px; font-weight: 600; margin-bottom: 4px; } .od { display: block; font-size: 13px; color: var(--text-2); line-height: 1.45; }
+  .oi { flex: none; width: 36px; height: 36px; border-radius: 9px; background: var(--surface-2); display: grid; place-items: center; color: var(--text-2); }
 </style>
 </head>
 <body>
   <div class="wrap">
-    <h1>С чего начнём?</h1>
-    <p class="sub">Выберите нейросеть, на которой будут думать боты. Вход - вашим аккаунтом, бесплатно. Потом можно добавить ещё.</p>
-    <div class="grid" id="grid"></div>
-    <div class="more"><a id="keys">Нейросеть по ключу</a><a id="accs">Добавить аккаунт Google, Microsoft, GitHub...</a><span style="flex:1"></span><a id="skip">Позже</a></div>
+    <div id="main">
+      <h1>С чего начнём?</h1>
+      <p class="sub">Выберите нейросеть, на которой будут думать боты. Потом можно добавить ещё.</p>
+      <div class="grid" id="grid"></div>
+      <div class="more"><a id="accs">Добавить аккаунт Google, Microsoft, Apple...</a><span style="flex:1"></span><a id="skip">Позже</a></div>
+    </div>
+    <div id="pick" hidden>
+      <a id="back" class="back">&larr; Все нейросети</a>
+      <div class="phead" id="pickHead"></div>
+      <div class="opts" id="opts"></div>
+    </div>
   </div>
 <script src="start.js"></script>
 </body>
