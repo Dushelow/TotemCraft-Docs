@@ -5,7 +5,11 @@
 const { goals } = require('mineflayer-pathfinder');
 
 const CHEST = /^(chest|trapped_chest|barrel)$/;
-const fits = (name, want) => name === want || name.endsWith('_' + want) || name.startsWith(want + '_') || name.includes(want);
+const fits = (name, want) => isAll(want) || name === want || name.endsWith('_' + want) || name.startsWith(want + '_') || name.includes(want);
+// «всё», «ресы», «вещи» - всё подряд (29.11 akirei: «собери ресы» - obtain искал предмет «ресы», в сундуках его не было,
+// и тело шло смотреть торговлю жителей по улице)
+const ALL = /^(|all|everything|все|всё|ресы|ресурсы|вещи|лут|шмот|что есть|что там)$/;
+function isAll(want) { return ALL.test(String(want || '').toLowerCase().trim()); }
 
 class Obtain {
   /** Запомнить, что лежит в сундуке (свой: дома или куда сама клала). */
@@ -29,34 +33,64 @@ class Obtain {
 
   invHave(want) { return this.bot.inventory.items().filter((i) => fits(i.name, want)).reduce((s, i) => s + i.count, 0); }
 
-  /** Из своих сундуков рядом (16 бл.): открыть, запомнить содержимое, взять нужное. Возвращает сколько взяла. */
-  async takeFromOwn(want, need, tok) {
-    const b = this.bot, lk = this.lockedChests || new Set();
-    const C = (this.memory && this.memory.data.chests) || {};
-    let got = 0;
-    const dim = this.dimName();
-    const list = b.findBlocks({ matching: (bl) => CHEST.test(bl.name), maxDistance: 16, count: 30 })
-      .filter((v) => this.ownChest(v) && !lk.has(`${v.x},${v.y},${v.z}`))
-      // сначала те, где по памяти есть нужное; где по памяти точно нет (смотрела за последний час) - в конец
-      .sort((p, q) => score(q) - score(p));
-    function score(v) { const e = C[`${dim}:${v.x},${v.y},${v.z}`]; return !e ? 0 : Object.keys(e.items).some((n) => fits(n, want)) ? 1 : -1; }
-    for (const v of list) {
-      if (got >= need) break;
+  /**
+   * Хранилища (29.11, владелец: «чтобы он в принципе умел с ними грамотно взаимодействовать»). Одно правило для всего,
+   * что берётся из сундуков: !takeFromChest без координат, !obtain, слова хозяина «собери, возьми из сундуков».
+   * Какие: тот, по которому хозяин только что ударил (если просил он), и свои (у дома, куда клала сама, которые хозяин
+   * назвал моими) в 16 бл.; по памяти - сначала где нужное лежит, потом не смотренные, где точно нет - не открывать.
+   * Чужие под замком - никогда (запоминаются при отказе сервера). Что лежит - запоминается при каждом открытии.
+   * want - предмет или «всё»; need - сколько (Infinity - до полного инвентаря). Возвращает { got, kinds, opened }.
+   */
+  async storageTake(want, need, tok, opts = {}) {
+    const b = this.bot, lk = this.lockedChests || new Set(), me = b.entity.position;
+    const C = (this.memory && this.memory.data.chests) || {}, dim = this.dimName();
+    const known = (v) => C[`${dim}:${v.x},${v.y},${v.z}`];
+    const list = [];
+    const add = (v) => { if (v && !lk.has(`${v.x},${v.y},${v.z}`) && !list.some((q) => q.x === v.x && q.y === v.y && q.z === v.z)) list.push(v); };
+    if (opts.byOwner) for (const n of this.opts.masters || []) { const gs = this.gestures && this.gestures.get(n); if (gs && gs.poke && Date.now() - gs.poke.at < 120000 && CHEST.test(gs.poke.name || '')) add(new (require('vec3').Vec3)(gs.poke.x, gs.poke.y, gs.poke.z)); }
+    const score = (v) => { const e = known(v); return !e ? 0 : Object.keys(e.items).some((n) => fits(n, want)) ? 1 : -1; };
+    b.findBlocks({ matching: (bl) => CHEST.test(bl.name), maxDistance: 16, count: 40 }).filter((v) => this.ownChest(v))
+      .sort((p, q) => score(q) - score(p) || p.distanceTo(me) - q.distanceTo(me)).forEach(add);
+    const free = () => (b.inventory.emptySlotCount ? b.inventory.emptySlotCount() : 36 - b.inventory.items().length);
+    let got = 0, opened = 0;
+    const kinds = {};
+    for (const v of list.slice(0, 24)) {
+      if (got >= need || free() <= 0) break;
       this.check(tok);
-      const k = `${this.dimName()}:${v.x},${v.y},${v.z}`, known = C[k];
-      if (known && Date.now() - known.at < 3600000 && !Object.keys(known.items).some((n) => fits(n, want))) continue;
+      const e = known(v);
+      if (e && Date.now() - e.at < 3600000 && !Object.keys(e.items).some((n) => fits(n, want))) continue;   // точно нет
       let c;
-      try { c = await this.openLocked(v.x, v.y, v.z, tok); } catch (e) { if (this.isCancel(e)) throw e; continue; }
+      try { c = await this.openLocked(v.x, v.y, v.z, tok); } catch (er) { if (this.isCancel(er)) throw er; continue; }
+      opened++;
       try {
         for (const it of c.containerItems().filter((i) => fits(i.name, want))) {
-          if (got >= need) break;
+          if (got >= need || free() <= 0) break;
           const n = Math.min(need - got, it.count);
-          try { await c.withdraw(it.type, null, n); got += n; } catch { break; }
+          try { await c.withdraw(it.type, null, n); } catch { break; }
+          got += n; kinds[it.name] = (kinds[it.name] || 0) + n;
+          await new Promise((r) => setTimeout(r, 120 + Math.random() * 180));
         }
         this.noteChest(v.x, v.y, v.z, c.containerItems());
       } finally { try { c.close(); } catch {} }
     }
-    return got;
+    return { got, kinds, opened, full: free() <= 0 };
+  }
+
+  /** Из своих сундуков рядом - сколько взяла (для obtain). */
+  async takeFromOwn(want, need, tok) { return (await this.storageTake(want, need, tok)).got; }
+
+  /** Для нейросети: свои хранилища рядом и что в них по памяти (строка [хранилища]). */
+  storageText() {
+    const b = this.bot; if (!b || !b.entity) return '';
+    const C = (this.memory && this.memory.data.chests) || {}, dim = this.dimName(), me = b.entity.position;
+    const own = b.findBlocks({ matching: (bl) => CHEST.test(bl.name), maxDistance: 16, count: 40 }).filter((v) => this.ownChest(v));
+    if (!own.length) return '';
+    const sum = {}; let seen = 0;
+    for (const v of own) { const e = C[`${dim}:${v.x},${v.y},${v.z}`]; if (!e) continue; seen++; for (const [n, k] of Object.entries(e.items)) sum[n] = (sum[n] || 0) + k; }
+    const top = Object.entries(sum).sort((p, q) => q[1] - p[1]).slice(0, 10).map(([n, k]) => `${n} x${k}`).join(', ');
+    const lk = (this.lockedChests || new Set()).size;
+    return `своих сундуков рядом ${own.length} (смотрела ${seen}${seen < own.length ? `, не смотрела ${own.length - seen}` : ''})${top ? ': ' + top : ''}` +
+      `; взять - !takeFromChest(предмет или всё, сколько) без координат - тело само обойдёт свои${lk ? `; чужих под замком знаю ${lk} - их не трогать` : ''}`;
   }
 
   /** Шерсть с диких овец: ножницы (сделать из 2 железа, если есть), стадо по меткам или поиск, стричь; без ножниц - охота. */
@@ -89,6 +123,11 @@ class Obtain {
     const b = this.bot, want = String(a.item || a.want || '').toLowerCase().replace(/^minecraft:/, '').trim();
     const count = Math.max(1, Math.min(2304, +a.count || 1));
     if (!want) throw new Error('что достать? например white_wool 64');
+    if (isAll(want)) {
+      const r = await this.storageTake('', Infinity, tok, { byOwner: true });
+      if (!r.got) throw new Error(r.opened ? `в своих сундуках рядом пусто (открыла ${r.opened})` : 'своих сундуков рядом нет (16 бл.) - спроси хозяина, какие мои');
+      return `взяла из своих сундуков ${r.got} шт.: ${Object.entries(r.kinds).slice(0, 6).map(([n, k]) => n + ' x' + k).join(', ')}${r.full ? ' (инвентарь полон)' : ''}`;
+    }
     const start = this.invHave(want);
     if (start >= count) return `уже есть ${start} ${want}`;
     const looked = [];
@@ -143,4 +182,4 @@ class Obtain {
   }
 }
 
-module.exports = { Obtain, fits };
+module.exports = { Obtain, fits, isAll };

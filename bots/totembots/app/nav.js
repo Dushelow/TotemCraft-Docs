@@ -23,6 +23,8 @@ const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -
 const OPENABLE = /(_door|_fence_gate|_trapdoor)$/;
 const BAD = /^(water|lava|fire|soul_fire|cobweb|bubble_column|sweet_berry_bush|powder_snow)$/;
 
+const { surfaceCost } = require('./surface');
+
 function install(mv, bot) {
   // лианы - лестница, как в игре (в модуле пути строка с лианами закомментирована: по лианам на корабль не лез, 22.11)
   for (const n of ['vine', 'weeping_vines', 'weeping_vines_plant', 'twisting_vines', 'twisting_vines_plant', 'cave_vines', 'cave_vines_plant']) { const r = mv.bot.registry.blocksByName[n]; if (r) mv.climbables.add(r.id); }
@@ -542,23 +544,22 @@ function install(mv, bot) {
         if (!clear(node.x + dx, node.z) || !clear(node.x, node.z + dz)) continue;
       }
       const ny = Math.floor(w.feet + EPS), rise = w.feet - fy;
-      // под ногами в конце шага: грядку вытаптывает прыжок и падение на неё - такие шаги нельзя; ходить по ней - дорого
+      // что под ногами и в ногах в конце шага - цена по общей таблице поверхностей (surface.js): сено, грядки, посадки,
+      // мебель, листва, стекло, хрупкое, плиты. Запрет - только опасное; остальное - цена (29.11: с копны сена посреди грядок
+      // не было выхода, потому что спуск на грядку был запрещён совсем)
       const under = cell(nx, Math.floor(w.feet - 0.01), nz).b, uname = under ? under.name : '';
-      // 29.11 07:30 МСК: залез по сену на копну посреди пшеницы и 3 мин «путь пустой» - со всех сторон грядки, а спуск на
-      // грядку был запрещён совсем. Теперь не запрет, а дорого: есть другой путь - пойдёт им, нет - лучше одна вытоптанная
-      // грядка, чем стоять
-      const trample = uname === 'farmland' && (w.jumped || rise < -0.25);
+      const atB = blk(nx, Math.floor(w.feet + EPS), nz), sc = surfaceCost(uname, atB ? atB.name : '', w.jumped || rise < -0.25);
+      if (!sc) continue;
       let cost = (dx && dz ? Math.SQRT2 : 1) + (w.jumped ? 1 : rise > EPS ? 0.3 : 0) + (rise < -1 ? -rise * 0.5 : 0) + (w.opened ? (w.gentle ? 0.5 : 2) + penPenalty(toPlace) : 0);
       // ловушка: спуск туда, откуда не выбраться (яма, загон, медовая яма) - только если цель там же (очень дорого)
       if (rise < -0.7 && !trapCheck && !escapable(nx, ny, nz, fy)) cost += 60;
-      if (uname === 'farmland') cost += trample ? 40 : 3;
+      cost += sc.cost;
       // В помещении ходить по полу и не лезть на мебель (23.11, владелец: встаёт на стул у стола, на барную стойку в
       // пекарне). Мебель в Minecraft - ступеньки и полублоки (стулья, диваны, ступени-кресла), люки (тумбы, стены
       // шкафов), заборы с плитой (столы), бочки, сундуки, верстаки, наковальни, кафедры и любые блоки, на которые надо
       // подняться с пола. Шаг на неё под крышей - дорого; настоящая лестница на второй этаж - пролёт ступенек вверх -
       // обычной ценой (это не мебель).
-      // на сундук, бочку, кровать, верстак, печь вставать незачем нигде - не пол (23.11: вставал на сундуки на втором этаже)
-      if (!trapCheck && /chest|barrel|_bed$|crafting_table|furnace|smoker|anvil|lectern|composter|cauldron|brewing_stand|enchanting_table|shulker_box|bookshelf|loom|stonecutter|grindstone|smithing_table|cartography_table|fletching_table|beehive|decorated_pot/.test(uname)) cost += 6;
+      // на сундук, бочку, кровать, верстак, печь вставать незачем нигде - не пол (23.11): класс «мебель» в surface.js
       if (!trapCheck && roofedAt(nx, ny, nz)) {
         const furn = FURN.test(uname) || (rise > 0.3 && !/_stairs$|_slab$|ladder|scaffolding/.test(uname));
         if (furn && !flight(nx, Math.floor(w.feet - 0.01), nz, uname)) cost += rise > 0.3 ? 8 : 5;
@@ -568,7 +569,7 @@ function install(mv, bot) {
       if (mv.navStepCost) { try { cost *= mv.navStepCost(nx, ny, nz, uname) || 1; } catch (e) { if (!mv._costErr) { mv._costErr = 1; console.error('nav: цена клетки', e.message); } } }
       const dest = blk(nx, ny, nz);
       // нажимная плита и растяжка - спусковой крючок ловушек и механизмов: обходить, если можно
-      if (dest && /pressure_plate|^tripwire$/.test(dest.name)) cost += 8;
+      // нажимная плита и растяжка - класс «плита» в surface.js (выше)
       cost += mv.exclusionStep(dest) + mv.getNumEntitiesAt(dest && dest.position, 0, 0, 0) * mv.entityCost;
       if (cost >= 100) continue;
       const k = `${nx},${ny},${nz}`;
@@ -761,7 +762,7 @@ function install(mv, bot) {
       for (const [k, d] of opened) {
         if (ahead.has(k)) continue;
         const dist = Math.hypot(d.x + 0.5 - me.x, d.z + 0.5 - me.z);
-        if (dist > 12) { opened.delete(k); continue; }   // ушла далеко - не возвращаться
+        if (dist > 12) { opened.delete(k); try { const b0 = bot.blockAt(new Vec3(d.x, d.y, d.z)), pr0 = b0 && b0.getProperties(); if (pr0 && (pr0.open === true || pr0.open === 'true') !== d.was && bot._tb) bot._tb.log(`не вернул ${b0.name} у ${d.x} ${d.y} ${d.z} как было: ушёл далеко`); } catch {} continue; }   // ушла далеко - не возвращаться
         // ещё в проёме (тело задевает клетку двери) - рано; прошёл - закрыть сразу, даже стоя рядом (23.11 стенд: встал в
         // палатке в 1,5 бл. от калитки и не закрыл - правило было «отойти на 2 бл.»)
         const inCell = Math.abs(me.x - d.x - 0.5) < 0.85 && Math.abs(me.z - d.z - 0.5) < 0.85 && me.y < d.y + 1 && me.y + 1.8 > d.y;

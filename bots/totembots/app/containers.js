@@ -40,7 +40,9 @@ class Containers {
     this.busyLook = true;
     try {
       await b.lookAt(block.position.offset(0.5, 0.5, 0.5));
-      return await b.openContainer(block);
+      const c = await b.openContainer(block);
+      try { if (this.ownChest && this.ownChest({ x, y, z }) && this.noteChest) this.noteChest(x, y, z, c.containerItems()); } catch {}
+      return c;
     } finally { this.busyLook = false; }
   }
 
@@ -73,7 +75,16 @@ class Containers {
   }
 
   async take(a, tok) {
+    // без координат - из своих хранилищ (obtain.js storageTake): предмет или всё, сколько скажут
+    if (a.x === undefined || a.x === null || a.x === '') {
+      const want = String(a.item || '').toLowerCase().replace(/^minecraft:/, '').trim();
+      const r = await this.storageTake(want, a.count ? +a.count : Infinity, tok, { byOwner: true });
+      if (!r.got) throw new Error(r.opened ? `в своих сундуках рядом нет ${want || 'ничего'} (открыла ${r.opened})` : 'своих сундуков рядом нет (16 бл.): нужны координаты - !takeFromChest(x, y, z, предмет, сколько)');
+      return `взяла из ${r.opened} сундуков ${r.got} шт.: ${Object.entries(r.kinds).slice(0, 6).map(([n, k]) => n + ' x' + k).join(', ')}${r.full ? ' (инвентарь полон)' : ''}`;
+    }
     a = this.nearestChest(a);
+    // свой - брать можно всегда; чужой - только когда это дело хозяина (раньше правило было лишь в описании команды)
+    if (this.ownChest && !this.ownChest({ x: +a.x, y: +a.y, z: +a.z }) && this._runSource !== 'master') throw new Error(`сундук ${a.x} ${a.y} ${a.z} не мой - брать из чужого только по просьбе хозяина`);
     const c = await this.openAt(+a.x, +a.y, +a.z, tok);
     let left = a.count ? +a.count : Infinity, got = 0;
     try {
@@ -88,52 +99,6 @@ class Containers {
     } finally { c.close(); }
     if (!got) throw new Error(`в сундуке ${a.x} ${a.y} ${a.z} нет ${a.item}`);
     return `взял ${got} ${a.item} из ${a.x} ${a.y} ${a.z}`;
-  }
-
-  /**
-   * Забрать всё из своих сундуков (29.11 akirei: хозяин «разложил тебе ресы по сундукам, собери» - нейросеть отвечала
-   * «собираю» без команды, а взять всё разом было нечем: !takeFromChest - один предмет из одного сундука).
-   * Какие сундуки: названный координатами; иначе тот, по которому хозяин только что ударил, и свои (у дома, куда клала
-   * сама) в 16 бл., ближние первыми; под замком - пропустить. До полного инвентаря.
-   */
-  async takeAll(a, tok) {
-    const b = this.bot, lk = this.lockedChests || new Set(), me = b.entity.position;
-    const CH = /^(chest|trapped_chest|barrel)$|shulker_box$/;
-    const list = [];
-    const add = (v) => { if (v && !list.some((q) => q.x === v.x && q.y === v.y && q.z === v.z) && !lk.has(`${v.x},${v.y},${v.z}`)) list.push(v); };
-    if (a.x !== undefined && a.z !== undefined) add(new Vec3(+a.x, +a.y, +a.z));
-    else {
-      for (const n of this.opts.masters || []) { const gs = this.gestures && this.gestures.get(n); if (gs && gs.poke && Date.now() - gs.poke.at < 120000 && CH.test(gs.poke.name || '')) add(new Vec3(gs.poke.x, gs.poke.y, gs.poke.z)); }
-      const own = b.findBlocks({ matching: (bl) => CH.test(bl.name), maxDistance: 16, count: 40 }).filter((v) => (this.ownChest ? this.ownChest(v) : true));
-      own.sort((u, v) => u.distanceTo(me) - v.distanceTo(me)).forEach(add);
-    }
-    if (!list.length) throw new Error('своих сундуков рядом нет (16 бл.): скажи, какой - !takeAllFromChests(x, y, z)');
-    const free = () => b.inventory.emptySlotCount ? b.inventory.emptySlotCount() : 36 - b.inventory.items().length;
-    let got = 0, opened = 0, empty = 0;
-    const kinds = {};
-    for (const v of list.slice(0, 20)) {
-      this.check(tok);
-      if (free() <= 0) break;
-      let c;
-      try { c = await this.openAt(v.x, v.y, v.z, tok); } catch (e) { if (isCancel(e)) throw e; this.log(`сундук ${v.x} ${v.y} ${v.z} не открылся: ${String(e.message).slice(0, 60)}`); continue; }
-      opened++;
-      try {
-        const items = c.containerItems();
-        if (!items.length) empty++;
-        for (const it of items) {
-          if (free() <= 0) break;
-          try { await c.withdraw(it.type, null, it.count); } catch { break; }
-          got += it.count; kinds[it.name] = (kinds[it.name] || 0) + it.count;
-          await sleep(rnd(120, 300));
-        }
-        if (this.noteChest) this.noteChest(v.x, v.y, v.z, c.containerItems());
-      } finally { c.close(); }
-      await sleep(rnd(200, 400));
-    }
-    if (!opened) throw new Error('ни один сундук не открылся');
-    if (!got) throw new Error(`открыл ${opened} сундуков - пусто${empty < opened ? ' или инвентарь полон' : ''}`);
-    const top = Object.entries(kinds).sort((x, y) => y[1] - x[1]).slice(0, 6).map(([k, n]) => `${k} x${n}`).join(', ');
-    return `забрал из ${opened} сундуков ${got} шт.: ${top}${free() <= 0 ? ' (инвентарь полон, остальное осталось)' : ''}`;
   }
 
   async put(a, tok) {

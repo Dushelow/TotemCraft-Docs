@@ -49,13 +49,31 @@ class Chores {
       return r;
     };
   }
+  /**
+   * Мешает ли блок телу (0,6 x 1,8) с ногами в точке feet (29.11: «тело трогает двери, люки, калитки только когда без
+   * них нельзя пройти»): форма блока пересекает тело - мешает. Закрытый люк-декор на полу или на стене, по которому
+   * идут сверху или мимо, телу не мешает - его не трогать. from - откуда идёт: проверяется весь отрезок (дверь - тонкая
+   * плита у края клетки, тело в середине клетки её не задевает, а по дороге - задевает).
+   */
+  blocksBody(block, feet, from = feet) {
+    if (!block || !block.shapes || !block.shapes.length) return false;
+    const p = block.position, n = Math.max(1, Math.ceil(Math.hypot(feet.x - from.x, feet.y - from.y, feet.z - from.z) / 0.2));
+    for (let i = 0; i <= n; i++) {
+      const fx = from.x + (feet.x - from.x) * i / n, fy = from.y + (feet.y - from.y) * i / n, fz = from.z + (feet.z - from.z) * i / n;
+      const x0 = fx - 0.3, x1 = fx + 0.3, y0 = fy + 0.01, y1 = fy + 1.79, z0 = fz - 0.3, z1 = fz + 0.3;
+      if (block.shapes.some((s) => p.x + s[0] < x1 && p.x + s[3] > x0 && p.y + s[1] < y1 && p.y + s[4] > y0 && p.z + s[2] < z1 && p.z + s[5] > z0)) return true;
+    }
+    return false;
+  }
+
   closeBehindTick() {
     const b = this.bot, M = this._opened;
     if (!b || !b.entity || !M || !M.size) return;
     const me = b.entity.position;
     for (const [k, o] of M) {
       const bl = b.blockAt(o.pos);
-      if (!bl || !/(_door|_fence_gate|_trapdoor)$/.test(bl.name) || Date.now() - o.at > 60000) { M.delete(k); continue; }
+      if (!bl || !/(_door|_fence_gate|_trapdoor)$/.test(bl.name)) { M.delete(k); continue; }
+      if (Date.now() - o.at > 60000) { M.delete(k); const pr0 = bl.getProperties(); if (pr0.open === true || pr0.open === 'true') this.log(`не закрыл за собой ${bl.name} у ${o.pos.x} ${o.pos.y} ${o.pos.z}: ушёл дальше, чем рука достаёт`); continue; }
       const pr = bl.getProperties(), open = pr.open === true || pr.open === 'true';
       if (!open) { M.delete(k); continue; }
       const c = o.pos.offset(0.5, 0, 0.5);

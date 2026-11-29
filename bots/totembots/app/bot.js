@@ -1368,15 +1368,13 @@ class TotemBot extends EventEmitter {
           const p = b.entity.position;
           if (Math.hypot(t.x - p.x, t.z - p.z) < 0.6 && Math.abs(t.y - p.y) < 1.2) break;
           // 29.11 (жалоба друга владельца: «люки нам в городе пооткрывал везде, попортил декор»): открывал любой закрытый
-          // люк в клетке следа, над ней и под своими ногами - а по люкам-декору хозяин просто шёл сверху. Теперь: дверь -
-          // да (закрытая всегда мешает); люк - только если след идёт сквозь него вверх или вниз (лаз)
-          const prevT = k > 0 ? T[k - 1].p : p, vert = Math.abs(t.y - prevT.y) >= 0.9 || Math.abs(t.y - p.y) >= 0.9;
-          const cand = [t.floored(), t.floored().offset(0, 1, 0)];
-          if (vert && t.y < p.y - 0.5) cand.push(t.floored().offset(0, -1, 0), p.floored().offset(0, -1, 0));
+          // люк в клетке следа, над ней и под ногами. Общее правило (chores.js blocksBody): дверь, люк, калитку - только если
+          // закрытая она пересекает тело в точке следа, куда оно идёт; закрыть за собой - closeBehindTick
+          const cand = [t.floored(), t.floored().offset(0, 1, 0), t.floored().offset(0, -1, 0), p.floored().offset(0, -1, 0), p.floored().offset(0, 2, 0)];
           for (const q of cand) {
             const h = b.blockAt(q);
-            if (h && /_trapdoor$/.test(h.name) && !vert) continue;
-            if (h && /_trapdoor$|_door$/.test(h.name) && !/^iron_/.test(h.name) && h.getProperties && !(h.getProperties().open === true || h.getProperties().open === 'true') && !(this._hOpened = this._hOpened || new Map()).has(q.toString())) {
+            if (!h || !/_trapdoor$|_door$|_fence_gate$/.test(h.name) || !this.blocksBody(h, t, p)) continue;
+            if (!/^iron_/.test(h.name) && h.getProperties && !(h.getProperties().open === true || h.getProperties().open === 'true') && !(this._hOpened = this._hOpened || new Map()).has(q.toString())) {
               this._hOpened.set(q.toString(), Date.now());
               this.log(`по следу: открываю ${h.name} у ${q.x} ${q.y} ${q.z}`);
               try { await b.lookAt(q.offset(0.5, 0.5, 0.5), true); await b.activateBlock(h); await new Promise((r) => setTimeout(r, 200)); } catch {}
@@ -2582,6 +2580,7 @@ class TotemBot extends EventEmitter {
     if (this.paused) return 'на паузе - стою, пока хозяин не нажмёт «Продолжить»';
     const busy = this.claim(source);
     if (busy) { this.ev('отказ_судьи', { source, label }); return busy; }
+    this._runSource = source;   // чьё это дело: чужое брать (сундуки) - только по делу хозяина (containers.js take)
     if (this.taskOwner) this.taskOwner.label = label || actions.map((a) => a && a.act).join(', ');
     this.runSource = source;   // для умных предметов: рычаг и кнопка - только по просьбе хозяина
     this.lastRunAt = Date.now();   // для жизни тела: мозг занят - не перебивать
@@ -2627,21 +2626,9 @@ class TotemBot extends EventEmitter {
         if (tok === this.token) this.runAt = plain.indexOf(a);
         let r;
         // идти пешком, сидя: на сиденье (полублок, ступенька) - встать; в лодке за рулём - плыть туда же (!drive),
-        // пассажиром - сказать, кто рулит (22.11: в лодке давал «шагать» вместо «плыть»)
-        // на сиденье (GSit) - встать перед любым делом, кроме тех, что делаются сидя (23.11: присела отдохнуть, пришло
-        // «добудь хлеб» - и просидела, пока программу не выключили: вставала только перед ходьбой)
-        const STILL = /^(stand|sit|dismount|drive|mount|gesture|quiet|combat|followDist|signs|where|errand|errandStop|errandGo|eat|equip|cmd|say|remember\w*|forget\w*|forbidArea|allowArea)$/;
-        if (this.bot.vehicle && !STILL.test(a.act) && !/boat|raft|horse|donkey|mule|camel|pig|strider|llama|minecart/.test(this.bot.vehicle.name || '')) { await this.standUp(); await sleep(300); }
-        if (this.bot.vehicle && /^(goto|come|goto_place|wander|gather|mine|harvest|take|put|use|trades|trade)$/.test(a.act)) {
-          const v = this.bot.vehicle, isRide = /boat|raft|horse|donkey|mule|camel|pig|strider|llama/.test(v.name || '');
-          if (!isRide) { await this.standUp(); await sleep(300); }
-          else if (/boat|raft/.test(v.name || '') && a.act === 'goto' && a.x !== undefined) {
-            const ps = v.passengers || [];
-            if (ps.length && ps[0] !== this.bot.entity) throw new Error(`я в лодке пассажиром, рулит ${ps[0].username || ps[0].name}`);
-            a = { act: 'drive', x: a.x, z: a.z };
-            this.log('в лодке за рулём: идти -> плыть');
-          } else if (a.act !== 'come') { try { await this.dismount(); } catch {} await sleep(400); }
-        }
+        // положение тела: в кровати, на сиденье, с открытым сундуком, в лодке - несовместимое с делом тело снимает само
+        // (pose.js; 23.11 просидела на ступеньке, 29.11 лежала в кровати и отвечала «стою»)
+        a = await this.poseReady(a);
         switch (a.act) {
           case 'goto': {
             const tgt = new Vec3(+a.x, a.y !== undefined ? +a.y : this.bot.entity.position.y, +a.z);
@@ -2673,7 +2660,6 @@ class TotemBot extends EventEmitter {
             await this.goto(new goals.GoalNear(e.position.x, e.position.y, e.position.z, 2), tok, 300000); r = (r ? r + '; ' : '') + `подошёл к ${a.who}`; break;
           }
           case 'take': r = await this.take(a, tok); break;
-          case 'takeAll': r = await this.takeAll(a, tok); break;
           case 'put': r = await this.put(a, tok); break;
           case 'undoPut': r = await this.undoPut(a, tok); break;
           case 'errand': r = this.startErrand({ ...a, from: a.from || this.runFrom }); return done.concat(r).join('; ');
@@ -2817,7 +2803,7 @@ class TotemBot extends EventEmitter {
 }
 
 // методы из отдельных модулей (разбивка bot.js): транспорт, дом
-for (const M of [require('./scene').Scene, require('./sphere').Sphere, require('./vehicles').Vehicles, require('./house').House, require('./perception').Perception, require('./water').Water, require('./containers').Containers, require('./errand').Errands, require('./atlas').Atlas, require('./trade').Trade, require('./hearing').Hearing, require('./senses').Senses, require('./marks').Marks, require('./health').Health, require('./portals').Portals, require('./steer').Steer, require('./obtain').Obtain, require('./companion').Companion, require('./gestures').Gestures, require('./presence').Presence, require('./lifeview').LifeView, require('./placesense').PlaceSense, require('./mood').Mood, require('./zones').Zones, require('./chores').Chores, require('./stroll').Stroll, require('./loadout').Loadout, require('./features').Features, require('./navgraph').NavGraph, require('./survey').Survey, require('./mechanics').Mechanics]) {
+for (const M of [require('./scene').Scene, require('./sphere').Sphere, require('./pose').Pose, require('./vehicles').Vehicles, require('./house').House, require('./perception').Perception, require('./water').Water, require('./containers').Containers, require('./errand').Errands, require('./atlas').Atlas, require('./trade').Trade, require('./hearing').Hearing, require('./senses').Senses, require('./marks').Marks, require('./health').Health, require('./portals').Portals, require('./steer').Steer, require('./obtain').Obtain, require('./companion').Companion, require('./gestures').Gestures, require('./presence').Presence, require('./lifeview').LifeView, require('./placesense').PlaceSense, require('./mood').Mood, require('./zones').Zones, require('./chores').Chores, require('./stroll').Stroll, require('./loadout').Loadout, require('./features').Features, require('./navgraph').NavGraph, require('./survey').Survey, require('./mechanics').Mechanics]) {
   for (const k of Object.getOwnPropertyNames(M.prototype)) if (k !== 'constructor') Object.defineProperty(TotemBot.prototype, k, Object.getOwnPropertyDescriptor(M.prototype, k));
 }
 
