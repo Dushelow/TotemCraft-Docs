@@ -112,6 +112,21 @@ function transformBlocks(blocks, rot = 0, mirror = false) {
     return { ...b, x, z, props };
   });
 }
+/**
+ * Место схемы по игроку (29.11, владелец: «новичок строит, где нужно, а не берёт координаты из головы»): как «поставить
+ * сюда» в Litematica. Игрок встал и смотрит туда, где должен быть дом: схема перед ним в 2 блоках, по центру его взгляда,
+ * лицевой стороной (в файле - северная, z = 0) к нему; низ схемы - на уровне его ног. yaw - как у mineflayer (0 - север).
+ * dims - [x, y, z] схемы без поворота. Возвращает угол { x, y, z } и поворот rot (шаги по 90° по часовой).
+ */
+function placeNear(pos, yaw, dims) {
+  const dir = ['north', 'west', 'south', 'east'][((Math.round(yaw / (Math.PI / 2)) % 4) + 4) % 4];
+  const rot = { south: 0, west: 1, north: 2, east: 3 }[dir];
+  const w = rot % 2 ? dims[2] : dims[0], l = rot % 2 ? dims[0] : dims[2];
+  const px = Math.floor(pos.x), py = Math.floor(pos.y), pz = Math.floor(pos.z);
+  const cx = px - Math.floor(w / 2), cz = pz - Math.floor(l / 2);
+  const at = { north: [cx, pz - 2 - (l - 1)], south: [cx, pz + 2], east: [px + 2, cz], west: [px - 2 - (w - 1), cz] }[dir];
+  return { x: at[0], y: py, z: at[1], rot, dir };
+}
 /** Порядок стройки как у Litematica Printer и Baritone layerOrder: снизу вверх, внутри слоя - змейкой по рядам. */
 function orderOps(ops) {
   return ops.slice().sort((a, b) => (a.op === 'break' && b.op === 'break' ? b.y - a.y : a.y - b.y) || a.x - b.x || (a.x % 2 ? b.z - a.z : a.z - b.z));
@@ -582,9 +597,27 @@ class Goals {
     const dirs = [process.env.TOTEMBOTS_SCHEMATICS, this.opts.schematicsDir, path.join(process.env.APPDATA || require('os').homedir(), 'TotemBots', 'schematics'), path.join(process.env.APPDATA || '', '.minecraft', 'schematics')].filter(Boolean);
     let file = String(a.file || '');
     if (!fs.existsSync(file)) { for (const d of dirs) for (const ext of ['', '.litematic', '.schem']) { const f = path.join(d, file + ext); if (fs.existsSync(f)) { file = f; break; } } }
-    if (!fs.existsSync(file)) throw new Error(`нет файла схемы «${a.file}» (ищу в ${dirs.join('; ')})`);
+    // по имени в подпапках («построй домик» - «Дома\домик.litematic»): точное имя, иначе часть имени
+    if (!fs.existsSync(file) && file) {
+      const q = file.toLowerCase().replace(/\.(litematic|schem|schematic)$/, ''), found = [];
+      const walk = (d, depth) => { let es = []; try { es = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const e of es) { const f = path.join(d, e.name); if (e.isDirectory() && depth < 6 && !e.name.startsWith('.')) walk(f, depth + 1); else if (/\.(litematic|schem|schematic)$/i.test(e.name)) found.push(f); } };
+      for (const d of dirs) walk(d, 0);
+      const nm = (f) => path.basename(f).toLowerCase().replace(/\.(litematic|schem|schematic)$/, '');
+      file = found.find((f) => nm(f) === q) || found.find((f) => nm(f).includes(q)) || file;
+    }
+    if (!fs.existsSync(file)) throw new Error(`нет схемы «${a.file}» в папке схем`);
     const sch = await parseSchematic(fs.readFileSync(file));
-    return this.startGoal({ kind: 'build', shape: 'schematic', file: path.basename(file), blocks: transformBlocks(sch.blocks, +a.rot || 0, !!a.mirror), x: a.x, y: a.y, z: a.z, from: a.from });
+    let { x, y, z } = a, rot = +a.rot || 0;
+    // «построй тут»: место и поворот по тому, кто просит (стоит и смотрит, где строить)
+    if (a.here) {
+      const who = a.who || a.from, e = who && this.bot.players[who] && this.bot.players[who].entity;
+      if (!e) throw new Error(`не вижу ${who || 'вас'} рядом - встаньте, где строить, рядом со мной`);
+      const dims = [0, 1, 2].map((k) => Math.max(...sch.blocks.map((b) => [b.x, b.y, b.z][k])) + 1);
+      ({ x, y, z, rot } = placeNear(e.position, e.yaw, dims));
+    }
+    const blocks = transformBlocks(sch.blocks, rot, !!a.mirror);
+    if (a.here) this.say(`Строю «${path.basename(file).replace(/\.[a-z]+$/, '')}» перед вами: угол ${x} ${y} ${z}, ${blocks.length} блоков. Не туда - скажите «отбой».`, 'local');
+    return this.startGoal({ kind: 'build', shape: 'schematic', file: path.basename(file), blocks, x, y, z, from: a.from });
   }
 
   // ---------- профессия и распорядок (life.js вызывает workShift) ----------
@@ -614,4 +647,4 @@ class Goals {
   }
 }
 
-module.exports = { Goals, propsOf, parseSchematic, transformBlocks, shapeOps, orderOps, materials, KIT };
+module.exports = { Goals, placeNear, propsOf, parseSchematic, transformBlocks, shapeOps, orderOps, materials, KIT };

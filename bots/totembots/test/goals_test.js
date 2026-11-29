@@ -175,6 +175,13 @@ const ok = (name, cond, extra = '') => { results.push(!!cond); console.log(`${co
     const s2 = tb.needStep({ ...g, bad: {} }, 'blaze_rod', 2, 0);
     ok('стержни ифрита из обычного мира - честный вопрос, а не поиск наугад', s2 && /крепости Незера/.test(s2.stuck || ''), s2 && (s2.stuck || s2.title));
   }
+  // 8в. «Построй тут»: схема перед игроком, лицом к нему, по его взгляду
+  {
+    const { placeNear } = require(path.resolve(__dirname, '../app/goals.js'));
+    const n = placeNear({ x: 10.5, y: 64, z: 10.5 }, 0, [7, 6, 5]), e = placeNear({ x: 10.5, y: 64, z: 10.5 }, -Math.PI / 2, [7, 6, 5]);
+    ok('смотрит на север - схема севернее в 2 блоках, повёрнута лицом к нему', n.z + 5 - 1 === 8 && n.rot === 2 && n.x === 7, JSON.stringify(n));
+    ok('смотрит на восток - схема восточнее в 2 блоках', e.x === 12 && e.rot === 3, JSON.stringify(e));
+  }
   // 9. Профессия
   {
     const mem = { bots: {} }, tb = body(mem);

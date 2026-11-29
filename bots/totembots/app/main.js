@@ -902,6 +902,16 @@ ipcMain.handle('schem-thumb', schemTry((a) => schem().saveThumb(a.rel, a.png)));
 ipcMain.handle('schem-load', schemTry(async (a) => { if (!mcTex.ready) mcTex.ensure(cfg.mcJar); const b = bodyOf(a.bot) || onlineBodies()[0]; return schem().load(a.rel, { rot: a.rot, mirror: a.mirror, reg: b && b.bot.registry, have: haveOf(bodyOf(a.bot)) }); }));
 ipcMain.handle('schem-bots', () => onlineBodies().map((b) => { const p = b.bot.entity.position; return { name: b.opts.name, x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) }; }));
 ipcMain.handle('schem-progress', schemTry((a) => schem().progress(bodyOf(a.bot))));
+// «Где я стою» (29.11): угол и поворот по хозяину рядом с ботом - как «поставить сюда» в Litematica
+ipcMain.handle('schem-at-player', schemTry(async (a) => {
+  const body = bodyOf(a.bot); if (!body) return { error: 'бот не на сервере' };
+  const who = (cfg.masters || []).find((n) => body.bot.players[n] && body.bot.players[n].entity);
+  if (!who) return { error: `бот вас не видит: встаньте рядом с ним (до ~100 блоков), где строить, и смотрите туда` };
+  const blocks = await schem().blocksOf(a.rel), dims = [0, 1, 2].map((k) => Math.max(...blocks.map((q) => [q.x, q.y, q.z][k])) + 1);
+  const e = body.bot.players[who].entity;
+  return { ...require('./goals').placeNear(e.position, e.yaw, dims), who };
+}));
+ipcMain.handle('schem-plan', schemTry(async (a) => { const body = bodyOf(a.bot); if (!body) return { error: 'бот не на сервере' }; return schem().plan(a.rel, body, { x: +a.x, y: +a.y, z: +a.z, rot: a.rot, mirror: a.mirror, have: haveOf(body) }); }));
 ipcMain.handle('schem-build', schemTry(async (a) => {
   const body = bodyOf(a.bot); if (!body) return 'бот не на сервере';
   const p = body.bot.entity.position, num = (v, d) => (v !== '' && v !== undefined && v !== null && !isNaN(+v) ? +v : d);

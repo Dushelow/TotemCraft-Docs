@@ -350,7 +350,7 @@
       const eye = [c.x, c.y + 1.62, c.z], at = this.cell(eye[0], eye[1], eye[2]), ap = at && at.p;
       const under = ap && (ap.k === 'water' || ap.wet) ? 'water' : ap && ap.k === 'lava' ? 'lava' : '';
       const fogC = under === 'water' ? [0.08 + 0.1 * day, 0.2 + 0.18 * day, 0.45 + 0.2 * day] : under === 'lava' ? [0.8, 0.3, 0.05] : sky, fogR = this.noFog ? [1e4, 2e4] : under === 'water' ? [-3, 11] : under === 'lava' ? [0, 2] : [18, 31];
-      g.clearColor(fogC[0], fogC[1], fogC[2], 1); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT);
+      g.clearColor(...(this.bg || fogC), 1);   // схемы: фон панели вместо неба (владелец 29.11: «зачем голубой фон») g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT);
       const pitch = Math.max(-1.4, Math.min(1.4, c.pitch));
       const f = [-Math.sin(c.yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(c.yaw) * Math.cos(pitch)];
       const P = M.persp(72 * Math.PI / 180 / (w / h > 1.4 ? 1.25 : 1), w / h, 0.05, this.far || 80), V = M.look(eye, [eye[0] + f[0], eye[1] + f[1], eye[2] + f[2]], [0, 1, 0]), MV = M.mul(P, V);

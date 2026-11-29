@@ -151,6 +151,30 @@ class Schematics {
     return { ...info, unknown: [...unknown], region: { ox: 0, oy: 0, oz: 0, sx, sy, sz, pal, ids: Buffer.from(ids.buffer).toString('base64'), light: Buffer.from(light.buffer).toString('base64'), at: Date.now() } };
   }
 
+  /**
+   * Сводка перед стройкой (29.11, как подтверждение размещения): размер, чего не хватает, сколько расчистить, нет ли
+   * рядом чужой постройки (там бот строить не станет), сколько не видно (чанки не загружены), примерное время.
+   */
+  async plan(rel, body, o) {
+    const { Vec3 } = require('vec3');
+    const blocks = transformBlocks(await this.blocksOf(rel), +o.rot || 0, !!o.mirror), b = body.bot;
+    const want = new Map(blocks.map((k) => [`${k.x},${k.y},${k.z}`, k.name]));
+    const sx = Math.max(...blocks.map((k) => k.x)) + 1, sy = Math.max(...blocks.map((k) => k.y)) + 1, sz = Math.max(...blocks.map((k) => k.z)) + 1;
+    let clear = 0, unseen = 0, done = 0;
+    if (sx * sy * sz <= 200000) for (let y = 0; y < sy; y++) for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++) {
+      const k = b.blockAt(new Vec3(o.x + x, o.y + y, o.z + z)), w = want.get(`${x},${y},${z}`);
+      if (!k) { unseen++; continue; }
+      if (w && k.name === w) done++;
+      else if (k.boundingBox === 'block') clear++;
+    }
+    const mats = {}; for (const k of blocks) { const it = this.itemOf(k.name); mats[it] = (mats[it] || 0) + 1; }
+    const have = o.have || {}, miss = Object.entries(mats).map(([n, c]) => [n, Math.max(0, c - (have[n] || 0))]).filter(([, c]) => c > 0).sort((a, c) => c[1] - a[1]);
+    let foreign = null;
+    try { foreign = body.skills.builtNear(new Vec3(o.x + Math.floor(sx / 2), o.y, o.z + Math.floor(sz / 2)), Math.min(12, Math.ceil(Math.max(sx, sz) / 2) + 2)); } catch {}
+    const minutes = Math.max(1, Math.round(((blocks.length - done) * 0.7 + clear * 0.9) / 60));
+    return { sx, sy, sz, count: blocks.length, done, clear, unseen, miss: miss.slice(0, 8), missKinds: miss.length, foreign: foreign ? `${foreign.name} у ${foreign.position.x} ${foreign.position.y} ${foreign.position.z}` : '', minutes };
+  }
+
   /** Ход стройки по миру (как в Litematica: стоит / не тот блок / ещё нет) - только где чанки у бота загружены. */
   progress(body) {
     const g = body && body.goal && body.goal();

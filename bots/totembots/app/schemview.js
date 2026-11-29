@@ -8,6 +8,7 @@
   const T = window.totem, $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const ico = (n, s = 14) => (window.icon ? window.icon(n, s) : '');
+  const BG = [0.16, 0.165, 0.18];   // фон 3D - как карточки панели (--surface), а не голубое небо
   const S = {
     on: false, items: [], folder: '', open: new Set(JSON.parse(localStorage.schemOpen || '[]')), cur: null, data: null, gl: null,
     grid: localStorage.schemGrid === '1', rot: 0, mirror: false, mode: 'orbit',
@@ -31,6 +32,30 @@
     if (r.error) { $('spTree').textContent = r.error; return; }
     S.dir = r.dir; S.items = r.items;
     tree();
+    thumbs();
+  }
+  // картинки всем схемам без картинки - в фоне, по одной, своим невидимым 3D (владелец 29.11: «превью только после клика»)
+  async function thumbs() {
+    if (S.thumbBusy || !window.GLV || !GLV.ok) return;
+    S.thumbBusy = true;
+    try {
+      if (!S.tgl) { const cv = document.createElement('canvas'); cv.style.cssText = 'position:fixed;left:-400px;top:0;width:192px;height:192px'; document.body.appendChild(cv); S.tcv = cv; S.tgl = new GLV.EyeGL(cv, T); S.tgl.noFog = true; S.tgl.far = 2000; S.tgl.bg = BG; }
+      for (const it of S.items.filter((x) => !x.folder && !x.thumb && !x.noThumb)) {
+        if (!S.on) break;
+        const d = await T.schemLoad({ rel: it.rel });
+        if (!d || d.error || d.tooBig) { it.noThumb = true; continue; }
+        await S.tgl.setRegion(d.region);
+        const f = [-Math.sin(0.7) * Math.cos(-0.5), Math.sin(-0.5), -Math.cos(0.7) * Math.cos(-0.5)], dist = Math.max(8, Math.hypot(d.sx, d.sy, d.sz) * 1.15);
+        const c = { x: d.sx / 2 - f[0] * dist, y: d.sy / 2.5 - f[1] * dist - 1.62, z: d.sz / 2 - f[2] * dist, yaw: 0.7, pitch: -0.5, dim: 'overworld', tod: 6000, ents: [] };
+        S.tgl.track = { at: () => c, push() {} };
+        S.tgl.render(performance.now());
+        const out = document.createElement('canvas'); out.width = 96; out.height = 96;
+        out.getContext('2d').drawImage(S.tcv, 0, 0, S.tcv.width, S.tcv.height, 0, 0, 96, 96);
+        it.thumb = out.toDataURL('image/png'); T.schemThumb({ rel: it.rel, png: it.thumb });
+        tree();
+        await new Promise((r) => setTimeout(r, 50));
+      }
+    } catch {} finally { S.thumbBusy = false; }
   }
   const sorters = { name: (a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true }), date: (a, b) => b.at - a.at, size: (a, b) => b.size - a.size };
   function fileHtml(i) {
@@ -83,7 +108,7 @@
   }
 
   // ---------- 3D
-  function clear() { $('spDims').textContent = ''; $('spMats').innerHTML = ''; $('spHint').textContent = 'Выберите схему слева'; if (S.gl) { S.gl.region = null; try { const g = S.gl.gl.g; g.clearColor(0.56, 0.7, 0.9, 1); g.clear(g.COLOR_BUFFER_BIT); } catch {} } }
+  function clear() { $('spDims').textContent = ''; $('spMats').innerHTML = ''; $('spHint').textContent = 'Выберите схему слева'; if (S.gl) { S.gl.region = null; try { const g = S.gl.gl.g; g.clearColor(...BG, 1); g.clear(g.COLOR_BUFFER_BIT); } catch {} } }
   async function load(keepView) {
     if (!S.cur) return;
     $('spHint').textContent = 'Читаю схему...';
@@ -91,12 +116,12 @@
     if (d.error) { $('spHint').textContent = 'Не прочитать: ' + d.error; S.data = null; return; }
     S.data = d;
     $('spDims').textContent = `${d.sx}×${d.sy}×${d.sz} · ${d.count} блоков`;
-    $('spPlace').textContent = (S.rot ? `повёрнута на ${S.rot * 90}°` : 'без поворота') + (S.mirror ? ', отражена' : '');
+    if ($('spX').value) $('spPlace').textContent = `Угол ${$('spX').value} ${$('spY').value} ${$('spZ').value}` + (S.rot ? `, поворот ${S.rot * 90}°` : '') + (S.mirror ? ', отражена' : '');
     mats(); info();
     if (d.tooBig) { $('spHint').textContent = 'Схема слишком большая для 3D, построить можно'; return; }
     if (!S.gl) {
       if (!window.GLV || !GLV.ok) { $('spHint').textContent = 'Нет WebGL2 - 3D недоступно'; return; }
-      S.gl = new GLV.EyeGL($('spGl'), T); S.gl.noFog = true; S.gl.far = 2000;
+      S.gl = new GLV.EyeGL($('spGl'), T); S.gl.noFog = true; S.gl.far = 2000; S.gl.bg = BG;
     }
     const b64 = (s, Ty) => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Ty(u.buffer); };
     S.ids0 = b64(d.region.ids, Uint16Array); S.light0 = b64(d.region.light, Uint8Array);
@@ -137,11 +162,6 @@
       if (S.mode === 'fly' && S.keys.size) { flyStep(); draw(); }
       const c = cam(); S.gl.track = { at: () => c, push() {} };
       try { S.gl.render(performance.now()); } catch {}
-      // картинка для библиотеки (как у Axiom): снимок в том же кадре, пока буфер не очищен; один раз на файл
-      const it = S.items.find((x) => x.rel === S.cur);
-      if (thumbAfter && it && !it.thumb && $('spLayerMode').value === 'all') {
-        try { const cv = document.createElement('canvas'); cv.width = 96; cv.height = 96; const src = $('spGl'), s = Math.min(src.width, src.height); cv.getContext('2d').drawImage(src, (src.width - s) / 2, (src.height - s) / 2, s, s, 0, 0, 96, 96); it.thumb = cv.toDataURL('image/png'); T.schemThumb({ rel: it.rel, png: it.thumb }); tree(); } catch {}
-      }
     });
   }
   function flyStep() {
@@ -245,12 +265,42 @@
     $('spRot').addEventListener('click', () => { S.rot = (S.rot + 1) % 4; load(true); });
     $('spMirror').addEventListener('click', () => { S.mirror = !S.mirror; load(true); });
     $('spHere').addEventListener('click', async () => { await bots(); const b = (S.botList || []).find((x) => x.name === $('spBot').value); if (!b) { $('spMsg').textContent = 'нет бота на сервере'; return; } $('spX').value = b.x + 2; $('spY').value = b.y; $('spZ').value = b.z + 2; });
+    // «Где я стою»: угол и поворот по хозяину (стоит, где строить, смотрит туда) - как «поставить сюда» в Litematica
+    $('spAtMe').addEventListener('click', async () => {
+      if (!S.cur) { $('spMsg').textContent = 'Сначала выберите схему'; return; }
+      if (!$('spBot').value) { $('spMsg').textContent = 'Нет бота на сервере: запустите бота'; return; }
+      const r = await T.schemAtPlayer({ rel: S.cur, bot: $('spBot').value });
+      if (r.error) { $('spMsg').textContent = r.error; return; }
+      $('spX').value = r.x; $('spY').value = r.y; $('spZ').value = r.z; S.rot = r.rot; S.mirror = false; $('spMsg').textContent = '';
+      await load(true);
+      $('spPlace').textContent = `Перед ${r.who}, лицом к нему (смотрит на ${{ north: 'север', south: 'юг', east: 'восток', west: 'запад' }[r.dir]}). Угол ${r.x} ${r.y} ${r.z}`;
+    });
+    $('spClearXyz').addEventListener('click', () => { $('spX').value = $('spY').value = $('spZ').value = ''; S.rot = 0; S.mirror = false; $('spPlan').hidden = true; load(true); });
+    // сводка перед стройкой (как подтверждение размещения): что будет, чего не хватает, где опасно; потом «Строить»
     $('spBuild').addEventListener('click', async () => {
-      if (!S.cur) { $('spMsg').textContent = 'сначала выберите схему'; return; }
-      if (!$('spBot').value) { $('spMsg').textContent = 'нет бота на сервере: запустите бота'; return; }
-      $('spMsg').textContent = 'Отдаю боту...';
-      const r = await T.schemBuild({ rel: S.cur, bot: $('spBot').value, x: $('spX').value, y: $('spY').value, z: $('spZ').value, rot: S.rot, mirror: S.mirror });
-      $('spMsg').textContent = String((r && r.error) || r || '').slice(0, 200);
+      if (!S.cur) { $('spMsg').textContent = 'Сначала выберите схему'; return; }
+      if (!$('spBot').value) { $('spMsg').textContent = 'Нет бота на сервере: запустите бота'; return; }
+      if (!$('spX').value) { $('spMsg').textContent = 'Выберите место: «Где я стою» (встаньте в игре, где строить) или «Где бот»'; return; }
+      const a = { rel: S.cur, bot: $('spBot').value, x: $('spX').value, y: $('spY').value, z: $('spZ').value, rot: S.rot, mirror: S.mirror };
+      $('spMsg').textContent = 'Смотрю место...';
+      const p = await T.schemPlan(a);
+      $('spMsg').textContent = '';
+      if (!p || p.error) { $('spMsg').textContent = (p && p.error) || 'Не вышло посмотреть место'; return; }
+      const qty = (n) => (n >= 64 ? Math.floor(n / 64) + ' ст.' + (n % 64 ? ' ' + (n % 64) : '') : String(n));
+      const box = $('spPlan'); box.hidden = false;
+      box.innerHTML = `<b>Перед стройкой</b>
+        <div>${p.sx}×${p.sy}×${p.sz}, ${p.count} блоков${p.done ? `, уже стоит ${p.done}` : ''}, примерно ${p.minutes} мин</div>
+        ${p.clear ? `<div>Расчистить ${p.clear} блоков (только природное, чужое не ломает)</div>` : '<div>Место свободно</div>'}
+        ${p.missKinds ? `<div class="warn">Не хватает: ${p.miss.map(([n, c]) => esc(n.replace(/_/g, ' ')) + ' ' + qty(c)).join(', ')}${p.missKinds > p.miss.length ? '...' : ''}. Добудет сам</div>` : '<div>Материалы есть</div>'}
+        ${p.foreign ? `<div class="bad">Рядом чужая постройка (${esc(p.foreign)}): вплотную к ней бот строить не будет</div>` : ''}
+        ${p.unseen ? `<div class="warn">${p.unseen} клеток боту пока не видно - проверит на месте</div>` : ''}
+        <div class="row2"><button class="pri" id="spGo">Строить</button><button id="spNo">Отмена</button></div>`;
+      $('spNo').onclick = () => { box.hidden = true; };
+      $('spGo').onclick = async () => {
+        box.hidden = true; $('spMsg').textContent = 'Отдаю боту...';
+        const r = await T.schemBuild(a);
+        $('spMsg').textContent = String((r && r.error) || r || '').slice(0, 200);
+      };
     });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire); else wire();

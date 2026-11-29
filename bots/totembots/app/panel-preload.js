@@ -110,6 +110,8 @@ contextBridge.exposeInMainWorld('totem', {
   schemImport: call('schem-import'),
   schemThumb: call('schem-thumb'),
   schemProgress: call('schem-progress'),
+  schemAtPlayer: call('schem-at-player'),
+  schemPlan: call('schem-plan'),
   // путь файла, брошенного в окно (Electron 32+: File.path убран)
   filePath: (f) => { try { return require('electron').webUtils.getPathForFile(f); } catch { return ''; } },
   botFollowDist: call('bot-follow-dist'),

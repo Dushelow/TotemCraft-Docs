@@ -22,7 +22,8 @@
   await ev(`document.querySelector('#spTree .it').click()`);
   await sleep(3000);
   ok('размер и материалы', /блоков/.test(await ev(`document.getElementById('spDims').textContent`)) && /cobblestone|oak/.test(await ev(`document.getElementById('spMats').innerText`)), await ev(`document.getElementById('spDims').textContent`));
-  ok('картинка схемы сохранена для библиотеки', await ev(`!!document.querySelector('#spTree .it img')`));
+  ok('картинка схемы в библиотеке (делается в фоне)', await ev(`!!document.querySelector('#spTree .it img')`));
+  ok('без места «Построить» просит выбрать место', await ev(`(document.getElementById('spBuild').click(), new Promise((r) => setTimeout(() => r(/место|бота/i.test(document.getElementById('spMsg').textContent)), 300)))`));
   await shot(process.argv[2]);
   await ev(`(() => { const a = document.getElementById('spAxis'); a.value = 'x'; a.dispatchEvent(new Event('change')); const m = document.getElementById('spLayerMode'); m.value = 'below'; m.dispatchEvent(new Event('change')); const L = document.getElementById('spLayer'); L.value = 4; L.dispatchEvent(new Event('input')); })()`);
   await sleep(500);
@@ -30,7 +31,7 @@
   await ev(`document.getElementById('spRaw').click()`);
   await sleep(200);
   ok('в сырьё: доски -> брёвна', /log/.test(await ev(`document.getElementById('spMats').innerText`)), await ev(`document.getElementById('spMats').innerText.replace(/\\s+/g, ' ').slice(0, 120)`));
-  await ev(`document.getElementById('spRot').click()`);
+  await ev(`(() => { for (const [k, v] of [['spX', 10], ['spY', 64], ['spZ', 10]]) document.getElementById(k).value = v; document.getElementById('spRot').click(); })()`);
   await sleep(1500);
   ok('поворот 90°', /90/.test(await ev(`document.getElementById('spPlace').textContent`)));
   await shot(process.argv[3]);

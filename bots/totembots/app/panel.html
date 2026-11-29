@@ -257,7 +257,7 @@
   .sp-label { color: var(--text-2); }
   .sp-tree { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
   .sp-tree .fold, .sp-tree .it { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 8px; border-radius: 6px; border: 0; background: none; color: var(--text-2); text-align: left; cursor: pointer; font-size: 12px; }
-  .sp-tree .it { color: var(--text); height: auto; }
+  .sp-tree .it { color: var(--text); height: 36px; flex: none; }
   .sp-tree .fold:hover, .sp-tree .it:hover { background: var(--surface-2); }
   .sp-tree .fold.sel, .sp-tree .it.on { background: var(--acc-soft); color: var(--text); }
   .sp-tree .it img, .sp-tree .it .ph { width: 24px; height: 24px; border-radius: 4px; object-fit: cover; background: var(--surface-2); flex: none; }
@@ -265,7 +265,7 @@
   .sp-tree .meta { color: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; flex: none; }
   .sp-tree .files { display: flex; flex-direction: column; gap: 2px; }
   .sp-tree.grid .files { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  .sp-tree.grid .it { flex-direction: column; align-items: stretch; padding: 6px; gap: 4px; }
+  .sp-tree.grid .it { flex-direction: column; align-items: stretch; padding: 6px; gap: 4px; height: 112px; }
   .sp-tree.grid .it img, .sp-tree.grid .it .ph { width: 100%; height: 72px; }
   .sp-tree.grid .it .meta { align-self: flex-start; }
   .sp-tree .empty { color: var(--text-3); padding: 8px; line-height: 1.5; }
@@ -280,15 +280,24 @@
   .sp-bar { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 12px; border-bottom: 1px solid var(--line); flex: none; }
   .sp-view .sp-bar:last-child { border-bottom: 0; border-top: 1px solid var(--line); }
   #schemPane .seg button { height: 24px; min-height: 24px; padding: 0 10px; border: 0; }
-  .sp-canvas { position: relative; flex: 1; min-height: 0; background: #8fb4e8; }
+  .sp-canvas { position: relative; flex: 1; min-height: 0; background: var(--surface); }
   .sp-canvas canvas { width: 100%; height: 100%; display: block; cursor: grab; outline: none; }
   .sp-canvas canvas:active { cursor: grabbing; }
-  .sp-hint { position: absolute; left: 12px; bottom: 10px; padding: 4px 8px; border-radius: 6px; background: rgba(0,0,0,.45); color: #fff; font-size: 11px; pointer-events: none; }
+  .sp-hint { position: absolute; left: 12px; bottom: 10px; padding: 4px 8px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--line); color: var(--text-2); font-size: 11px; pointer-events: none; }
   .sp-mats { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 12px; font-variant-numeric: tabular-nums; max-height: 40vh; overflow-y: auto; }
   .sp-mats span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sp-mats .hd { color: var(--text-3); font-size: 11px; }
   .sp-mats .r { text-align: right; }
   .sp-mats .bad { color: #ff9a9c; } .sp-mats .ok { color: #8fd694; }
+  .sp-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+  .sp-grid2 > * { width: 100%; min-width: 0; }
+  .sp-plan { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; background: var(--surface); }
+  .sp-plan .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .sp-plan .warn { color: #ffcf7a; } .sp-plan .bad { color: #ff9a9c; }
+  #schemPane ::-webkit-scrollbar { width: 8px; height: 8px; }
+  #schemPane ::-webkit-scrollbar-track { background: transparent; }
+  #schemPane ::-webkit-scrollbar-thumb { background: transparent; border-radius: 4px; }
+  #schemPane :hover::-webkit-scrollbar-thumb { background: var(--line-2); }
   .sp-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
   .sp-grid3 > * { width: 100%; min-width: 0; }
   #schemPane .sp-wide, #spBot { width: 100%; }
@@ -732,14 +741,16 @@
     </div>
     <div class="sp-sec">
       <div class="sp-title">Размещение</div>
+      <button id="spAtMe" class="sp-wide" title="Встаньте в игре, где строить, и смотрите туда: схема встанет перед вами лицом к вам"><i data-i="user" data-s="14"></i>Где я стою</button>
+      <div class="sp-grid2"><button id="spHere" title="Угол схемы - рядом с ботом">Где бот</button><button id="spRot" title="Повернуть на 90°">Поворот</button><button id="spMirror" title="Отразить по X">Отразить</button><button id="spClearXyz" title="Очистить координаты">Сбросить</button></div>
       <div class="sp-grid3"><input id="spX" placeholder="x" aria-label="x"><input id="spY" placeholder="y" aria-label="y"><input id="spZ" placeholder="z" aria-label="z"></div>
-      <div class="sp-grid3"><button id="spHere" title="Угол схемы - рядом с ботом">Где бот</button><button id="spRot" title="Повернуть на 90°">Поворот</button><button id="spMirror" title="Отразить по X">Отразить</button></div>
-      <div class="sp-meta" id="spPlace"></div>
+      <div class="sp-meta" id="spPlace">Встаньте в игре там, где строить, смотрите туда и нажмите «Где я стою». Или скажите боту в чате: «построй домик тут».</div>
     </div>
     <div class="sp-sec">
       <div class="sp-title">Стройка</div>
       <select id="spBot" aria-label="Кто строит"></select>
       <button class="pri sp-wide" id="spBuild"><i data-i="play" data-s="14"></i>Построить</button>
+      <div id="spPlan" class="sp-plan" hidden></div>
       <div id="spMsg" class="sp-meta"></div>
       <div id="spProg" class="sp-prog"></div>
     </div>
