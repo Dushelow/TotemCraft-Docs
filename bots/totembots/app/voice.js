@@ -64,6 +64,10 @@ $f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(24000, [System.S
 $s.SetOutputToWaveFile($env:TB_OUT, $f); $s.Speak([IO.File]::ReadAllText($env:TB_IN, [Text.Encoding]::UTF8)); $s.Dispose()`;
 // скрипты Python в установленной программе лежат рядом с архивом app.asar (asarUnpack): изнутри архива Python их не прочтёт
 const pyScript = (f) => path.join(__dirname, f).replace(/app\.asar([\\/])/,'app.asar.unpacked$1');
+// Python: свой, встроенный в программу (scripts/bundle-python.js, 29.11: у друзей Python не было), иначе системный.
+const OWN_PY = path.join(__dirname, 'assets', 'python', 'python.exe').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
+const PY = () => (fs.existsSync(OWN_PY) ? OWN_PY : 'python');
+const OWN_SITE = path.join(path.dirname(OWN_PY), 'Lib', 'site-packages');
 const PS32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'SysWOW64', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 
 /** Процесс Python, который держится запущенным: строка JSON на вход, кадр «4 байта длины + данные» на выход. */
@@ -71,7 +75,7 @@ class PyWorker {
   constructor(script, env, label) { Object.assign(this, { script, env, label }); }
   ask(req, ms = 30000) {
     if (!this.p || this.p.exitCode !== null) {
-      this.p = spawn('python', [this.script], { windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf-8', ...this.env } });
+      this.p = spawn(PY(), [this.script], { windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf-8', ...this.env } });
       this.buf = Buffer.alloc(0); this.wait = []; this.err = '';
       this.p.stderr.on('data', (c) => { this.err = (this.err + c).slice(-500); });
       this.p.stdout.on('data', (c) => {
@@ -179,9 +183,9 @@ class Voice {
     if (!fs.existsSync(path.join(d, 'py', 'torch'))) {
       status('ставлю Python-библиотеки для Silero (torch для процессора, ~200 МБ, несколько минут)...');
       await new Promise((ok, fail) => {
-        const p = spawn('python', ['-m', 'pip', 'install', '--quiet', '--target', path.join(d, 'py'), 'torch', 'numpy', '--index-url', 'https://download.pytorch.org/whl/cpu', '--extra-index-url', 'https://pypi.org/simple'], { windowsHide: true });
+        const p = spawn(PY(), ['-m', 'pip', 'install', '--quiet', '--target', path.join(d, 'py'), 'torch', 'numpy', '--index-url', 'https://download.pytorch.org/whl/cpu', '--extra-index-url', 'https://pypi.org/simple'], { windowsHide: true });
         let err = ''; p.stderr.on('data', (c) => { err += c; });
-        p.on('error', (e) => fail(new Error('нет Python на компьютере: ' + e.message)));
+        p.on('error', (e) => fail(new Error('не запустился Python: ' + e.message)));
         p.on('close', (code) => (code === 0 ? ok() : fail(new Error('pip: ' + (err.trim().split('\n').pop() || 'код ' + code)))));
       });
     }
@@ -195,7 +199,7 @@ class Voice {
     const st = this.sileroState();
     if (!st.program || !st.voice) throw new Error('Silero не установлен (кнопка «Скачать Silero» в разделе «Голос»)');
     if (!this.sp || this.sp.exitCode !== null) {
-      this.sp = spawn('python', [pyScript('silero_tts.py')], { windowsHide: true, env: { ...process.env, SILERO_DIR: this.sileroDir(), PYTHONIOENCODING: 'utf-8' } });
+      this.sp = spawn(PY(), [pyScript('silero_tts.py')], { windowsHide: true, env: { ...process.env, SILERO_DIR: this.sileroDir(), PYTHONIOENCODING: 'utf-8' } });
       this.spBuf = Buffer.alloc(0); this.spWait = [];
       this.sp.stdout.on('data', (c) => {
         this.spBuf = Buffer.concat([this.spBuf, c]);
@@ -276,16 +280,16 @@ class Voice {
 
   // --- Edge TTS
   edgeDir() { return path.join(process.env.TOTEMBOTS_LOCAL || path.join(__dirname, '..', 'local'), 'edge'); }
-  edgeState() { return { program: fs.existsSync(path.join(this.edgeDir(), 'py', 'edge_tts')), voices: EDGE_VOICES }; }
+  edgeState() { return { program: fs.existsSync(path.join(this.edgeDir(), 'py', 'edge_tts')) || fs.existsSync(path.join(OWN_SITE, 'edge_tts')), voices: EDGE_VOICES }; }
   async installEdge(status = () => {}) {
     const d = path.join(this.edgeDir(), 'py');
     fs.mkdirSync(d, { recursive: true });
     status('ставлю Edge TTS (пакеты edge-tts и miniaudio, ~10 МБ)...');
     await new Promise((ok, fail) => {
       // --upgrade: Microsoft меняет подпись запросов, свежий edge-tts за этим следит - кнопка же и обновляет
-      const p = spawn('python', ['-m', 'pip', 'install', '--quiet', '--upgrade', '--target', d, 'edge-tts', 'miniaudio'], { windowsHide: true });
+      const p = spawn(PY(), ['-m', 'pip', 'install', '--quiet', '--upgrade', '--target', d, 'edge-tts', 'miniaudio'], { windowsHide: true });
       let err = ''; p.stderr.on('data', (c) => { err += c; });
-      p.on('error', (e) => fail(new Error('нет Python на компьютере: ' + e.message)));
+      p.on('error', (e) => fail(new Error('не запустился Python: ' + e.message)));
       p.on('close', (code) => (code === 0 ? ok() : fail(new Error('pip: ' + (err.trim().split('\n').filter((l) => !/notice|WARNING/.test(l)).pop() || 'код ' + code)))));
     });
     if (this.ew) { try { this.ew.p.kill(); } catch {} this.ew = null; }
