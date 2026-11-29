@@ -256,6 +256,9 @@ function install(mv, bot) {
     return false;
   }
   const leapCache = new Map();
+  // Прыжки, что только что сорвались (тело упало в яму): 3 мин не предлагать, путь - в обход. 28.11 у дома: один и тот же
+  // прыжок не удавался, модуль пути через 3,5 с строил его снова, и так 90 с - «прыгает в стену»
+  const leapFail = (bot && (bot._navLeapFail = bot._navLeapFail || new Map())) || new Map();
   function leaps(node, fy, out, seen) {
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       // первая клетка - яма (опоры на уровне ног нет), иначе это обычный шаг
@@ -285,6 +288,7 @@ function install(mv, bot) {
         try { if (mv.getNumEntitiesAt && mv.getNumEntitiesAt(new Vec3(nx, ny, nz), 0, 0, 0) > 0) continue; } catch {}
         const key = `${node.x},${node.y},${node.z}>${nx},${ny},${nz}`;
         if (seen.has(`${nx},${ny},${nz}`)) break;
+        if (Date.now() - (leapFail.get(key) || 0) < 180000) continue;
         let lp = leapCache.get(key);
         if (lp === undefined) {
           lp = null;
@@ -296,7 +300,7 @@ function install(mv, bot) {
         }
         if (!lp) continue;
         const m = new Move(nx, ny, nz, node.remainingBlocks, k + 3 + (f > fy ? 1 : 0), [], []);
-        m.feet = f; m.cell = [nx, nz]; m.leap = lp;
+        m.feet = f; m.cell = [nx, nz]; m.leap = lp; m.leapKey = key; m.leapFy = fy;
         seen.add(`${nx},${ny},${nz}`); out.push(m);
         break;   // ближайшая достижимая посадка
       }
@@ -699,6 +703,8 @@ function install(mv, bot) {
   // по «stuck» через 3,5 с). Наши шаги знают настоящую высоту ног - ставим точку в центр клетки на эту высоту.
   if (bot && bot.on && !bot._navPoints) {
     bot._navPoints = true;
+    // тиков у тела много (nav, вода, бой, журнал движения) - это не утечка; без этого Node пишет предупреждение на 11-м
+    if (bot.getMaxListeners && bot.getMaxListeners() < 40) bot.setMaxListeners(40);
     bot.on('path_update', (r) => {
       // и после двери тоже: там модуль пути оставлял угол клетки вместо центра
       for (const p of r.path || []) if (p.cell) { p.x = p.cell[0] + 0.5; p.z = p.cell[1] + 0.5; p.y = p.feet; }
@@ -714,10 +720,20 @@ function install(mv, bot) {
       if (!m || !m.leap || !bot.entity || !bot.pathfinder.isMoving()) return;
       const [sx, sz] = m.leap.from, { dx, dz } = m.leap, p = bot.entity.position;
       const prog = (p.x - sx) * dx + (p.z - sz) * dz;
+      // сорвался: стоит в яме ниже клетки разбега - запомнить, чтобы путь больше этим прыжком не шёл
+      if (bot.entity.onGround && m.leapKey && m.leapFy !== undefined && p.y < m.leapFy - 0.5 && prog > -0.2 && Date.now() - (leapFail.get(m.leapKey) || 0) > 180000) {
+        if (leapFail.size > 200) leapFail.clear();
+        leapFail.set(m.leapKey, Date.now());
+        try { if (bot._tb && bot._tb.log) bot._tb.log(`прыжок ${m.leapKey} сорвался - 3 мин обхожу его`); } catch {}
+        return;
+      }
       if (prog < -0.6 || Math.abs((p.x - sx) * dz) + Math.abs((p.z - sz) * dx) > 0.6) return;   // ещё не в клетке разбега
       bot.look(Math.atan2(-dx, -dz), 0, true);
       const c = leapControl(p, bot.entity.onGround, m.leap, m.cell[0] + 0.5, m.cell[1] + 0.5);
       for (const k of ['forward', 'back', 'sprint', 'jump']) bot.setControlState(k, c[k]);
+      // 28.11 23:39 у дома: модуль пути жал «прыжок» на клетке разбега, здесь клавиша отпускалась, но нажатие уже
+      // стояло в очереди mineflayer (jumpQueued) - бот прыгал на 0,8 бл. раньше края и падал в яму (test/leap_area_test.js)
+      if (!c.jump) bot.jumpQueued = false;
     }));
     // двери, калитки, люки на ближайших шагах: открыть (закрыть), только если сейчас не в нужном положении
     const tog = new Map(), opened = new Map();
@@ -847,6 +863,10 @@ function install(mv, bot) {
         bot._navToggle = true; bot.activateBlock(b).catch(() => {});   // эти закрывает путь сам (выше), не chores
       }
     }));
+    // Последнее слово о прыжке (после всех тиков nav.js): клавиша прыжка в конце такта отпущена - прыжка нет.
+    // mineflayer ставит нажатие в очередь (jumpQueued) и не снимает её при отпускании, поэтому любой наш тик, что
+    // отменяет прыжок модуля пути (разбег перед ямой, спуск в лаз, лестница), без этого всё равно прыгал (28.11).
+    bot.on('physicsTick', safe('nav-очередь-прыжка', () => { if (bot.jumpQueued && !bot.getControlState('jump')) bot.jumpQueued = false; }));
   }
 }
 

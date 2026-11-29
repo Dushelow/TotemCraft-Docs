@@ -44,7 +44,11 @@ class Scene {
       const a = i * Math.PI / 4, dx = Math.cos(a), dz = Math.sin(a);
       for (let t = 1; t <= 8; t++) { const k = b.blockAt(new Vec3(Math.floor(me.x + 0.5 + dx * t), me.y + 1, Math.floor(me.z + 0.5 + dz * t))); if (k && k.boundingBox === 'block') { walls++; break; } }
     }
-    S.inside = !!roof && walls >= 5;
+    // внутри - и по сфере лучей (sphere.js): 8 лучей на уровне головы проходили в щели и над низкой стеной, а вверх и
+    // вниз не смотрели (29.11, «щупать сферой, а не только по бокам»)
+    let sph = null; try { sph = this.sphereNow && this.sphereNow(); } catch {}
+    S.inside = !!roof && (walls >= 5 || !!(sph && this.sphereEnclosed(sph)));
+    if (sph) { S.closed = sph.closed; S.skySeen = sph.sky; }
     // комната: заливка клеток, где можно стоять, на уровне ног (±1 по ступеням), до 12 бл., не больше 600 клеток
     const seen = new Set([me.x + ',' + me.y + ',' + me.z]), q = [[me.x, me.y, me.z]], cells = [];
     while (q.length && cells.length < 600) {

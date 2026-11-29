@@ -48,6 +48,12 @@ class Perception {
       if (under && this.worldMap && this.worldMap.tunnels) { try { const t = this.worldMap.tunnels(this); if (t) under += '; ' + t; } catch {} }
       if (/overworld/.test(b.game.dimension || '') && ch && ch.h !== null && s.pos[1] - ch.h > 12 && !under) under = `, высоко: земля здесь около y ${ch.h}, ты на ${s.pos[1] - ch.h} выше`;
     }
+    // крыша Незера (над бедроком потолка, y 128+): всё Незера - под бедроком, пешком туда не попасть, только порталом
+    // (28.11 23:34: на крыше говорил «я на жёлтой ветке» и собирался спускаться к хабу)
+    if (/nether/.test(b.game.dimension || '') && s.pos[1] >= 127) {
+      const bed = (() => { for (let dy = 1; dy <= 6; dy++) { const k = b.blockAt(b.entity.position.offset(0, -dy, 0)); if (k && k.name === 'bedrock') return true; } return false; })();
+      if (bed) under = ', НА КРЫШЕ Незера (над бедроком потолка): ветки, хабы и всё Незера - под бедроком, пешком вниз не попасть, только через портал';
+    }
     // поза тела - первым делом (22.11: сидел на полублоке и «шёл»; в лодке за рулём думал, что пассажир, и наоборот)
     const ride = (() => { try {
       const v = b.vehicle; if (!v) return '';
@@ -156,14 +162,23 @@ class Perception {
     if (!m || !b || !b.entity) return '';
     const me = b.entity.position, dim = this.dimName();
     const parts = [];
-    let best = null, bd = 48;
+    // Высота тоже расстояние (28.11 23:34: стоял на крыше Незера y 128, а сводка говорила «ты у места ветка_жёлтая_восток»
+    // - ветка на y 31, на 97 бл. ниже; хозяин: «ты че не видишь высоту отметок своих же на карте и свою высоту?»).
+    // Разница по высоте до 6 бл. - тот же ярус; больше - считается втрое дальше и говорится, выше или ниже.
+    let best = null, bd = 48, bdy = 0, bxz = 0, vert = null, vxz = 16;
     for (const p of Object.values(m.data.places || {})) {
       if (p.dim !== dim || /^мой дом$|^табличка/.test(p.name)) continue;
-      const d = Math.hypot(p.x - me.x, p.z - me.z);
-      if (d < bd) { bd = d; best = p; }
+      const xz = Math.hypot(p.x - me.x, p.z - me.z), dy = (p.y ?? me.y) - me.y;
+      const d = xz + Math.max(0, Math.abs(dy) - 6) * 3;
+      if (d < bd) { bd = d; best = p; bdy = dy; bxz = xz; }
+      if (Math.abs(dy) > 6 && xz < vxz) { vxz = xz; vert = p; }   // прямо над или под тобой, но на другом ярусе
     }
-    if (best) parts.push(`${bd < 16 ? 'ты у места' : 'рядом место'} «${best.name}»${bd >= 16 ? ` (${Math.round(bd)} бл.)` : ''}`);
-    const signs = Object.values(m.data.signs || {}).filter((s) => s.dim === dim && Math.hypot(s.x - me.x, s.z - me.z) <= 24)
+    if (best) {
+      const v = Math.abs(bdy) > 6 ? ` - на ${Math.round(Math.abs(bdy))} бл. ${bdy < 0 ? 'НИЖЕ' : 'ВЫШЕ'} тебя (y ${Math.round(best.y)}), ты не там` : '';
+      parts.push(`${bd < 16 && !v ? 'ты у места' : 'рядом место'} «${best.name}»${bd >= 16 || v ? ` (${Math.round(bxz)} бл.${v})` : ''}`);
+    }
+    if (vert && vert !== best) { const dy = Math.round(vert.y - me.y); parts.push(`${dy < 0 ? 'под тобой' : 'над тобой'} на ${Math.abs(dy)} бл. место «${vert.name}» (y ${Math.round(vert.y)}) - ты не там, а ${dy < 0 ? 'выше' : 'ниже'}`); }
+    const signs = Object.values(m.data.signs || {}).filter((s) => s.dim === dim && Math.hypot(s.x - me.x, s.z - me.z) <= 24 && Math.abs((s.y ?? me.y) - me.y) <= 8)
       .sort((a, c) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(c.x - me.x, c.z - me.z)).filter((s, i, A) => A.findIndex((o) => o.text === s.text) === i).slice(0, 6).map((s) => `«${s.text.slice(0, 90)}»`);   // до 6 и целиком (22.11: из двух табличек у дерева видна была одна, и та обрезана)
     if (signs.length) parts.push('таблички рядом: ' + signs.join(', '));
     return parts.join('; ');

@@ -535,7 +535,8 @@ class TotemBot extends EventEmitter {
       status: this.status, dim: this.dimName(), pos: [Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)],
       health: Math.round(b.health), food: b.food, items, near, mode: this.mode, follow: this.followName, task: this.task,
       parts: this.healthState ? this.healthState() : [],   // сбои частей тела (раньше затирали здоровье)
-      life: this.lifeView ? this.lifeView() : null,
+      // окно «Жизнь»: к его данным - сфера восприятия (формат в docs/STATUS.md §Сферическое восприятие)
+      life: (() => { const lv = this.lifeView ? this.lifeView() : null; if (lv && this.sphereView) { try { lv.sphere = this.sphereView(); } catch {} } return lv; })(),
       errand: (() => { const e = this.errand && this.errand(); return e && e.state !== 'done' && e.state !== 'cancel' ? { state: e.state, cur: e.cur, text: e.text, steps: e.steps.map((s) => ({ title: s.title, st: s.st, note: s.note || '' })) } : null; })(),
     };
   }
@@ -601,6 +602,7 @@ class TotemBot extends EventEmitter {
     this.tick('teach', () => this.teachTick());   // «покажу дорогу» - запись пути хозяина (navgraph.js)
     this.tick('atlas', () => this.atlasTick());
     this.tick('senses', () => this.sensesTick());
+    this.tick('sphere', () => this.sphereNow(true));   // сферическое восприятие: сетка занятости, лучи во все стороны, движущееся (sphere.js)
     this.tick('marks', () => this.marksTick());
     if (this.worldMap) this.tick('atlas', () => this.worldMap.seenTick(this));   // места на карту - только увиденные
     this.tick('torches', () => this.torchTick());
@@ -1255,7 +1257,20 @@ class TotemBot extends EventEmitter {
    * чанки по пути загружены); тропы нет - напрямик, как раньше.
    */
   async walkTo(s, tok, ms = 300000) {
-    const b = this.bot, me = b.entity.position;
+    const b = this.bot;
+    // Далёкая цель (40+ бл.) выше на 6+ бл., а тело в закрытом месте (сфера: почти все лучи упираются рядом, неба не
+    // видно) - сначала выйти наружу своим навыком (кнопки, плиты, лестницы), как игрок, потом идти. 28.11 23:37: из
+    // секретной комнаты пошёл «домой» по тропе, встал на плиту и 43 с стоял, пока хозяин не сказал «выйди наружу» -
+    // а выход наружу тем же навыком занял 12 с.
+    try {
+      const p0 = b.entity.position, far = Math.hypot(s.x - p0.x, s.z - p0.z) > 40, up = s.y !== null && s.y !== undefined ? s.y - p0.y >= 6 : true;
+      if (far && up && /overworld/.test(b.game.dimension || '') && this.sphereEnclosed && this.sphereEnclosed(this.sphereNow(true))) {
+        this.log('в закрытом месте, цель далеко и выше - сначала наружу');
+        const r = await this.goOutside({}, tok);
+        this.log(r);
+      }
+    } catch (e) { if (this.isCancel(e)) throw e; this.log('наружу перед дорогой не вышел: ' + String(e.message).slice(0, 80)); }
+    const me = b.entity.position;
     const goal = s.y === null || s.y === undefined ? new goals.GoalNearXZ(s.x, s.z, 2) : new goals.GoalNear(s.x, s.y, s.z, 2);
     if (this.travel && this.travel.trails && Math.hypot(s.x - me.x, s.z - me.z) > 40) {
       const { dkey } = require('./travel');
@@ -2787,7 +2802,7 @@ class TotemBot extends EventEmitter {
 }
 
 // методы из отдельных модулей (разбивка bot.js): транспорт, дом
-for (const M of [require('./scene').Scene, require('./vehicles').Vehicles, require('./house').House, require('./perception').Perception, require('./water').Water, require('./containers').Containers, require('./errand').Errands, require('./atlas').Atlas, require('./trade').Trade, require('./hearing').Hearing, require('./senses').Senses, require('./marks').Marks, require('./health').Health, require('./portals').Portals, require('./steer').Steer, require('./obtain').Obtain, require('./companion').Companion, require('./gestures').Gestures, require('./presence').Presence, require('./lifeview').LifeView, require('./placesense').PlaceSense, require('./mood').Mood, require('./zones').Zones, require('./chores').Chores, require('./stroll').Stroll, require('./loadout').Loadout, require('./features').Features, require('./navgraph').NavGraph, require('./survey').Survey, require('./mechanics').Mechanics]) {
+for (const M of [require('./scene').Scene, require('./sphere').Sphere, require('./vehicles').Vehicles, require('./house').House, require('./perception').Perception, require('./water').Water, require('./containers').Containers, require('./errand').Errands, require('./atlas').Atlas, require('./trade').Trade, require('./hearing').Hearing, require('./senses').Senses, require('./marks').Marks, require('./health').Health, require('./portals').Portals, require('./steer').Steer, require('./obtain').Obtain, require('./companion').Companion, require('./gestures').Gestures, require('./presence').Presence, require('./lifeview').LifeView, require('./placesense').PlaceSense, require('./mood').Mood, require('./zones').Zones, require('./chores').Chores, require('./stroll').Stroll, require('./loadout').Loadout, require('./features').Features, require('./navgraph').NavGraph, require('./survey').Survey, require('./mechanics').Mechanics]) {
   for (const k of Object.getOwnPropertyNames(M.prototype)) if (k !== 'constructor') Object.defineProperty(TotemBot.prototype, k, Object.getOwnPropertyDescriptor(M.prototype, k));
 }
 
