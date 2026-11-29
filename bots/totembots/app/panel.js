@@ -183,18 +183,21 @@ function paintAccPill() {
   if (!st.accounts || !cur.id) return;
   const a = accById(cur.acc), logged = (cur.accs || []).includes(cur.acc);
   const chev = `<span class="chev">${icon('chevron-down', 13)}</span>`;
-  const html = logged ? `${accAv(a)}${chev}` : `<span class="av" style="background:var(--surface-2)">${icon('user-plus', 13)}</span>${chev}`;
+  // имя аккаунта прячется в компактном виде и плавно выезжает при наведении и пока открыто меню (как профиль в Chrome)
+  const html = (logged ? accAv(a) : `<span class="av" style="background:var(--surface-2)">${icon('user-plus', 13)}</span>`) + `<span class="pnm">${esc(logged ? a.label : 'Войти')}</span>${chev}`;
   if (pill.dataset.h !== html) { pill.dataset.h = html; pill.innerHTML = html; }
   pill.title = logged ? `${cur.name}: аккаунт ${a.label}. Сменить или добавить` : `${cur.name}: войти`;
 }$('accPill').onclick = async () => {
   const v = st.view || {}, cur = (st.siteList || []).find((s) => s.id === v.site); if (!cur) return;
   const accs = cur.accs || [];
-  if (!accs.length) return chooseLogin($('accPill'), cur.id);
+  // всегда своё меню, а не сразу браузер входа (29.11): видно, каким аккаунтом войти, можно передумать
   const A = st.accounts, free = A.list.filter((a) => !accs.includes(a.id));
-  const items = [...accs.map((id) => { const a = accById(id); return { id: 'use:' + id, label: a.label, color: a.color, on: id === cur.acc }; }),
-    { sep: true }, ...free.map((a) => ({ id: 'login:' + a.id, label: `Войти как ${a.label}`, color: a.color, letter: a.label[0] })), { id: 'login:new', label: 'Добавить аккаунт', plus: true },
+  const items = [...(accs.length ? [{ title: cur.name }] : [{ title: `${cur.name}: войти` }]), ...accs.map((id) => { const a = accById(id); return { id: 'use:' + id, label: a.label, color: a.color, on: id === cur.acc }; }),
+    ...(accs.length ? [{ sep: true }] : []), ...free.map((a) => ({ id: 'login:' + a.id, label: `Войти как ${a.label}`, color: a.color, letter: a.label[0] })), { id: 'login:new', label: 'Добавить аккаунт', plus: true },
     { sep: true }, { id: 'all', label: 'Управление аккаунтами', muted: true }];
+  $('accPill').classList.add('open');
   const r = await popMenu($('accPill'), items);
+  $('accPill').classList.remove('open');
   if (!r) return;
   if (r === 'all') return goSection('accounts');
   const [k, id] = r.split(':');

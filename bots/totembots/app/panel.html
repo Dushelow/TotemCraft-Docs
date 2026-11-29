@@ -159,6 +159,10 @@
   .accpill { flex: none; display: inline-flex; align-items: center; justify-content: flex-start; gap: 5px; height: 30px; width: auto; padding: 0 8px 0 3px; border-radius: 999px; background: var(--surface); color: var(--text); border: 1px solid var(--line-2); font-weight: 500; }
   .accpill:hover { background: var(--hover); }
   .accpill .tx { display: none; }
+  .accpill { transition: background .15s ease; }
+  .accpill .pnm { max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap; font-size: var(--f-xs); font-weight: 500; color: var(--text);
+    transition: max-width .22s cubic-bezier(.22,1,.36,1), opacity .15s ease, margin .22s ease; margin-left: -5px; }
+  .accpill:hover .pnm, .accpill.open .pnm, .accpill:focus-visible .pnm { max-width: 150px; opacity: 1; margin-left: 0; }
   .accpill .chev { flex: none; display: grid; place-items: center; width: 13px; }
   .bothead { cursor: pointer; } .bchev { flex: none; color: var(--text-2); margin-left: 2px; }
   .av { flex: none; width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-size: 11px; font-weight: 600; }
