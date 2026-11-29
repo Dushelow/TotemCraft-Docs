@@ -106,6 +106,16 @@
   /* «Аккаунты»: карточки (кто, чем входит, где вошёл), сетка «где вы вошли», окно «Добавить аккаунт» */
   .acard { border: 1px solid var(--line); border-radius: var(--r2); padding: var(--s3); }
   .acard + .acard { margin-top: var(--s2); }
+  .asites { margin-top: var(--s3); border-top: 1px solid var(--line); }
+  .asite { display: flex; align-items: center; gap: var(--s2); min-height: 40px; border-bottom: 1px solid var(--line); }
+  .asite .dot { width: 7px; height: 7px; flex: none; } .dot.warn { background: var(--warn, #e0a030); }
+  .asite .sname { height: auto; padding: 0; background: none; border: 0; font-weight: 500; font-size: var(--f-sm); color: var(--text); }
+  .asite .sname:hover { color: var(--acc-text); text-decoration: underline; text-underline-offset: 2px; }
+  .asite .sst { font-size: var(--f-xs); color: var(--text-3); } .asite .sst.bad { color: var(--bad); }
+  .asite.ask { gap: var(--s2); font-size: var(--f-xs); padding: 4px 0; }
+  .addsite { margin-top: var(--s2); padding: 0 6px; color: var(--text-2); }
+  .abusy { display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s3); padding: 8px 10px; border-radius: var(--r1); background: var(--acc-soft); font-size: var(--f-sm); }
+  .gnone { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--line-2); }
   .ahead { display: flex; align-items: center; gap: var(--s3); }
   .ahead .nm { font-weight: 600; } .ahead input { height: 28px; }
   .ahead .muted { font-size: var(--f-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -619,6 +629,7 @@
     <section id="sec-accounts">
       <div class="card">
         <h2><i data-i="users"></i>Аккаунты<span class="grow"></span><button id="accAdd" class="sm"></button></h2>
+        <div id="accBusy" class="abusy" hidden></div>
         <div id="accAddBox" class="addbox" hidden></div>
         <div id="accList"></div>
       </div>

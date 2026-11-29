@@ -129,6 +129,9 @@ async function loginViaChrome(profileDir, onStatus, siteId = 'qwen', opts = {}) 
     '--disable-features=FedCm,SigninInterceptBubbleV2,ExplicitBrowserSigninUIOnDesktop',
     '--new-window', S.url], { detached: false, stdio: 'ignore' });
   current = proc; cancelled = false;
+  // закрыт ли браузер: у процесса, убитого «Отменить вход», нет кода выхода (exitCode = null, есть signalCode) -
+  // раньше программа этого не видела и ждала входа 10 минут: вход «зависал», черновик аккаунта оставался (29.11)
+  const gone = () => proc.exitCode !== null || proc.signalCode !== null;
   try {
     onStatus(`Войдите в ${S.name} в открывшемся окне Chrome`);
     const until = Date.now() + 10 * 60 * 1000;
@@ -138,8 +141,8 @@ async function loginViaChrome(profileDir, onStatus, siteId = 'qwen', opts = {}) 
     let first, seen = 0;
     while (Date.now() < until) {
       await sleep(2000);
-      if (proc.exitCode !== null && S.closeOk && !cancelled) return { cookies: [], token: '', google: [], who: '' };   // закрыли окно - вход в сервис засчитан
-      if (proc.exitCode !== null) throw new Error(cancelled ? 'вход отменён' : first ? 'Chrome закрыли - вход не менялся, остался прежний аккаунт' : 'Chrome закрыли до входа');
+      if (gone() && S.closeOk && !cancelled) return { cookies: [], token: '', google: [], who: '' };   // закрыли окно - вход в сервис засчитан
+      if (gone()) throw new Error(cancelled ? 'вход отменён' : first ? 'Chrome закрыли - вход не менялся, остался прежний аккаунт' : 'Chrome закрыли до входа');
       let page;
       try { page = await sitePage(S.url, S.match); } catch { continue; }
       if (!page) continue;
@@ -238,7 +241,7 @@ async function loginViaFirefox(profileDir, onStatus, S, exe) {
   const plain = spawn(exe, ['-profile', profileDir, '-no-remote', '-wait-for-browser', S.url], { stdio: 'ignore' });
   onStatus(`Войдите в ${S.name} в открывшемся окне Firefox, потом ЗАКРОЙТЕ это окно Firefox`);
   const lock = path.join(profileDir, 'parent.lock');
-  const running = () => { if (plain.exitCode === null) return true; if (!fs.existsSync(lock)) return false; try { fs.unlinkSync(lock); return false; } catch { return true; } };
+  const running = () => { if (plain.exitCode === null && plain.signalCode === null) return true; if (!fs.existsSync(lock)) return false; try { fs.unlinkSync(lock); return false; } catch { return true; } };
   const until0 = Date.now() + 15 * 60 * 1000;
   await sleep(8000);
   while (running() && Date.now() < until0) await sleep(1000);
@@ -257,7 +260,7 @@ async function loginViaFirefox(profileDir, onStatus, S, exe) {
     try {
       while (Date.now() < until) {
         await sleep(2000);
-        if (proc.exitCode !== null) throw new Error('Firefox закрылся');
+        if (proc.exitCode !== null || proc.signalCode !== null) throw new Error('Firefox закрылся');
         const tree = await raw('browsingContext.getTree', {});
         const ctx = (tree.contexts || []).find((c) => String(c.url).startsWith(S.url)) || (tree.contexts || [])[0];
         if (!ctx) continue;

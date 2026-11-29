@@ -194,7 +194,7 @@ function stateForPanel() {
     accounts: accounts ? { list: accounts.list(), sites: { ...(cfg.siteAccounts || {}), qwen: qwenAccIds().filter((id) => id === 'main' ? !!siteLogged.qwen : accounts.isLogged('qwen', id)) },
       active: cfg.activeAcc || {}, limitPolicy: accounts.limitPolicy(),
       // вход на сайте по аккаунтам: true - есть, false - потерян (сайт разлогинил), нет ключа - ещё не проверяли
-      live: Object.fromEntries(Object.entries(siteLogged).filter(([, v]) => v !== undefined)) } : null,
+      live: Object.fromEntries(Object.entries(siteLogged).filter(([, v]) => v !== undefined)), loginNow } : null,
     view,
     brains: { order: (cfg.brains && cfg.brains.order) || ['qwen', 'deepseekweb', 'kimiweb', 'glmweb', 'mistralweb', 'grokweb', 'chatgptweb', 'geminiweb', 'copilotweb', 'gemini', 'groq', 'openrouter', 'deepseek'], has: Object.fromEntries(Object.keys(PRESETS).map((k) => [k, !!((cfg.brains || {}).keys || {})[k]])),
       models: Object.fromEntries(Object.entries(PRESETS).map(([k, p]) => [k, ((cfg.brains || {}).models || {})[k] || p.model])), presets: PRESETS,
@@ -431,7 +431,13 @@ ipcMain.handle('popup-menu', async (_e, d) => {
 });
 // войти на сайт: аккаунтом id, 'new' - новым аккаунтом, пусто - тем, каким сайт сейчас открыт
 ipcMain.handle('overlay-login', async (_e, site, id) => loginTo(site, id));
+// какой вход идёт сейчас (сайт или сервис, аккаунт): панель показывает «Идёт вход ... - Отменить»
+let loginNow = null;
 async function loginTo(site, id, method = '') {
+  loginNow = { site, acc: id === 'new' ? '' : id || accOf(site), at: Date.now() };
+  try { return await loginToRun(site, id, method); } finally { loginNow = null; }
+}
+async function loginToRun(site, id, method = '') {
   if (site === 'qwen') {
     const a = id === 'new' ? accounts.add().id : id || accOf(site);
     const r = await loginQwen(a);
@@ -460,7 +466,9 @@ ipcMain.handle('acc-create', async (_e, method) => createAcc(method));
 async function createAcc(method) {
   if (!['google', 'microsoft', 'github', 'apple'].includes(method)) return { ok: false, error: 'нет такого способа входа' };
   const a = accounts.add();
-  const status = (t) => loginStatus(t);
+  loginNow = { method, acc: '', at: Date.now() };
+  // в журнал входов тоже (logs/login.log): раньше добавление аккаунта туда не писалось - разбирать было нечего
+  const status = (t) => { loginStatus(t); try { fs.mkdirSync(path.join(LOCAL, 'logs'), { recursive: true }); fs.appendFileSync(path.join(LOCAL, 'logs', 'login.log'), new Date().toISOString() + ` [аккаунт ${method}] ` + t + String.fromCharCode(10)); } catch {} };
   try {
     const { google, who } = await loginViaChrome(accounts.profileDir(a.id), status, method, { keep: true });
     if (method === 'google') for (const g of google || []) if (g.photo) g.photoData = await photoData(g.photo);
@@ -468,6 +476,7 @@ async function createAcc(method) {
     status('Готово: аккаунт ' + accounts.get(a.id).label + ' добавлен');
     return { ok: true, id: a.id };
   } catch (e) { dropAccount(a.id); status('Аккаунт не добавлен: ' + e.message); return { ok: false, error: e.message }; }
+  finally { loginNow = null; }
 }
 ipcMain.handle('login-cancel', () => cancelLogin());
 ipcMain.handle('strip-h', (_e, h) => { const v = h > 50 ? 68 : 42; if (v !== TAB_H) { TAB_H = v; layout(); } return TAB_H; });
@@ -629,6 +638,9 @@ function createWindow() {
   bridge = new QwenBridge(qwen.webContents);
   qwenBridges.main = bridge;
   accounts = new Accounts(() => cfg, saveCfg, app.getPath('userData'));
+  // браузеры аккаунтов, которых нет (брошенные черновики), - с диска
+  try { const ids = new Set(cfg.accounts.map((a) => a.id)), d = path.join(app.getPath('userData'), 'accounts');
+    for (const n of fs.readdirSync(d)) if (!ids.has(n) && /^a[a-z0-9]{6}$/.test(n)) fs.rmSync(path.join(d, n), { recursive: true, force: true }); } catch {}
   bridge.birthYear = () => cfg.birthYear || '';
   // мозги по очереди: Qwen-сайт и нейросети по ключу (router.js)
   // DeepSeek и другие сайты: у каждого своё окно со своим входом (под окном бота; показать - вкладка сайта).

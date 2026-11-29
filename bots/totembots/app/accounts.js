@@ -27,7 +27,8 @@ class Accounts {
     // пустые аккаунты (создан, но ни разу не вошли - до 29.11 аккаунт появлялся сразу по нажатию) и брошенные
     // черновики - убрать: аккаунт теперь появляется только после входа
     const used = (id) => Object.values(c.siteAccounts).some((arr) => arr.includes(id));
-    c.accounts = c.accounts.filter((a) => a.id === 'main' || a.email || used(a.id));
+    // черновик (вход не закончен или отменён) - всегда; добавленный через сервис (GitHub ...) без сайтов - оставить
+    c.accounts = c.accounts.filter((a) => a.id === 'main' || (!a.draft && (a.email || a.method || used(a.id))));
     if (!['account', 'site'].includes(c.limitPolicy)) c.limitPolicy = 'account';
     this.save();
   }
