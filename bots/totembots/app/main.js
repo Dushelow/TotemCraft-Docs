@@ -112,7 +112,8 @@ let cfg = { host: '', port: 25565, masters: [], bots: [], setupDone: false, star
   voice: { enabled: true, provider: 'qwen', fallback: true, local: true, plasmo: true, volume: 0.8 } };
 function loadCfg() {
   try { cfg = { ...cfg, ...JSON.parse(fs.readFileSync(cfgPath(), 'utf8')) }; if (cfg.host && cfg.setupDone === false && cfg.bots.length) cfg.setupDone = true; } catch {}
-  if (cfg.browserPath) process.env.TOTEMBOTS_BROWSER = cfg.browserPath;
+  // браузер для входа: выбранный в «Аккаунтах», иначе браузер Windows по умолчанию, иначе Chrome, иначе Edge
+  process.env.TOTEMBOTS_BROWSER = cfg.browserPath || (() => { try { return require('./chrome-login').defaultBrowser(); } catch { return ''; } })();
   const b = cfg.brains = cfg.brains || {};
   if (!b.freeFirst) {
     const old = b.order || ['qwen', 'kimiweb', 'glmweb', 'mistralweb', 'grokweb', 'chatgptweb', 'copilotweb', 'gemini', 'groq', 'openrouter', 'deepseek'];
@@ -849,11 +850,7 @@ ipcMain.handle('qwen-reload', () => qwen.webContents.loadURL(QWEN_URL));
 ipcMain.handle('qwen-tab', (_e, name) => showTab(name));
 // настоящие текстуры из клиента владельца (mctex.js) и живой вид глазами бота (eyeview.js) для окна «Жизнь»
 const mcTex = new (require('./mctex').McTex)(LOCAL);
-// после старта окна, ~1 с один раз; клиента Minecraft на компьютере нет - скачать официальный с серверов Mojang
-setTimeout(() => {
-  try { if (mcTex.ensure(cfg.mcJar)) return; } catch {}
-  mcTex.fetchOfficial(cfg.mcVersion || '26.1', (t) => console.log(t)).then((jar) => { mcTex.ensure(jar); console.log('текстуры Minecraft готовы'); }).catch((e) => console.log('текстуры Minecraft: ' + e.message));
-}, 3000);
+setTimeout(() => { try { mcTex.ensure(cfg.mcJar); } catch {} }, 3000);   // текстуры вшиты в программу; из исходников без них - клиент с компьютера
 const eyes = new Map();
 ipcMain.handle('item-icons', (_e, names) => { const out = {}; if (!mcTex.ready) mcTex.ensure(cfg.mcJar); for (const n of (names || []).slice(0, 80)) out[n] = mcTex.icon(n); return out; });
 ipcMain.handle('bot-eye', (_e, name) => {
@@ -1177,10 +1174,11 @@ function browsersInfo() {
   if (!browsersCache) browsersCache = listBrowsers().map((b) => ({ ...b, name: browserShort(b.name) }));
   const list = browsersCache.slice();
   if (cfg.browserPath && !list.some((b) => b.exe === cfg.browserPath) && fs.existsSync(cfg.browserPath)) list.push({ name: browserShort(path.basename(cfg.browserPath, '.exe')), exe: cfg.browserPath });
-  const a = findChrome();   // без выбора: Chrome, нет его - Firefox
+  const sys = (() => { try { return require('./chrome-login').defaultBrowser(); } catch { return ''; } })();
+  const a = sys || findChrome();   // без выбора: браузер Windows, нет подходящего - Chrome, нет его - Edge
   const cur = cfg.browserPath || (a ? (list.find((b) => b.exe.toLowerCase() === a.toLowerCase()) || { exe: a }).exe : '');
   const b = list.find((x) => x.exe === cur);
-  return { list, current: cur, short: b ? b.name : cur ? browserShort(path.basename(cur, '.exe')) : '' };
+  return { list, current: cur, chosen: !!cfg.browserPath, system: sys, short: b ? b.name : cur ? browserShort(path.basename(cur, '.exe')) : '' };
 }
 setTimeout(() => { try { browsersInfo(); } catch {} }, 4000);   // заранее, пока владелец не нажал
 ipcMain.handle('browsers', () => browsersInfo());
@@ -1193,6 +1191,7 @@ function browserChanged() {
 }
 ipcMain.handle('browser-set', (_e, exe) => {
   if (exe && fs.existsSync(String(exe))) { cfg.browserPath = String(exe); process.env.TOTEMBOTS_BROWSER = cfg.browserPath; saveCfg(); }
+  if (exe === '') { delete cfg.browserPath; process.env.TOTEMBOTS_BROWSER = (() => { try { return require('./chrome-login').defaultBrowser(); } catch { return ''; } })(); saveCfg(); }   // «Как в системе»
   return browserChanged();
 });
 // «Указать другой...»: выбрать программу браузера файлом

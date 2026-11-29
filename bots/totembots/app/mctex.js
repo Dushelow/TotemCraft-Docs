@@ -1,7 +1,7 @@
 // Настоящие текстуры Minecraft для окна «Жизнь» (22.11): значки предметов и блоки для живого вида глазами бота.
-// Берутся из клиента Minecraft на этом компьютере (Legacy Launcher, обычный лаунчер, Prism, CurseForge, Modrinth);
-// клиента нет (29.11: у друзей с установщиком не было значков и вида «из глаз») - официальный клиент скачивается с
-// серверов Mojang, как это делает любой лаунчер. В репозиторий и установщик текстуры не кладутся: они принадлежат Mojang. Один раз при запуске
+// Текстуры вшиты в программу при сборке установщика (app/assets/mc, scripts/bundle-textures.js, 29.11: у друзей не
+// было значков и вида «из глаз»). Программа из исходников без них берёт клиент Minecraft с этого компьютера. В git
+// текстуры не кладутся: они принадлежат Mojang, репозиторий публичный. Один раз при запуске
 // распаковываются системным tar.exe в local/mc (около 1 с), дальше читаются оттуда.
 const fs = require('fs');
 const path = require('path');
@@ -12,7 +12,12 @@ const TINT_GRASS = [124, 189, 75], TINT_FOLIAGE = [96, 161, 59], TINT_WATER = [6
 const GRAY_TINTED = /^(grass_block_top|short_grass|tall_grass_(top|bottom)|fern|large_fern_(top|bottom)|vine|lily_pad|sugar_cane)$|_leaves$/;
 
 class McTex {
-  constructor(localDir) { this.dir = path.join(localDir, 'mc'); this.root = path.join(this.dir, 'assets', 'minecraft', 'textures'); this.icons = new Map(); this.bmps = new Map(); this.ready = false; }
+  constructor(localDir) {
+    this.dir = path.join(localDir, 'mc'); this.root = path.join(this.dir, 'assets', 'minecraft', 'textures'); this.icons = new Map(); this.bmps = new Map(); this.ready = false;
+    // текстуры внутри программы (кладёт scripts/bundle-textures.js при сборке установщика) - главный источник
+    const own = path.join(__dirname, 'assets', 'mc', 'assets', 'minecraft', 'textures').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
+    if (fs.existsSync(path.join(own, 'item'))) { this.root = own; this.ready = true; this.bundled = true; }
+  }
 
   /** Найти клиент: самый новый .jar в папках версий известных лаунчеров (или путь из настроек). */
   findJar(hint) {
@@ -43,6 +48,7 @@ class McTex {
 
   /** Распаковать (если ещё нет или клиент сменился). Возвращает true, если текстуры есть. */
   ensure(hint) {
+    if (this.bundled) return true;   // текстуры уже в программе
     try {
       const jar = this.findJar(hint);
       const stamp = path.join(this.dir, 'from.txt');

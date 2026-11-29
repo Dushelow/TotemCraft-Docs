@@ -11,7 +11,23 @@ const CANDIDATES = [
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
   'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
   path.join(process.env.LOCALAPPDATA || '', 'Google\\Chrome\\Application\\chrome.exe'),
+  // нет Chrome - Edge: он есть в любой Windows 10/11 и входит так же (Chromium)
+  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+  'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
 ];
+/**
+ * Браузер, выбранный в Windows для ссылок (29.11, владелец: «браузер системы»): ProgId из UserChoice -> его команда
+ * открытия -> exe. Подходит любой на Chromium (Chrome, Edge, Brave, Opera, Яндекс, Vivaldi) и Firefox; иначе - пусто.
+ */
+function defaultBrowser() {
+  const { execSync } = require('child_process');
+  const q = (k, v) => { try { return execSync(`reg query "${k}" ${v ? '/v ' + v : '/ve'}`, { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return ''; } };
+  const id = (/ProgId\s+REG_SZ\s+(\S+)/.exec(q(String.raw`HKCU\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice`, 'ProgId')) || [])[1];
+  if (!id) return '';
+  const cmd = ((/REG_SZ\s+(.*)$/m.exec(q('HKCR\\' + id + String.raw`\shell\open\command`)) || [])[1] || '').trim();
+  const exe = (/^"([^"]+)"/.exec(cmd) || [null, cmd.split(/\s+-/)[0]])[1];
+  return exe && fs.existsSync(exe) && /chrome|msedge|brave|opera|browser|vivaldi|firefox|librewolf|waterfox|zen/i.test(path.basename(exe)) ? exe : '';
+}
 
 function findChrome() {
   return CANDIDATES.find((p) => p && fs.existsSync(p));
@@ -281,4 +297,4 @@ async function loginViaFirefox(profileDir, onStatus, S, exe) {
   } finally { proc.kill(); }
 }
 
-module.exports = { loginViaChrome, cancelLogin, findChrome: () => findChrome() || findFirefox(), listBrowsers, SITES, PORT };
+module.exports = { loginViaChrome, cancelLogin, findChrome: () => findChrome() || findFirefox(), defaultBrowser, listBrowsers, SITES, PORT };

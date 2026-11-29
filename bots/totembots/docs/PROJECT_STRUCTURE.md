@@ -162,6 +162,7 @@
 | Путь | Что |
 |---|---|
 | `scripts/check_docs.sh` | сверка документов с кодом |
+| `scripts/bundle-textures.js` | 30 | Перед сборкой установщика: текстуры Minecraft в `app/assets/mc` (в git не идут). |
 | `test/areas/` | копии мест из журналов игры (`area.*.json`) для проверок без сервера: `leap_house_2026-11-28.json` (яма у дома), `secret_room_2026-11-28.json` (секретная комната) |
 | `package.json` | запуск `npm start`, установщик `npm run dist` (electron-builder, NSIS) |
 | `local/` | данные при запуске из исходников (в git не идёт) |

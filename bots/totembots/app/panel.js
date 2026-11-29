@@ -1762,13 +1762,16 @@ let browsersNow = null;
 async function showBrowser(r) {
   const b = $('browserBtn'); if (!b || !T.browsers) return;
   browsersNow = r || await T.browsers();
-  b.firstElementChild.textContent = browsersNow.short || 'не найден';
+  b.firstElementChild.textContent = (browsersNow.short || 'не найден') + (browsersNow.chosen ? '' : ' (как в системе)');
 }
 function browserMenu(open) {
   const m = $('browserMenu'), b = $('browserBtn');
   if (!open) { m.hidden = true; b.setAttribute('aria-expanded', 'false'); return; }
   const r = browsersNow || { list: [], current: '' };
-  m.innerHTML = r.list.map((x) => `<button role="menuitemradio" aria-checked="${x.exe === r.current}" class="${x.exe === r.current ? 'on' : ''}" data-exe="${esc(x.exe)}"><span>${esc(x.name)}</span>${x.exe === r.current ? icon('check', 14) : ''}</button>`).join('')
+  // первым - «Как в системе» (браузер Windows по умолчанию); выбран свой - галочка у него
+  const sysName = r.system ? ((r.list.find((x) => x.exe.toLowerCase() === r.system.toLowerCase()) || {}).name || '') : '';
+  m.innerHTML = `<button role="menuitemradio" aria-checked="${!r.chosen}" class="${!r.chosen ? 'on' : ''}" data-exe=""><span>Как в системе${sysName ? ` (${esc(sysName)})` : ''}</span>${!r.chosen ? icon('check', 14) : ''}</button><hr>`
+    + r.list.map((x) => `<button role="menuitemradio" aria-checked="${r.chosen && x.exe === r.current}" class="${r.chosen && x.exe === r.current ? 'on' : ''}" data-exe="${esc(x.exe)}"><span>${esc(x.name)}</span>${r.chosen && x.exe === r.current ? icon('check', 14) : ''}</button>`).join('')
     + (r.list.length ? '<hr>' : '') + '<button role="menuitem" class="mu" data-pick="1">Указать другой...</button>';
   m.hidden = false; b.setAttribute('aria-expanded', 'true');
 }
@@ -1777,7 +1780,7 @@ if ($('browserBtn')) {
   $('browserMenu').onclick = async (e) => {
     const it = e.target.closest('button'); if (!it) return;
     browserMenu(false);
-    showBrowser(it.dataset.pick ? await T.browserPick() : await T.browserSet(it.dataset.exe));
+    showBrowser(it.dataset.pick ? await T.browserPick() : await T.browserSet(it.dataset.exe ?? ''));
   };
   document.addEventListener('click', (e) => { if (!e.target.closest('#browserMenu')) browserMenu(false); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') browserMenu(false); });

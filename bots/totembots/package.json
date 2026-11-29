@@ -7,7 +7,8 @@
   "scripts": {
     "start": "electron .",
     "test": "node test/models.js",
-    "dist": "electron-builder --win nsis"
+    "dist": "electron-builder --win nsis",
+    "predist": "node scripts/bundle-textures.js"
   },
   "devDependencies": {
     "electron": "^39.8.10",
@@ -24,7 +25,10 @@
   "build": {
     "appId": "net.totemcraft.totembots",
     "productName": "TotemBots",
-    "asarUnpack": ["app/*.py"],
+    "asarUnpack": [
+      "app/*.py",
+      "app/assets/mc/**"
+    ],
     "files": [
       "app/**/*",
       "package.json",
