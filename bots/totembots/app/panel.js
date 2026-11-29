@@ -82,7 +82,9 @@ document.querySelectorAll('#nav button').forEach((b) => { b.onclick = () => {
 function paintStrip() {
   if (!st || !st.siteList) return;
   const v = st.view || { mode: 'work', site: 'qwen' };
-  document.querySelectorAll('#modeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === v.mode));
+  // открыта вкладка «Схемы» (schemview.js) - «Бот» и «Вы» не подсвечивать
+  const schemOn = $('strip').classList.contains('schem');
+  document.querySelectorAll('#modeSeg button[data-mode]').forEach((b) => b.classList.toggle('on', !schemOn && b.dataset.mode === v.mode));
   const sig = JSON.stringify([v, st.siteList, st.accounts, st.start, st.tabs]);
   if ($('siteTabs').dataset.sig !== sig) {
     $('siteTabs').dataset.sig = sig;

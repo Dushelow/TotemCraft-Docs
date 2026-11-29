@@ -86,6 +86,17 @@ async function parseSchematic(buf) {
   return { size: { x: W, y: H, z: Ln }, blocks: out };
 }
 
+/** Поворот (rot: 0-3 по 90° по часовой, вид сверху) и отражение по X - как «Rotate» и «Mirror» размещения в Litematica.
+ *  Координаты остаются от 0; поворот ступенек и дверей (их свойства) не меняется - открыто. */
+function transformBlocks(blocks, rot = 0, mirror = false) {
+  if (!blocks.length || (!(rot % 4) && !mirror)) return blocks;
+  const sx = Math.max(...blocks.map((b) => b.x)) + 1, sz = Math.max(...blocks.map((b) => b.z)) + 1;
+  return blocks.map((b) => {
+    let x = mirror ? sx - 1 - b.x : b.x, z = b.z, w = sx, l = sz;
+    for (let i = 0; i < ((rot % 4) + 4) % 4; i++) { const nx = l - 1 - z, nz = x; x = nx; z = nz; const t = w; w = l; l = t; }
+    return { ...b, x, z };
+  });
+}
 /** Порядок стройки как у Litematica Printer и Baritone layerOrder: снизу вверх, внутри слоя - змейкой по рядам. */
 function orderOps(ops) {
   return ops.slice().sort((a, b) => (a.op === 'break' && b.op === 'break' ? b.y - a.y : a.y - b.y) || a.x - b.x || (a.x % 2 ? b.z - a.z : a.z - b.z));
@@ -527,7 +538,7 @@ class Goals {
     if (!fs.existsSync(file)) { for (const d of dirs) for (const ext of ['', '.litematic', '.schem']) { const f = path.join(d, file + ext); if (fs.existsSync(f)) { file = f; break; } } }
     if (!fs.existsSync(file)) throw new Error(`нет файла схемы «${a.file}» (ищу в ${dirs.join('; ')})`);
     const sch = await parseSchematic(fs.readFileSync(file));
-    return this.startGoal({ kind: 'build', shape: 'schematic', file: path.basename(file), blocks: sch.blocks, x: a.x, y: a.y, z: a.z, from: a.from });
+    return this.startGoal({ kind: 'build', shape: 'schematic', file: path.basename(file), blocks: transformBlocks(sch.blocks, +a.rot || 0, !!a.mirror), x: a.x, y: a.y, z: a.z, from: a.from });
   }
 
   // ---------- профессия и распорядок (life.js вызывает workShift) ----------
@@ -557,4 +568,4 @@ class Goals {
   }
 }
 
-module.exports = { Goals, parseSchematic, shapeOps, orderOps, materials, KIT };
+module.exports = { Goals, parseSchematic, transformBlocks, shapeOps, orderOps, materials, KIT };

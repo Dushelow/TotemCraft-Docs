@@ -40,6 +40,8 @@ app.userAgentFallback = CHROME_UA;
 // TOTEMBOTS_DATA - своя папка данных (проверка первого запуска на чистых настройках, не трогая настоящие)
 const LOCAL = process.env.TOTEMBOTS_DATA ? path.resolve(process.env.TOTEMBOTS_DATA) : app.isPackaged ? path.join(app.getPath('appData'), 'TotemBots') : path.join(__dirname, '..', 'local');
 process.env.TOTEMBOTS_LOCAL = LOCAL;
+// папка схем для стройки (schematics.js, goals.js !buildSchematic): рядом с данными программы
+if (!process.env.TOTEMBOTS_SCHEMATICS) process.env.TOTEMBOTS_SCHEMATICS = path.join(LOCAL, 'schematics');
 if (!process.env.TOTEMBOTS_CONFIG) {
   try {
     fs.mkdirSync(LOCAL, { recursive: true });
@@ -875,6 +877,36 @@ ipcMain.handle('bot-eye', (_e, name) => {
 });
 // «Жизнь» на видеокарте (glfeed.js): камера 20 раз в секунду, блоки вокруг, текстуры граней
 const glFeed = new (require('./glfeed').GlFeed)(mcTex);
+// схемы для стройки (schematics.js, 29.11): вкладка «Схемы» рядом с «Бот / Вы»; папка - TOTEMBOTS_SCHEMATICS
+let schemMgr = null;
+function schem() { if (!schemMgr) schemMgr = new (require('./schematics').Schematics)(process.env.TOTEMBOTS_SCHEMATICS, mcTex); return schemMgr; }
+const onlineBodies = () => [...live.values()].map((l) => l.body).filter((b) => b && b.status === 'online' && b.bot && b.bot.entity);
+const bodyOf = (name) => { const l = live.get(name); return l && l.body && l.body.status === 'online' && l.body.bot ? l.body : null; };
+// что есть у бота: инвентарь и свои сундуки по памяти (obtain.js noteChest)
+function haveOf(body) {
+  const m = {};
+  if (!body) return m;
+  try { for (const i of body.bot.inventory.items()) m[i.name] = (m[i.name] || 0) + i.count; } catch {}
+  try { for (const c of Object.values((body.memory && body.memory.data.chests) || {})) for (const [n, k] of Object.entries(c.items || {})) m[n] = (m[n] || 0) + k; } catch {}
+  return m;
+}
+const schemTry = (f) => async (_e, a) => { try { return await f(a || {}); } catch (e) { return { error: e.message }; } };
+ipcMain.handle('schem-list', schemTry(() => { const s = schem(); return { dir: s.ensure(), items: s.list() }; }));
+ipcMain.handle('schem-folder', schemTry((a) => { const s = schem(); s.ensure(); require('electron').shell.openPath(a.rel ? s.safe(a.rel) : s.dir); return true; }));
+ipcMain.handle('schem-mkdir', schemTry((a) => schem().mkdir(a.rel, a.name)));
+ipcMain.handle('schem-rename', schemTry((a) => schem().rename(a.rel, a.name)));
+ipcMain.handle('schem-move', schemTry((a) => schem().move(a.rel, a.to)));
+ipcMain.handle('schem-trash', schemTry((a) => schem().trash(a.rel)));
+ipcMain.handle('schem-import', schemTry((a) => schem().importFiles(a.files, a.to)));
+ipcMain.handle('schem-thumb', schemTry((a) => schem().saveThumb(a.rel, a.png)));
+ipcMain.handle('schem-load', schemTry(async (a) => { if (!mcTex.ready) mcTex.ensure(cfg.mcJar); const b = bodyOf(a.bot) || onlineBodies()[0]; return schem().load(a.rel, { rot: a.rot, mirror: a.mirror, reg: b && b.bot.registry, have: haveOf(bodyOf(a.bot)) }); }));
+ipcMain.handle('schem-bots', () => onlineBodies().map((b) => { const p = b.bot.entity.position; return { name: b.opts.name, x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) }; }));
+ipcMain.handle('schem-progress', schemTry((a) => schem().progress(bodyOf(a.bot))));
+ipcMain.handle('schem-build', schemTry(async (a) => {
+  const body = bodyOf(a.bot); if (!body) return 'бот не на сервере';
+  const p = body.bot.entity.position, num = (v, d) => (v !== '' && v !== undefined && v !== null && !isNaN(+v) ? +v : d);
+  return body.run([{ act: 'goalFile', file: schem().safe(a.rel), x: num(a.x, Math.floor(p.x) + 2), y: num(a.y, Math.floor(p.y)), z: num(a.z, Math.floor(p.z) + 2), rot: +a.rot || 0, mirror: !!a.mirror }], 'вкладка «Схемы»: стройка', 'master');
+}));
 ipcMain.handle('bot-cam', (_e, name) => { const l = live.get(name); return l && l.body ? glFeed.cam(l.body) : null; });
 ipcMain.handle('bot-region', (_e, name) => { const l = live.get(name); return l && l.body ? glFeed.region(name, l.body) : null; });
 ipcMain.handle('block-tex', (_e, keys) => { if (!mcTex.ready) mcTex.ensure(cfg.mcJar); return glFeed.texs(keys); });
