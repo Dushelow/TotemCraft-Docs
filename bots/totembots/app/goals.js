@@ -557,19 +557,23 @@ class Goals {
   /**
    * Поворот блока по схеме (29.11): в игре ступени, двери, калитки смотрят туда, куда смотрел игрок, а сундук, печь,
    * бочка, тыква - на игрока. Перед установкой встать в 2 блоках с нужной стороны (тогда взгляд на блок - в нужную
-   * сторону); брёвна и колонны (axis) - приставить к соседу по своей оси. Верхние полублоки и перевёрнутые ступени
-   * не задаются - встают как получится (открыто).
+   * сторону); брёвна и колонны (axis) - приставить к соседу по своей оси. Верхние половины - снизу к блоку над ними.
    */
   async orientFor(o, pos, tok) {
     const p = o.props; if (!p) return {};
     const D = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
     if (p.axis && p.axis !== 'y') return { refOrder: p.axis === 'x' ? [[1, 0, 0], [-1, 0, 0], [0, -1, 0]] : [[0, 0, 1], [0, 0, -1], [0, -1, 0]] };
-    if (!D[p.facing] || !/_stairs$|_door$|_fence_gate$|chest$|furnace$|smoker$|barrel$|carved_pumpkin|jack_o_lantern|loom$|stonecutter$|lectern$|_glazed_terracotta$/.test(o.name)) return {};
-    const toward = /chest$|furnace$|smoker$|barrel$|carved_pumpkin|jack_o_lantern|loom$|stonecutter$|lectern$/.test(o.name);   // «лицом к игроку»
+    // верхняя половина (полублок сверху, перевёрнутая ступень, люк у потолка) - приставить снизу к блоку над ним, как игрок
+    const top = p.type === 'top' || (p.half === 'top' && !/_door$/.test(o.name));
+    const up = top ? { refOrder: [[0, 1, 0]] } : {};
+    if (!D[p.facing] || !/_stairs$|_door$|_trapdoor$|_fence_gate$|chest$|furnace$|smoker$|barrel$|carved_pumpkin|jack_o_lantern|loom$|stonecutter$|lectern$|_glazed_terracotta$/.test(o.name)) return up;
+    // «лицом к игроку»: сундук, печь...; люк, поставленный на пол или к потолку, тоже смотрит на игрока (петли от него)
+    const toward = /chest$|furnace$|smoker$|barrel$|carved_pumpkin|jack_o_lantern|loom$|stonecutter$|lectern$|_trapdoor$/.test(o.name);
     const [lx, lz] = toward ? D[p.facing].map((v) => -v) : D[p.facing];   // куда смотреть при установке
     const sx = pos.x - 2 * lx, sz = pos.z - 2 * lz;
     try { const { goals } = require('mineflayer-pathfinder'); await this.goto(new goals.GoalBlock(sx, pos.y, sz), tok, 30000); } catch (e) { if (this.isCancel && this.isCancel(e)) throw e; }
-    return {};
+    // люк - только сверху или снизу (к боковой грани он прилип бы петлями к соседу и смотрел бы от него)
+    return /_trapdoor$/.test(o.name) ? { refOrder: top ? [[0, 1, 0]] : [[0, -1, 0]] } : up;
   }
 
   /** Схема из файла (папка схем программы или путь): прочитать и начать стройку с угла x y z. */

@@ -35,17 +35,17 @@
   const sorters = { name: (a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true }), date: (a, b) => b.at - a.at, size: (a, b) => b.size - a.size };
   function fileHtml(i) {
     const dims = i.dims ? i.dims.join('×') : i.ext;
-    return `<button class="it${S.cur === i.rel ? ' on' : ''}" data-rel="${esc(i.rel)}" title="${esc(i.rel)}">${i.thumb ? `<img src="${i.thumb}" alt="">` : '<span class="ph"></span>'}<span>${esc(i.name)}</span><span class="meta">${esc(dims)}</span></button>`;
+    return `<button class="it${S.cur === i.rel ? ' on' : ''}" data-rel="${esc(i.rel)}" title="${esc(i.rel)}">${i.thumb ? `<img src="${i.thumb}" alt="">` : '<span class="ph"></span>'}<span class="nm">${esc(i.name)}</span><span class="meta">${esc(dims)}</span></button>`;
   }
   function tree() {
     const box = $('spTree'); box.classList.toggle('grid', S.grid);
     const q = $('spSearch').value.trim().toLowerCase(), sort = sorters[$('spSort').value] || sorters.name;
     const files = S.items.filter((i) => !i.folder);
-    if (!files.length && !S.items.length) { box.innerHTML = '<div class="muted sp-small">Схем пока нет. Нажмите «Папка» и положите туда файлы .litematic или .schem, или перетащите их в это окно.</div>'; info(); return; }
+    if (!files.length && !S.items.length) { box.innerHTML = '<div class="empty">Схем пока нет. Нажмите «Папка» и положите туда файлы .litematic или .schem, или перетащите их в это окно.</div>'; info(); return; }
     if (q) {   // поиск: в выбранной папке или во всех подпапках
       const deep = $('spDeep').checked, base = S.folder ? S.folder + '\\' : '';
       const hit = files.filter((i) => i.name.toLowerCase().includes(q) && (deep ? i.rel.startsWith(base) : (i.rel.slice(base.length).indexOf('\\') < 0 && i.rel.startsWith(base)))).sort(sort);
-      box.innerHTML = `<div class="files">${hit.map(fileHtml).join('') || '<div class="muted sp-small">ничего не нашлось</div>'}</div>`;
+      box.innerHTML = `<div class="files">${hit.map(fileHtml).join('') || '<div class="empty">Ничего не нашлось</div>'}</div>`;
       info(); return;
     }
     const parentOf = (rel) => { const k = rel.lastIndexOf('\\'); return k < 0 ? '' : rel.slice(0, k); };
@@ -53,7 +53,7 @@
       let h = '';
       for (const f of S.items.filter((i) => i.folder && parentOf(i.rel) === dir)) {
         const open = S.open.has(f.rel);
-        h += `<div class="fold${S.folder === f.rel ? ' sel' : ''}" data-dir="${esc(f.rel)}" style="padding-left:${6 + depth * 12}px">${ico(open ? 'chevron-down' : 'chevron-right', 12)}${ico('folder-open', 13)}<span>${esc(f.name)}</span><span class="meta">${files.filter((x) => x.rel.startsWith(f.rel + '\\')).length}</span></div>`;
+        h += `<div class="fold${S.folder === f.rel ? ' sel' : ''}" data-dir="${esc(f.rel)}" style="padding-left:${6 + depth * 12}px">${ico(open ? 'chevron-down' : 'chevron-right', 12)}${ico('folder-open', 13)}<span class="nm">${esc(f.name)}</span><span class="meta">${files.filter((x) => x.rel.startsWith(f.rel + '\\')).length}</span></div>`;
         if (open) h += walk(f.rel, depth + 1);
       }
       const fs = files.filter((i) => parentOf(i.rel) === dir).sort(sort);
@@ -66,10 +66,10 @@
   function info() {
     const i = S.items.find((x) => x.rel === S.cur), box = $('spInfo');
     const folders = [''].concat(S.items.filter((x) => x.folder).map((x) => x.rel));
-    if (!i) { box.innerHTML = S.folder ? `<b>${esc(S.folder)}</b><div class="sp-row" style="margin-top:4px"><button class="sm" data-fa="renameDir">Переименовать</button><button class="sm" data-fa="openDir">В проводнике</button><button class="sm" data-fa="trashDir">В корзину</button></div>` : ''; return; }
+    if (!i) { box.innerHTML = S.folder ? `<div class="nm">${esc(S.folder)}</div><div class="acts"><button data-fa="renameDir">Имя</button><button data-fa="openDir">Открыть</button><button data-fa="trashDir">Удалить</button></div>` : ''; return; }
     const d = S.data && S.data.rel === i.rel ? S.data : null;
-    box.innerHTML = `<b>${esc(i.name)}.${i.ext}</b><div class="muted">${d ? `${d.sx}×${d.sy}×${d.sz}, ${d.count} блоков` : ''}${d ? ' · ' : ''}${Math.max(1, Math.round(i.size / 1024))} КБ · ${new Date(i.at).toLocaleDateString('ru')}</div>
-      <div class="sp-row" style="margin-top:4px"><button class="sm" data-fa="rename">Переименовать</button><select class="sm" data-fa="move" aria-label="Перенести в папку"><option value="">В папку...</option>${folders.map((f) => `<option value="${esc(f)}">${f ? esc(f) : 'корень'}</option>`).join('')}</select><button class="sm" data-fa="trash">В корзину</button></div>`;
+    box.innerHTML = `<div class="nm" title="${esc(i.name)}.${i.ext}">${esc(i.name)}.${i.ext}</div><div class="sp-meta">${d ? `${d.sx}×${d.sy}×${d.sz}, ${d.count} блоков` : ''}${d ? ' · ' : ''}${Math.max(1, Math.round(i.size / 1024))} КБ · ${new Date(i.at).toLocaleDateString('ru')}</div>
+      <div class="acts"><button data-fa="rename" title="Переименовать">Имя</button><select data-fa="move" aria-label="Перенести в папку" title="Перенести в папку"><option value="">Папка</option>${folders.map((f) => `<option value="${esc(f)}">${f ? esc(f) : 'Корень'}</option>`).join('')}</select><button data-fa="trash" title="В корзину Windows">Удалить</button></div>`;
   }
   async function fileAct(a, val) {
     const err = (r) => { if (r && r.error) { alert(r.error); return true; } return false; };
@@ -164,8 +164,9 @@
   function mats() {
     const d = S.data; if (!d) return;
     const rows = $('spRaw').checked ? d.raw : d.mats, bot = $('spBot').value;
-    $('spMats').innerHTML = `<span class="hd">${bot ? 'блок' : 'блок'}</span><span class="hd">надо</span><span class="hd">${bot ? 'нет' : ''}</span>` +
-      rows.map((m) => `<span title="${esc(m.n)}">${esc(m.n.replace(/_/g, ' '))}</span><span>${m.need >= 64 ? Math.floor(m.need / 64) + ' ст.' + (m.need % 64 ? ' ' + (m.need % 64) : '') : m.need}</span><span class="${bot ? (m.miss ? 'bad' : 'ok') : ''}">${bot ? m.miss || 'есть' : ''}</span>`).join('') +
+    const qty = (n) => (n >= 64 ? Math.floor(n / 64) + ' ст.' + (n % 64 ? ' ' + (n % 64) : '') : String(n));
+    $('spMats').innerHTML = `<span class="hd">Блок</span><span class="hd r">Надо</span><span class="hd r">${bot ? 'Нет' : ''}</span>` +
+      rows.map((m) => `<span title="${esc(m.n)}">${esc(m.n.replace(/_/g, ' '))}</span><span class="r">${qty(m.need)}</span><span class="r ${bot ? (m.miss ? 'bad' : 'ok') : ''}">${bot ? (m.miss ? qty(m.miss) : 'есть') : ''}</span>`).join('') +
       (d.unknown && d.unknown.length ? `<span class="muted" style="grid-column:1/-1">не знаю блоки: ${esc(d.unknown.join(', '))}</span>` : '');
   }
   async function bots() {
@@ -190,7 +191,8 @@
   // ---------- события
   function wire() {
     $('schemTab').addEventListener('click', () => show(!S.on));
-    document.querySelectorAll('#modeSeg button[data-mode]').forEach((b) => b.addEventListener('click', () => { if (S.on) show(false); }));
+    // любой другой элемент верхней полосы (Бот, Вы, сайты, профиль) - закрыть схемы; полосу не прячем (владелец 29.11)
+    $('strip').addEventListener('click', (e) => { if (S.on && !e.target.closest('#schemTab')) show(false); }, true);
     $('spSearch').addEventListener('input', tree); $('spDeep').addEventListener('change', tree);
     $('spSort').addEventListener('change', tree);
     $('spView').addEventListener('click', () => { S.grid = !S.grid; localStorage.schemGrid = S.grid ? '1' : '0'; tree(); });

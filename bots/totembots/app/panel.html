@@ -231,41 +231,70 @@
   #nav button.icon { flex: 0 0 auto; padding: 0 10px; }
   /* строка настройки: подпись слева, выбор справа, своё меню (меню Windows выглядело чужим, 28.11) */
   /* строки настроек: одна линия между строками (было - линия сверху и снизу и отступ: двойные линии, пустоты) */
-  #strip.schem #accPill, #strip.schem #tabsLeft, #strip.schem #siteTabs, #strip.schem #tabsRight, #strip.schem #moreSites, #strip.schem #nav2 { visibility: hidden; }
-  #schemTab.on { background: var(--surface-2); color: var(--text); }
-  #schemPane { position: fixed; left: 440px; right: 0; top: 42px; bottom: 0; display: grid; grid-template-columns: 230px minmax(0, 1fr) 230px; background: var(--bg); z-index: 5; }
+  /* Вкладка «Схемы» (29.11, аудит вёрстки): сетка 8 px, все контролы 28 px, колонки 248 / гибкая / 264, секции с
+     разделителями, числа табличными цифрами, подписи 11-12 px, один главный цвет - кнопка «Построить». */
+  .tabbtn { height: 32px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text-2); border-radius: var(--r2); font-size: var(--f-xs); }
+  .tabbtn:hover { color: var(--text); background: var(--surface-2); }
+  .tabbtn.on { color: var(--text); background: var(--acc-soft); border-color: var(--acc); }
+  #schemPane { position: fixed; left: 440px; right: 0; top: 42px; bottom: 0; display: grid; grid-template-columns: 248px minmax(0, 1fr) 264px; background: var(--bg); z-index: 5; font-size: 12px; }
   #schemPane[hidden] { display: none; }
-  #schemPane.drag { outline: 2px dashed var(--acc); outline-offset: -6px; }
-  #schemPane aside { padding: var(--s3); overflow: auto; display: flex; flex-direction: column; gap: var(--s2); }
-  .sp-lib { border-right: 1px solid var(--line); } .sp-side { border-left: 1px solid var(--line); }
-  .sp-h { display: flex; justify-content: space-between; align-items: center; font-weight: 600; margin-top: var(--s2); }
-  .sp-small { font-size: var(--f-xs); }
-  .sp-row { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
-  .sp-row .num { width: 58px; }
-  .sp-tree { flex: 1; min-height: 120px; overflow: auto; }
-  .sp-tree .fold { display: flex; gap: 4px; align-items: center; padding: 4px 6px; border-radius: 6px; cursor: pointer; color: var(--text-2); }
+  #schemPane.drag { outline: 2px dashed var(--acc); outline-offset: -8px; }
+  #schemPane button, #schemPane select, #schemPane input:not([type=checkbox]):not([type=range]) { height: 28px; min-height: 28px; font-size: 12px; padding: 0 10px; margin: 0; border-radius: 6px; box-sizing: border-box; }
+  #schemPane button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
+  #schemPane button.ic { width: 28px; padding: 0; }
+  #schemPane select { padding-right: 24px; width: auto; }
+  #schemPane .grow { flex: 1; min-width: 0; }
+  .sp-col { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .sp-lib { border-right: 1px solid var(--line); } .sp-side { border-left: 1px solid var(--line); overflow-y: auto; }
+  .sp-sec { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .sp-sec:last-child { border-bottom: 0; }
+  .sp-title { display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 13px; color: var(--text); min-height: 20px; }
+  .sp-check { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; font-size: 12px; color: var(--text-2); cursor: pointer; }
+  .sp-check input { margin: 0; width: 14px; height: 14px; }
+  .sp-tools { display: flex; align-items: center; gap: 4px; }
+  .sp-meta { color: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .sp-num { min-width: 48px; text-align: right; white-space: nowrap; }
+  .sp-label { color: var(--text-2); }
+  .sp-tree { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+  .sp-tree .fold, .sp-tree .it { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 8px; border-radius: 6px; border: 0; background: none; color: var(--text-2); text-align: left; cursor: pointer; font-size: 12px; }
+  .sp-tree .it { color: var(--text); height: auto; }
+  .sp-tree .fold:hover, .sp-tree .it:hover { background: var(--surface-2); }
   .sp-tree .fold.sel, .sp-tree .it.on { background: var(--acc-soft); color: var(--text); }
-  .sp-tree .it { display: flex; gap: 6px; align-items: center; width: 100%; text-align: left; background: none; border: 0; padding: 4px 6px; border-radius: 6px; color: inherit; cursor: pointer; font-size: var(--f-xs); }
-  .sp-tree .it:hover, .sp-tree .fold:hover { background: var(--surface-2); }
-  .sp-tree .it img, .sp-tree .it .ph { width: 28px; height: 28px; border-radius: 4px; object-fit: cover; background: var(--surface-2); flex: none; }
-  .sp-tree.grid .files { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
-  .sp-tree.grid .it { flex-direction: column; align-items: stretch; }
-  .sp-tree.grid .it img, .sp-tree.grid .it .ph { width: 100%; height: 64px; }
-  .sp-tree .meta { color: var(--text-3); margin-left: auto; font-size: 11px; }
-  .sp-info { border-top: 1px solid var(--line); padding-top: var(--s2); font-size: var(--f-xs); }
-  .sp-drop { font-size: 11px; text-align: center; }
+  .sp-tree .it img, .sp-tree .it .ph { width: 24px; height: 24px; border-radius: 4px; object-fit: cover; background: var(--surface-2); flex: none; }
+  .sp-tree .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sp-tree .meta { color: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; flex: none; }
+  .sp-tree .files { display: flex; flex-direction: column; gap: 2px; }
+  .sp-tree.grid .files { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .sp-tree.grid .it { flex-direction: column; align-items: stretch; padding: 6px; gap: 4px; }
+  .sp-tree.grid .it img, .sp-tree.grid .it .ph { width: 100%; height: 72px; }
+  .sp-tree.grid .it .meta { align-self: flex-start; }
+  .sp-tree .empty { color: var(--text-3); padding: 8px; line-height: 1.5; }
+  .sp-info { border-top: 1px solid var(--line); border-bottom: 0; }
+  .sp-info:empty { display: none; }
+  .sp-info .nm { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sp-info .acts { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; }
+  .sp-info .acts > * { width: 100%; min-width: 0; }
+  #schemPane .sp-info .acts select { padding: 0 18px 0 8px; text-overflow: ellipsis; background-position: right 4px center; }
+  .sp-drop { color: var(--text-3); font-size: 11px; text-align: center; padding: 8px 16px 12px; }
   .sp-view { display: flex; flex-direction: column; min-width: 0; }
-  .sp-bar { display: flex; gap: var(--s2); align-items: center; padding: 6px var(--s2); border-bottom: 1px solid var(--line); font-size: var(--f-xs); }
-  .sp-bar select { width: auto; flex: none; height: 28px; padding-top: 0; padding-bottom: 0; }
-  #spLayerN { white-space: nowrap; min-width: 52px; text-align: right; }
+  .sp-bar { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 12px; border-bottom: 1px solid var(--line); flex: none; }
   .sp-view .sp-bar:last-child { border-bottom: 0; border-top: 1px solid var(--line); }
-  .sp-canvas { position: relative; flex: 1; background: #8fb4e8; }
+  #schemPane .seg button { height: 24px; min-height: 24px; padding: 0 10px; border: 0; }
+  .sp-canvas { position: relative; flex: 1; min-height: 0; background: #8fb4e8; }
   .sp-canvas canvas { width: 100%; height: 100%; display: block; cursor: grab; outline: none; }
-  .sp-hint { position: absolute; left: 10px; bottom: 8px; font-size: 12px; color: #fff; text-shadow: 0 1px 2px #000a; pointer-events: none; }
-  .sp-mats { font-size: var(--f-xs); display: grid; grid-template-columns: 1fr auto auto; gap: 2px 8px; max-height: 38vh; overflow: auto; }
-  .sp-mats .hd { color: var(--text-3); } .sp-mats .bad { color: #ff9a9c; } .sp-mats .ok { color: #8fd694; }
-  .sp-prog { font-size: var(--f-xs); }
-  .sp-prog .bar { height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; margin: 4px 0; } .sp-prog .bar i { display: block; height: 100%; background: #6cc070; }
+  .sp-canvas canvas:active { cursor: grabbing; }
+  .sp-hint { position: absolute; left: 12px; bottom: 10px; padding: 4px 8px; border-radius: 6px; background: rgba(0,0,0,.45); color: #fff; font-size: 11px; pointer-events: none; }
+  .sp-mats { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 12px; font-variant-numeric: tabular-nums; max-height: 40vh; overflow-y: auto; }
+  .sp-mats span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sp-mats .hd { color: var(--text-3); font-size: 11px; }
+  .sp-mats .r { text-align: right; }
+  .sp-mats .bad { color: #ff9a9c; } .sp-mats .ok { color: #8fd694; }
+  .sp-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .sp-grid3 > * { width: 100%; min-width: 0; }
+  #schemPane .sp-wide, #spBot { width: 100%; }
+  .sp-prog { font-size: 12px; color: var(--text-2); }
+  .sp-prog:empty { display: none; }
+  .sp-prog .bar { height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; margin: 6px 0; } .sp-prog .bar i { display: block; height: 100%; background: #6cc070; }
   .setrow { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 44px; padding: 6px 0; border-top: 1px solid var(--line); }
   .setrow > span { color: var(--text); }
   button.pick { height: 28px; padding: 0 var(--s2); background: transparent; color: var(--text-2); gap: 4px; }
@@ -640,8 +669,9 @@
 <div id="strip">
   <div class="r1">
     <div class="seg" id="modeSeg" title="«Бот» - окно бота, «Вы» - ваше окно этого сайта">
-      <button data-mode="work"><i data-i="bot" data-s="14"></i>Бот</button><button data-mode="mine"><i data-i="user" data-s="14"></i>Вы</button><button id="schemTab" title="Схемы для стройки ботом: библиотека, 3D, материалы"><i data-i="box" data-s="14"></i>Схемы</button>
+      <button data-mode="work"><i data-i="bot" data-s="14"></i>Бот</button><button data-mode="mine"><i data-i="user" data-s="14"></i>Вы</button>
     </div>
+    <button id="schemTab" class="tabbtn" title="Схемы для стройки ботом: библиотека, 3D, материалы"><i data-i="box" data-s="14"></i>Схемы</button>
     <button id="accPill" class="accpill" title="Каким профилем открыт этот сайт"></button>
     <button id="tabsLeft" class="quiet icon tabarr" aria-label="Листать сайты влево" title="Листать влево"><i data-i="chevron-left" data-s="16"></i></button>
     <div id="siteTabs"></div>
@@ -660,52 +690,59 @@
 <!-- ВКЛАДКА «СХЕМЫ» (29.11, schemview.js): слева библиотека (как браузер чертежей Axiom), в центре 3D (вокруг / полёт /
      срез, слои как в Litematica), справа материалы, размещение, стройка и её ход. Окна сайтов на это время убраны. -->
 <div id="schemPane" hidden>
-  <aside class="sp-lib">
-    <div class="sp-h">Библиотека</div>
-    <input id="spSearch" placeholder="Поиск по имени" aria-label="Поиск схем">
-    <label class="chk sp-small"><input type="checkbox" id="spDeep" checked> искать и в подпапках</label>
-    <div class="sp-row">
-      <button class="sm" id="spOpen" title="Открыть папку схем в проводнике"><i data-i="folder-open" data-s="14"></i>Папка</button>
-      <button class="sm icon" id="spMkdir" title="Новая папка" aria-label="Новая папка"><i data-i="plus" data-s="14"></i></button>
-      <select id="spSort" class="sm" aria-label="Сортировка"><option value="name">по имени</option><option value="date">новые сверху</option><option value="size">по размеру</option></select>
-      <button class="sm icon" id="spView" title="Списком или картинками" aria-label="Вид списка"><i data-i="layout-grid" data-s="14"></i></button>
-      <button class="sm icon quiet" id="spRefresh" title="Обновить" aria-label="Обновить"><i data-i="rotate-cw" data-s="14"></i></button>
+  <aside class="sp-col sp-lib">
+    <div class="sp-sec">
+      <div class="sp-title">Библиотека</div>
+      <input id="spSearch" type="search" placeholder="Поиск по имени" aria-label="Поиск схем">
+      <div class="sp-tools">
+        <label class="sp-check grow"><input type="checkbox" id="spDeep" checked>В подпапках</label>
+        <select id="spSort" aria-label="Сортировка"><option value="name">По имени</option><option value="date">Новые</option><option value="size">По размеру</option></select>
+      </div>
+      <div class="sp-tools">
+        <button id="spOpen" title="Открыть папку схем в проводнике"><i data-i="folder-open" data-s="14"></i>Папка</button>
+        <button id="spMkdir" title="Новая папка"><i data-i="plus" data-s="14"></i>Папку</button>
+        <span class="grow"></span>
+        <button id="spView" class="ic" title="Списком или картинками" aria-label="Вид списка"><i data-i="layout-grid" data-s="14"></i></button>
+        <button id="spRefresh" class="ic" title="Обновить" aria-label="Обновить"><i data-i="rotate-cw" data-s="14"></i></button>
+      </div>
     </div>
     <div id="spTree" class="sp-tree"></div>
-    <div id="spInfo" class="sp-info"></div>
-    <div class="sp-drop muted">Перетащите файлы .litematic / .schem в это окно</div>
+    <div id="spInfo" class="sp-sec sp-info"></div>
+    <div class="sp-drop">Перетащите файлы .litematic или .schem в окно</div>
   </aside>
   <section class="sp-view">
     <div class="sp-bar">
-      <div class="seg" id="spMode"><button data-m="orbit" class="on" title="Мышь - вращать, колесо - ближе, Shift - сдвиг">Вокруг</button><button data-m="fly" title="WASD, пробел и Shift - лететь, мышь - смотреть">Полёт</button><button data-m="slice" title="Срез по оси: смотреть слой за слоем">Срез</button></div>
-      <span class="grow"></span><span class="muted" id="spDims"></span>
-      <button class="sm quiet" id="spReset" title="Вернуть вид">Вид</button>
+      <div class="seg" id="spMode"><button data-m="orbit" class="on" title="Мышь - вращать, колесо - ближе, Shift - сдвиг">Вокруг</button><button data-m="fly" title="WASD, пробел и Shift - лететь, мышь - смотреть">Полёт</button><button data-m="slice" title="Смотреть слой за слоем">Срез</button></div>
+      <span class="grow"></span><span class="sp-meta" id="spDims"></span>
+      <button id="spReset" class="ic" title="Вернуть вид" aria-label="Вернуть вид"><i data-i="rotate-cw" data-s="14"></i></button>
     </div>
     <div class="sp-canvas"><canvas id="spGl" tabindex="0"></canvas><div class="sp-hint" id="spHint">Выберите схему слева</div></div>
     <div class="sp-bar">
-      <span>Слои</span>
-      <select id="spAxis" class="sm" aria-label="Ось"><option value="y">по высоте</option><option value="x">по X</option><option value="z">по Z</option></select>
-      <select id="spLayerMode" class="sm" aria-label="Какие слои"><option value="all">все</option><option value="below">до слоя</option><option value="one">один слой</option><option value="above">от слоя</option></select>
-      <input type="range" id="spLayer" min="1" max="1" value="1" class="grow">
-      <span id="spLayerN" class="muted"></span>
+      <span class="sp-label">Слои</span>
+      <select id="spAxis" aria-label="Ось"><option value="y">По высоте</option><option value="x">По X</option><option value="z">По Z</option></select>
+      <select id="spLayerMode" aria-label="Какие слои"><option value="all">Все</option><option value="below">До слоя</option><option value="one">Один слой</option><option value="above">От слоя</option></select>
+      <input type="range" id="spLayer" min="1" max="1" value="1" class="grow" aria-label="Слой">
+      <span id="spLayerN" class="sp-meta sp-num"></span>
     </div>
   </section>
-  <aside class="sp-side">
-    <div class="sp-h">Материалы <label class="chk sp-small"><input type="checkbox" id="spRaw"> в сырьё</label></div>
-    <div id="spMats" class="sp-mats"></div>
-    <div class="sp-h">Размещение</div>
-    <div class="sp-row"><input id="spX" class="num" placeholder="x" aria-label="x"><input id="spY" class="num" placeholder="y" aria-label="y"><input id="spZ" class="num" placeholder="z" aria-label="z"></div>
-    <div class="sp-row">
-      <button class="sm" id="spHere" title="Угол схемы - рядом с ботом">Где бот</button>
-      <button class="sm" id="spRot" title="Повернуть на 90°"><i data-i="rotate-cw" data-s="14"></i>90°</button>
-      <button class="sm" id="spMirror" title="Отразить по X">Отразить</button>
+  <aside class="sp-col sp-side">
+    <div class="sp-sec">
+      <div class="sp-title">Материалы<label class="sp-check"><input type="checkbox" id="spRaw">В сырьё</label></div>
+      <div id="spMats" class="sp-mats"></div>
     </div>
-    <div class="muted sp-small" id="spPlace"></div>
-    <div class="sp-h">Стройка</div>
-    <select id="spBot" aria-label="Кто строит"></select>
-    <button class="pri" id="spBuild"><i data-i="play" data-s="14"></i>Построить</button>
-    <div id="spMsg" class="muted sp-small"></div>
-    <div id="spProg" class="sp-prog"></div>
+    <div class="sp-sec">
+      <div class="sp-title">Размещение</div>
+      <div class="sp-grid3"><input id="spX" placeholder="x" aria-label="x"><input id="spY" placeholder="y" aria-label="y"><input id="spZ" placeholder="z" aria-label="z"></div>
+      <div class="sp-grid3"><button id="spHere" title="Угол схемы - рядом с ботом">Где бот</button><button id="spRot" title="Повернуть на 90°">Поворот</button><button id="spMirror" title="Отразить по X">Отразить</button></div>
+      <div class="sp-meta" id="spPlace"></div>
+    </div>
+    <div class="sp-sec">
+      <div class="sp-title">Стройка</div>
+      <select id="spBot" aria-label="Кто строит"></select>
+      <button class="pri sp-wide" id="spBuild"><i data-i="play" data-s="14"></i>Построить</button>
+      <div id="spMsg" class="sp-meta"></div>
+      <div id="spProg" class="sp-prog"></div>
+    </div>
   </aside>
 </div>
 

@@ -14,7 +14,7 @@
   const results = []; const ok = (n, c, x = '') => { results.push(!!c); console.log(`${c ? 'да ' : 'НЕТ'} ${n}${x ? ' - ' + x : ''}`); };
   await ev(`document.getElementById('schemTab').click()`);
   await sleep(1500);
-  ok('вкладка открыта, вкладки сайтов спрятаны', await ev(`!document.getElementById('schemPane').hidden && document.getElementById('strip').classList.contains('schem')`));
+  ok('вкладка открыта отдельной кнопкой, полоса сайтов на месте', await ev(`!document.getElementById('schemPane').hidden && !document.getElementById('modeSeg').contains(document.getElementById('schemTab')) && getComputedStyle(document.getElementById('siteTabs')).visibility !== 'hidden'`));
   ok('папка «Дома» в библиотеке', /Дома/.test(await ev(`document.getElementById('spTree').innerText`)), await ev(`document.getElementById('spTree').innerText.slice(0, 80)`));
   await ev(`(() => { const s = document.getElementById('spSearch'); s.value = 'дом'; s.dispatchEvent(new Event('input')); })()`);
   await sleep(300);

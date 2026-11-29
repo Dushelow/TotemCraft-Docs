@@ -129,13 +129,20 @@ class Schematics {
     const info = { rel, name: path.basename(rel).replace(EXT, ''), sx, sy, sz, count: blocks.length, mats: rows(mats), raw: rows(this.rawOf(reg, mats)) };
     if (sx * sy * sz > MAX_CELLS) return { ...info, tooBig: true };
     const ids = new Uint16Array(sx * sy * sz).fill(0xffff), light = new Uint8Array(sx * sy * sz).fill(15), pal = [], palIdx = new Map(), unknown = new Set();
+    // состояние блока по свойствам из схемы (ступени, люки, полублоки смотрят как в схеме, а не по умолчанию)
+    if (!this.Blk || this.BlkReg !== reg) { this.Blk = require('prismarine-block')(reg); this.BlkReg = reg; }
+    const stateOf = (bl, props) => {
+      if (!props) return bl.defaultState;
+      try { const p = { ...props }; if ((bl.states || []).some((s) => s.name === 'waterlogged') && p.waterlogged === undefined) p.waterlogged = 'false'; return this.Blk.fromProperties(bl.id, p, 0).stateId; } catch { return bl.defaultState; }
+    };
     for (const b of blocks) {
-      let k = palIdx.get(b.name);
+      const key = b.props ? b.name + JSON.stringify(b.props) : b.name;
+      let k = palIdx.get(key);
       if (k === undefined) {
         const bl = reg.blocksByName[b.name];
-        if (!bl) { unknown.add(b.name); palIdx.set(b.name, -1); continue; }
-        const v = this.feed.blockInfo(reg, bl.defaultState);
-        k = pal.length; palIdx.set(b.name, k);
+        if (!bl) { unknown.add(b.name); palIdx.set(key, -1); continue; }
+        const v = this.feed.blockInfo(reg, stateOf(bl, b.props));
+        k = pal.length; palIdx.set(key, k);
         pal.push({ n: v.name, t: v.tex, k: v.kind, s: v.shapes, c: v.cut ? 1 : 0, e: v.emit ? 1 : 0, l: v.low, w: v.wall || undefined, tr: v.trans ? 1 : 0, wet: v.wet ? 1 : 0 });
       }
       if (k < 0) continue;
