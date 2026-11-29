@@ -188,6 +188,9 @@ function goSection(sec) { const b = document.querySelector(`#nav [data-sec="${se
 // Раздел «Аккаунты» (29.11, макеты А+Б+В): карточки аккаунтов (кто, чем входит, где вошёл), сетка «где вы вошли»
 // (сайты × аккаунты: сколько запасных у сайта на случай лимита) и окно «Добавить аккаунт»: способ входа и сайты подряд.
 const METHOD = { google: 'Google', microsoft: 'Microsoft', github: 'GitHub', apple: 'Apple', mail: 'почта' };
+// свёрнутые карточки аккаунтов и блоки раздела - помнятся в этом окне программы
+const accFold = new Set(); try { for (const x of JSON.parse(localStorage.getItem('accFold') || '[]')) accFold.add(x); } catch {}
+const saveFold = () => { try { localStorage.setItem('accFold', JSON.stringify([...accFold])); } catch {} };
 let accSig = '', accEdit = '', accDel = '', accAddOpen = false, accAddRun = null, accRm = '', accAddErr = '';   // accRm - «аккаунт|сайт»: спросить «убрать?»
 const accPick = { method: '', sites: null };
 const siteName = (id) => ((st.siteList || []).find((s) => s.id === id) || {}).name || id;
@@ -201,7 +204,7 @@ const accSites = (id) => Object.keys((st.accounts || {}).sites || {}).filter((s)
 function renderAccounts() {
   const A = st.accounts; if (!A) return;
   if ($('sec-accounts').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
-  const sig = JSON.stringify([A, accEdit, accDel, accRm, accAddOpen, accAddRun, accAddErr, accPick.method, accPick.sites && [...accPick.sites], (st.siteList || []).map((s) => s.name)]);
+  const sig = JSON.stringify([[...accFold], A, accEdit, accDel, accRm, accAddOpen, accAddRun, accAddErr, accPick.method, accPick.sites && [...accPick.sites], (st.siteList || []).map((s) => s.name)]);
   if (sig === accSig) return;
   accSig = sig;
   // А: карточки
@@ -218,11 +221,14 @@ function renderAccounts() {
         ${going ? '' : `<button class="quiet icon sm" data-a="rm" data-site="${s}" title="Убрать сайт из аккаунта" aria-label="Убрать ${esc(siteName(s))}">${icon('x', 15)}</button>`}</div>`;
     }).join('');
     const newGoing = now.acc === a.id && now.site && !sites.includes(now.site);
-    return `<div class="acard" data-acc="${esc(a.id)}">
-      <div class="ahead">${accAv(a, 'lg')}<div class="grow">${name}<div class="muted">${esc([a.email && a.email !== a.label ? a.email : '', a.method ? 'вход: ' + (METHOD[a.method] || a.method) : ''].filter(Boolean).join(' · ') || (sites.length ? '' : 'ещё нигде не вошёл'))}</div></div>
-        <button class="quiet icon sm" data-a="menu" aria-label="Ещё" title="Переименовать, удалить">${icon('ellipsis', 16)}</button></div>
-      <div class="asites">${rows}${newGoing ? `<div class="asite"><span class="dot warn"></span><span class="sname">${esc(siteName(now.site))}</span><span class="sst">входит...</span><span class="grow"></span><button class="ghost sm" data-a="cancel">Отменить</button></div>` : ''}
-        <button class="quiet sm addsite" data-a="addsite">${icon('plus', 14)}Войти на сайт</button></div>
+    const fold = accFold.has(a.id), nLost = sites.filter((s) => accOn(s, a.id) === 'lost').length;
+    const sum = !sites.length ? 'ещё нигде не вошёл' : `${sites.length} ${sites.length % 10 === 1 && sites.length % 100 !== 11 ? 'сайт' : sites.length % 10 >= 2 && sites.length % 10 <= 4 && (sites.length % 100 < 12 || sites.length % 100 > 14) ? 'сайта' : 'сайтов'}${nLost ? ` · вход потерян: ${nLost}` : ''}`;
+    return `<div class="acard ${fold ? 'fold' : ''}" data-acc="${esc(a.id)}">
+      <div class="ahead" data-a="fold">${accAv(a, 'lg')}<div class="grow">${name}<div class="muted">${esc([a.email && a.email !== a.label ? a.email : '', a.method ? 'вход: ' + (METHOD[a.method] || a.method) : '', fold ? sum : ''].filter(Boolean).join(' · ') || sum)}</div></div>
+        <button class="quiet icon sm" data-a="menu" aria-label="Ещё" title="Переименовать, удалить">${icon('ellipsis', 16)}</button>
+        <button class="quiet icon sm" data-a="fold" aria-expanded="${!fold}" aria-label="${fold ? 'Развернуть' : 'Свернуть'}" title="${fold ? 'Развернуть' : 'Свернуть'}">${icon(fold ? 'chevron-down' : 'chevron-up', 16)}</button></div>
+      ${fold ? '' : `<div class="asites">${rows}${newGoing ? `<div class="asite"><span class="dot warn"></span><span class="sname">${esc(siteName(now.site))}</span><span class="sst">входит...</span><span class="grow"></span><button class="ghost sm" data-a="cancel">Отменить</button></div>` : ''}
+        <button class="quiet sm addsite" data-a="addsite">${icon('plus', 14)}Войти на сайт</button></div>`}
       ${accDel === a.id ? `<div class="row adel"><span class="grow">Удалить «${esc(a.label)}»? Его входы в программе сотрутся.</span><button class="danger sm" data-a="delYes">Удалить</button><button class="ghost sm" data-a="delNo">Отмена</button></div>` : ''}
     </div>`;
   }).join('');
@@ -297,9 +303,11 @@ $('accList').addEventListener('keydown', (e) => {
 });
 $('accList').addEventListener('focusout', (e) => { if (e.target.dataset.f === 'accName' && accEdit) { const id = accEdit, label = e.target.value.trim(); accEdit = ''; accSig = ''; if (label) act(() => T.accRename({ id, label }), null, 'сохранено'); else renderAccounts(); } });
 $('accList').addEventListener('click', async (e) => {
-  const card = e.target.closest('[data-acc]'), t = e.target.closest('button'); if (!card || !t) return;
+  const card = e.target.closest('[data-acc]'); if (!card || e.target.closest('input')) return;
+  const t = e.target.closest('button') || e.target.closest('[data-a=fold]'); if (!t) return;
   const id = card.dataset.acc, a = t.dataset.a, site = t.dataset.site;
   const re = () => { accSig = ''; renderAccounts(); };
+  if (a === 'fold') { accFold.has(id) ? accFold.delete(id) : accFold.add(id); saveFold(); return re(); }
   if (a === 'menu') {
     const r = await popMenu(t, [{ id: 'rename', label: 'Переименовать' }, ...(id !== 'main' ? [{ id: 'del', label: 'Удалить аккаунт', muted: true }] : [])], 'right');
     if (r === 'rename') { accEdit = id; re(); }
@@ -319,6 +327,9 @@ $('accList').addEventListener('click', async (e) => {
     if (s) act(() => T.siteLogin(s, id), null);
   }
 });
+function paintGridFold() { const f = accFold.has('#grid'); $('accGrid').hidden = f; $('gridFold').setAttribute('aria-expanded', !f); $('gridFold').querySelector('.fchev').innerHTML = icon(f ? 'chevron-down' : 'chevron-up', 16); }
+$('gridFold').onclick = () => { accFold.has('#grid') ? accFold.delete('#grid') : accFold.add('#grid'); saveFold(); paintGridFold(); };
+paintGridFold();
 $('accBusy').addEventListener('click', (e) => { if (e.target.closest('[data-a=cancel]')) T.loginCancel(); });
 
 // ---------- шапка
@@ -496,7 +507,7 @@ function botCard(b) {
   const power = off && !st.running ? '' : off ? `<button data-a="start" class="go sm" title="Зайти на сервер">${icon('play', 14)}Включить</button>`
     : `<button data-a="stop" class="ghost sm" title="Бот выйдет с сервера">${icon('power', 14)}Выключить</button>`;
   const head = `<div class="bothead"><div class="ava">${esc(b.name[0] || '?').toUpperCase()}<span class="dot ${on ? 'ok' : conn ? 'warn pulse' : ''}"></span></div>
-    <div class="grow"><div class="nm">${esc(b.name)}</div><div class="sub">${esc(where)}</div></div>${power}<label class="sw" title="${b.pick ? 'Запускается кнопкой «Старт» и при автозапуске' : 'Кнопкой «Старт» не запускается: включить можно в карточке'}"><input type="checkbox" data-pick="${esc(b.name)}" ${b.pick ? 'checked' : ''}><span class="tr"><span class="th"></span></span><span class="sl">Запускать</span></label><span class="bchev" aria-hidden="true">${icon(b.name === selected ? 'chevron-up' : 'chevron-down', 16)}</span></div>`;
+    <div class="grow"><div class="nm">${esc(b.name)}</div><div class="sub">${esc(where)}</div></div>${power}<label class="sw" title="${b.pick ? 'Запускается кнопкой «Старт» и при автозапуске' : 'Кнопкой «Старт» не запускается: включить можно в карточке'}"><input type="checkbox" data-pick="${esc(b.name)}" ${b.pick ? 'checked' : ''}><span class="tr"><span class="th"></span></span><span class="sl">Запускать</span></label><button class="quiet icon sm bchev" data-a="toggle" aria-expanded="${b.name === selected}" aria-label="${b.name === selected ? 'Свернуть' : 'Развернуть'}" title="${b.name === selected ? 'Свернуть' : 'Развернуть'}">${icon(b.name === selected ? 'chevron-up' : 'chevron-down', 16)}</button></div>`;
   const stats = on ? `<div class="meters">${meter('heart', s.health, 'здоровье')}${meter('drumstick', s.food, 'еда')}
     <div class="doing">${icon(s.mode === 'paused' ? 'circle-pause' : s.mode === 'hold' ? 'hand' : s.mode === 'follow' ? 'footprints' : 'activity', 14)}<b>${esc(doingText(s, on))}</b></div></div>` : '';
   // поручение: шаги с отметками - видно, где бот и что не вышло; продолжить и отменить - тут же
@@ -571,7 +582,7 @@ function botCard(b) {
       <button data-a="newpass" class="sm">${icon('key-round', 14)}Новый пароль</button><button data-a="probe" class="sm" title="зайти и сразу выйти: проверить пароль и доступ">${icon('log-in', 14)}Проверить вход</button></div>
     <div class="row" style="margin-top:var(--s3)"><span class="muted grow">${esc(b.probe || '')}</span><button data-a="remove" class="danger sm">${icon('trash-2', 14)}Удалить бота</button></div>`;
   return `<div class="card bot sel" data-name="${esc(b.name)}">${head}${stats}${health}${errand}
-    <div class="tabs2">${TABS.map(([k, t, ic]) => `<button data-a="tab" data-v="${k}" class="${k === tab ? 'on' : ''}">${t}</button>`).join('')}</div>${body}</div>`;
+    <div class="tabsw"><button class="tarr" data-a="tabsL" aria-label="Вкладки левее" title="Левее">${icon('chevron-left', 16)}</button><div class="tabs2">${TABS.map(([k, t, ic]) => `<button data-a="tab" data-v="${k}" class="${k === tab ? 'on' : ''}">${t}</button>`).join('')}</div><button class="tarr" data-a="tabsR" aria-label="Вкладки правее" title="Правее">${icon('chevron-right', 16)}</button></div>${body}</div>`;
 }
 
 let lastHtml = '';
@@ -581,7 +592,8 @@ function renderBots() {
   const sel = st.bots.find((b) => b.name === selected);
   const log = box.querySelector('[data-f="log"]');
   // не перерисовывать карточку, пока человек печатает: только журнал
-  if (box.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) {
+  // (переключатель и галочка - не печать: после них карточка не раскрывалась, 29.11)
+  if (box.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName) && !/^(checkbox|radio|range)$/.test(document.activeElement.type)) {
     if (sel && log) { const end = log.scrollTop + log.clientHeight >= log.scrollHeight - 20; log.innerHTML = logLines(sel).map(logLine).join(''); if (end) log.scrollTop = log.scrollHeight; }
     return;
   }
@@ -598,6 +610,11 @@ $('bots').addEventListener('click', (e) => {
   const card = e.target.closest('.bot');
   if (!card) return;
   const name = card.dataset.name, t = e.target.closest('[data-a]'), a = t && t.dataset.a;
+  if (a === 'tabsL' || a === 'tabsR') { const tb = card.querySelector('.tabs2'); tb.scrollBy({ left: (a === 'tabsL' ? -1 : 1) * tb.clientWidth * 0.66, behavior: 'smooth' }); return; }
+  if (a === 'toggle') { selected = selected === name ? '' : name; lastHtml = ''; renderBots(); return; }
+  // переключатель «Запускать» и поля: не раскрывать карточку (раньше нажатие раскрывало её, перерисовка съедала
+  // само нажатие, и переключатель срабатывал только со второго раза, уже в раскрытой карточке)
+  if (!a && e.target.closest('label, input, select, textarea')) return;
   if (!a) {
     // раскрытая карточка: нажатие на её шапку сворачивает (было: свернуть можно было только раскрыв другую)
     if (selected === name) { if (e.target.closest('.bothead') && !e.target.closest('input,label,button,select')) { selected = ''; lastHtml = ''; renderBots(); } return; }
@@ -651,7 +668,12 @@ $('bots').addEventListener('input', (e) => { if (e.target.dataset.f === 'fd') { 
 $('bots').addEventListener('change', (e) => {
   if (e.target.dataset.f === 'aliases') { const name = e.target.closest('.bot').dataset.name; act(async () => { await T.botChatMode({ name, aliases: e.target.value }); lastHtml = ''; }, null, 'прозвища сохранены'); return; } if (e.target.dataset.f === 'fd') { const name = e.target.closest('.bot').dataset.name; e.target.blur(); act(async () => { await T.botFollowDist({ name, dist: +e.target.value }); lastHtml = ''; }); } });
 // вкладки бота: колёсико листает, выбранная видна, край затухает, если дальше есть ещё
-function tabs2Fade(t) { t.classList.toggle('more-l', t.scrollLeft > 2); t.classList.toggle('more-r', t.scrollLeft + t.clientWidth < t.scrollWidth - 2); }
+function tabs2Fade(t) {
+  const l = t.scrollLeft > 2, r = t.scrollLeft + t.clientWidth < t.scrollWidth - 2, w = t.parentElement;
+  t.classList.toggle('more-l', l); t.classList.toggle('more-r', r);
+  // стрелки - только когда вкладки не помещаются; у края - неактивна
+  if (w && w.classList.contains('tabsw')) { w.classList.toggle('fits', !l && !r); const [a, b] = w.querySelectorAll('.tarr'); a.disabled = !l; b.disabled = !r; }
+}
 $('bots').addEventListener('wheel', (e) => { const t = e.target.closest('.tabs2'); if (t && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); t.scrollBy({ left: e.deltaY }); tabs2Fade(t); } }, { passive: false });
 $('bots').addEventListener('scroll', (e) => { if (e.target.classList && e.target.classList.contains('tabs2')) tabs2Fade(e.target); }, true);
 new MutationObserver(() => { const t = $('bots').querySelector('.tabs2'); if (t && !t.dataset.f) { t.dataset.f = 1; const on = t.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); tabs2Fade(t); } }).observe($('bots'), { childList: true, subtree: true });

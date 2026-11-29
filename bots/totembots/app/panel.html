@@ -106,6 +106,10 @@
   /* «Аккаунты»: карточки (кто, чем входит, где вошёл), сетка «где вы вошли», окно «Добавить аккаунт» */
   .acard { border: 1px solid var(--line); border-radius: var(--r2); padding: var(--s3); }
   .acard + .acard { margin-top: var(--s2); }
+  .acard .ahead { cursor: pointer; }
+  .acard.fold { padding-top: var(--s2); padding-bottom: var(--s2); }
+  .foldh { cursor: pointer; user-select: none; } .foldh .fchev { display: grid; color: var(--text-2); }
+  .card > h2.foldh[aria-expanded="false"] { margin-bottom: 0; }
   .asites { margin-top: var(--s3); border-top: 1px solid var(--line); }
   .asite { display: flex; align-items: center; gap: var(--s2); min-height: 40px; border-bottom: 1px solid var(--line); }
   .asite .dot { width: 7px; height: 7px; flex: none; } .dot.warn { background: var(--warn, #e0a030); }
@@ -156,7 +160,7 @@
   .accpill:hover { background: var(--hover); }
   .accpill .tx { display: none; }
   .accpill .chev { flex: none; display: grid; place-items: center; width: 13px; }
-  .bothead { cursor: pointer; } .bchev { flex: none; color: var(--text-3); display: grid; place-items: center; margin-left: 2px; }
+  .bothead { cursor: pointer; } .bchev { flex: none; color: var(--text-2); margin-left: 2px; }
   .av { flex: none; width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-size: 11px; font-weight: 600; }
   .av.lg { width: 32px; height: 32px; font-size: 14px; }
   .accrow { display: flex; align-items: center; gap: var(--s3); min-height: 56px; padding: var(--s2) 0; border-bottom: 1px solid var(--line); }
@@ -303,6 +307,14 @@
   .doing { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; font-size: var(--f-xs); color: var(--text-2); }
   .doing b { color: var(--text); font-weight: 500; }
   .tabs2 { display: flex; gap: 2px; margin: var(--s4) calc(-1 * var(--s4)) var(--s3); padding: 0 var(--s4); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+  /* вкладки бота со стрелками по краям (как вкладки сайтов в шапке); всё помещается - стрелок нет */
+  .tabsw { display: flex; align-items: stretch; margin: var(--s4) calc(-1 * var(--s4)) var(--s3); border-bottom: 1px solid var(--line); }
+  .tabsw .tabs2 { flex: 1; min-width: 0; margin: 0; padding: 0 2px; border-bottom: 0; }
+  .tabsw.fits .tabs2 { padding: 0 var(--s4); }
+  .tarr { flex: none; width: 28px; height: 34px; padding: 0; background: none; border: 0; border-radius: 0; color: var(--text-2); }
+  .tarr:hover:not(:disabled) { color: var(--text); background: var(--surface-2); }
+  .tarr:disabled { opacity: .25; cursor: default; }
+  .tabsw.fits .tarr { display: none; }
   .tabs2::-webkit-scrollbar { display: none; }
   /* вкладки бота не влезают: край затухает - видно, что дальше есть ещё (колёсико листает) */
   .tabs2.more-r { -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); }
@@ -634,7 +646,7 @@
         <div id="accList"></div>
       </div>
       <div class="card">
-        <h2><i data-i="list-checks"></i>Где вы вошли</h2>
+        <h2 class="foldh" id="gridFold" role="button" aria-expanded="true"><i data-i="list-checks"></i>Где вы вошли<span class="grow"></span><span class="fchev"></span></h2>
         <div id="accGrid"></div>
       </div>
       <div class="card">
