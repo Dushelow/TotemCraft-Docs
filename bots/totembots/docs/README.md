@@ -36,6 +36,7 @@
 | голоса, Python, что вшито в установщик | `STATUS.md` §Проверка сборки и §Голос, `scripts/bundle-*.js` |
 | карта бота, метки | `../MAP_FEATURES.md`, `../XAERO.md` |
 | поручения (квесты) | `../PLAN_ERRANDS.md`, `../AUTONOMY_REPORT.md` |
+| сложные поручения: что просят игроки, дерево задач, план этапов | `COMPLEX_TASKS.md` (исследование 29.11, план ждёт одобрения) |
 | игровые механики, что бот умеет | `../MECHANICS.md` |
 | откуда взяты идеи (Baritone, Meteor, Mindcraft) | `../MATRIX.md`, `../AGENTS.md`, `../ENGINEERING.md` |
 | стабильность, почему сыпались ошибки | `../STABILITY_REPORT.md`, `../ARCHITECTURE_REVIEW.md` |
