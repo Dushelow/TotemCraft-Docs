@@ -86,17 +86,31 @@ const LOGIN_WAYS = {
   perplexity: ['Google', 'Apple', 'почта', 'SSO'], poe: ['Google', 'Apple', 'почта', 'телефон'], characterai: ['Google', 'Apple', 'почта'],
 };
 // Нейросети для стартового экрана: сайт и/или ключ - равные способы одной нейросети (у ключа - что известно о цене)
-const START_LIST = [['qwen', 'Qwen', 'qwen', ''], ['deepseek', 'DeepSeek', 'deepseek', 'deepseek'], ['chatgpt', 'ChatGPT', 'chatgpt', ''],
-  ['gemini', 'Gemini', 'gemini', 'gemini'], ['grok', 'Grok', 'grok', 'xai'], ['claude', 'Claude', '', 'claude'], ['kimi', 'Kimi', 'kimi', ''],
-  ['glm', 'Z.ai GLM', 'glm', ''], ['mistral', 'Mistral', 'mistral', ''], ['copilot', 'Copilot', 'copilot', ''], ['perplexity', 'Perplexity', 'perplexity', ''],
+const START_LIST = [['qwen', 'Qwen', 'qwen', 'dashscope'], ['deepseek', 'DeepSeek', 'deepseek', 'deepseek'], ['chatgpt', 'ChatGPT', 'chatgpt', 'openai'],
+  ['gemini', 'Gemini', 'gemini', 'gemini'], ['grok', 'Grok', 'grok', 'xai'], ['claude', 'Claude', '', 'claude'], ['kimi', 'Kimi', 'kimi', 'moonshot'],
+  ['glm', 'Z.ai GLM', 'glm', 'zai'], ['mistral', 'Mistral', 'mistral', 'mistral'], ['copilot', 'Copilot', 'copilot', ''], ['perplexity', 'Perplexity', 'perplexity', ''],
   ['groq', 'Groq', '', 'groq'], ['openrouter', 'OpenRouter', '', 'openrouter'], ['arena', 'LMArena', 'arena', ''], ['hugging', 'HuggingChat', 'hugging', ''],
   ['poe', 'Poe', 'poe', ''], ['characterai', 'Character AI', 'characterai', '']];
-const KEY_NOTE = { deepseek: 'платно, недорого', gemini: 'есть бесплатный уровень', xai: 'платно', claude: 'платно', groq: 'бесплатно', openrouter: 'есть бесплатные модели' };
+const KEY_NOTE = { deepseek: 'платно, недорого', gemini: 'есть бесплатный уровень', xai: 'платно', claude: 'платно', groq: 'бесплатно', openrouter: 'есть бесплатные модели',
+  openai: 'платно', mistral: 'есть бесплатный уровень', dashscope: 'есть бесплатная квота', moonshot: 'платно', zai: 'есть бесплатная модель' };
+// Значки нейросетей, вшитые при сборке (scripts/bundle-logos.js, app/assets/logos): пока значка со страницы сайта
+// нет (сайт ещё не открывали) и у нейросетей только по ключу. Ключ - по нейросети стартового списка
+const KEY_LOGO = Object.fromEntries(START_LIST.filter((x) => x[3]).map((x) => [x[3], x[0]]));
+const ownLogos = {};
+function ownLogo(id) {
+  if (ownLogos[id] === undefined) {
+    ownLogos[id] = '';
+    for (const [ext, type] of [['.png', 'image/png'], ['.jpg', 'image/jpeg']]) {
+      try { ownLogos[id] = `data:${type};base64,` + fs.readFileSync(path.join(__dirname, 'assets', 'logos', id + ext)).toString('base64'); break; } catch {}
+    }
+  }
+  return ownLogos[id];
+}
 const WHOSE = { qwen: 'Alibaba', deepseek: 'DeepSeek', chatgpt: 'OpenAI', gemini: 'Google', grok: 'xAI', claude: 'Anthropic', kimi: 'Moonshot', glm: 'Zhipu', mistral: 'Mistral AI',
   copilot: 'Microsoft', perplexity: 'с поиском', groq: 'быстрые открытые модели', openrouter: 'много моделей', arena: 'разные модели', hugging: 'открытые модели', poe: 'разные модели', characterai: 'персонажи' };
 function startList() {
   return START_LIST.map(([id, name, site, key]) => ({ id, name, whose: WHOSE[id] || '', site, key, ways: site ? LOGIN_WAYS[site] || [] : [], keyNote: key ? KEY_NOTE[key] || '' : '',
-    keyUrl: key && PRESETS[key] ? PRESETS[key].keyUrl : '', icon: site ? logoOf(site) : '' })).filter((x) => !x.site || siteOf(x.site));
+    keyUrl: key && PRESETS[key] ? PRESETS[key].keyUrl : '', icon: (site && logoOf(site)) || ownLogo(id) })).filter((x) => !x.site || siteOf(x.site));
 }
 function siteList() {
   return [{ id: 'qwen', name: 'Qwen', home: QWEN_URL, part: 'persist:qwen' },
@@ -996,18 +1010,28 @@ ipcMain.handle('open-transcript', (_e, name) => { const f = path.join(LOCAL, 'lo
 // буфер обмена - только по просьбе панели после «Получить ключ» (предложить вставить скопированный ключ)
 ipcMain.handle('clipboard-text', () => require('electron').clipboard.readText().slice(0, 500));
 ipcMain.handle('open-external', (_e, url) => { if (/^https:\/\/[a-z0-9.-]+\//i.test(String(url))) require('electron').shell.openExternal(String(url)); return true; });
+// значки для панели: id нейросети (qwen, deepseekweb, openai ...) -> data: URL; сайт - свой свежий, иначе вшитый
+ipcMain.handle('brain-logos', () => {
+  const out = {};
+  for (const [id, , site] of START_LIST) { const u = (site && logoOf(site)) || ownLogo(id); if (u && site) out[site === 'qwen' ? 'qwen' : site + 'web'] = u; }
+  for (const [k, id] of Object.entries(KEY_LOGO)) { const site = (START_LIST.find((x) => x[0] === id) || [])[2]; const u = ownLogo(id) || (site ? logoOf(site) : ''); if (u) out[k] = u; }
+  return out;
+});
 ipcMain.handle('brains-save', (_e, v) => {
   const b = cfg.brains = cfg.brains || {};
   b.keys = b.keys || {}; b.models = b.models || {};
+  const added = [];
   for (const k of Object.keys(PRESETS)) {
     const key = String((v.keys || {})[k] || '').trim();
-    if (key === '-') delete b.keys[k]; else if (key) b.keys[k] = key;   // пусто - оставить прежний, «-» - удалить
+    if (key === '-') delete b.keys[k]; else if (key) { if (!b.keys[k]) added.push(k); b.keys[k] = key; }   // пусто - оставить прежний, «-» - удалить
     const m = String((v.models || {})[k] || '').trim(); if (m && m !== PRESETS[k].model) b.models[k] = m; else if (m) delete b.models[k];
   }
   // «-id» - выключенная, но стоит на своём месте в порядке (панель, 29.11); роутер её пропускает
   const okId = (x) => x === 'qwen' || (/web$/.test(x) && SITES[x.replace(/web$/, '')]) || PRESETS[x];
   const ord = String(v.order || '').split(/[\s,>]+/).map((x) => x.trim().toLowerCase()).filter((x) => okId(x.replace(/^-/, '')));
   if (ord.length) b.order = [...new Set(ord)];
+  // вставили ключ - нейросеть сразу работает (29.11): выключенная в списке включается, новой в списке - в конец
+  for (const k of added) { b.order = (b.order || []).filter((x) => x !== '-' + k); if (!b.order.includes(k)) b.order.push(k); }
   if ('keysFirst' in v) b.keysFirst = !!v.keysFirst;   // «Сначала спрашивать: по ключу» (панель, 29.11)
   saveCfg();
   return true;

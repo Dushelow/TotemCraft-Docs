@@ -90,6 +90,7 @@ contextBridge.exposeInMainWorld('totem', {
   setupState: call('setup-state'),
   setupSave: call('setup-save'),
   serverPing: call('server-ping'),
+  brainLogos: call('brain-logos'),
   resetChats: call('reset-chats'),
   refocus: call('refocus'),
   itemIcons: call('item-icons'),

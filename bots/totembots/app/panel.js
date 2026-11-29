@@ -815,6 +815,10 @@ function brainItems() {
     return { id, on: on.includes(id), site, key: !sid, has: !sid && !!(B.has || {})[id], name: site ? site.name : p ? p.name + ' по ключу' : BRAIN_NAMES[id] || id, url: p ? p.keyUrl : '' };
   });
 }
+// значки нейросетей (main.js brain-logos: со страницы сайта или вшитые при сборке) - узнать сервис с одного взгляда
+let LOGOS = {};
+const logosLoad = () => T.brainLogos && T.brainLogos().then((m) => { const n = JSON.stringify(Object.keys(m || {})); if (n !== JSON.stringify(Object.keys(LOGOS))) { LOGOS = m || {}; brainSig = ''; renderBrainList(); } else LOGOS = m || {}; }).catch(() => {});
+setTimeout(logosLoad, 300); setInterval(logosLoad, 60000);
 function rowHtml(x) {
   const S = x.site;
   const st1 = S ? (S.captcha ? ['bad', 'просит проверку'] : S.busy ? ['ok', 'работает'] : S.logged ? ['ok', 'вошёл'] : ['', 'нет входа']) : x.has ? ['ok', 'ключ есть'] : ['', 'нет ключа'];
@@ -829,7 +833,7 @@ function rowHtml(x) {
     : `<div class="spanel"><p class="muted" style="margin:0">Режим и модель выбираются на самом сайте.</p></div>`) : '';
   return `<div class="brow ${x.on ? '' : 'off'}" data-b="${x.id}" data-on="${x.on ? 1 : 0}"><span class="grip">${icon('grip-vertical', 14)}</span>
     <button class="mini ${x.on ? 'on' : ''}" data-a="use" role="switch" aria-checked="${x.on}" title="${x.on ? 'Боты спрашивают эту нейросеть' : 'Боты её не спрашивают'}"></button>
-    <span class="bn">${esc(x.key ? x.name.replace(/ по ключу$/, "") : x.name)}${accs}<span class="bst ${st1[0]}">${st1[1]}</span></span>${main}<button class="quiet icon sm" data-a="menu" title="Ещё" aria-label="Ещё">${icon('ellipsis', 16)}</button></div>${keyBox}${sp}`;
+    <span class="blogo">${LOGOS[x.id] ? `<img src="${LOGOS[x.id]}" alt="">` : ''}</span><span class="bn">${esc(x.key ? x.name.replace(/ по ключу$/, "") : x.name)}${accs}<span class="bst ${st1[0]}">${st1[1]}</span></span>${main}<button class="quiet icon sm" data-a="menu" title="Ещё" aria-label="Ещё">${icon('ellipsis', 16)}</button></div>${keyBox}${sp}`;
 }
 // Фильтр списков (значок в заголовке карточки): какие строки показывать. Порядок не меняется - он и есть очередь,
 // в которой боты спрашивают нейросети; лишние строки только прячутся. Выбор помнится в этом окне программы.
@@ -1229,7 +1233,7 @@ T.onVoiceStatus((t) => { $('vStatus').textContent = t; });
 // ключом этого сервиса - предложить вставить его одним нажатием (буфер читается только после такой кнопки и 15 мин)
 const KEY_LOOK = { elevenlabs: /^sk_[a-f0-9]{40,}$/, openai: /^sk-(proj-|svcacct-)?(?!ant-|or-)[A-Za-z0-9_-]{30,}$/, yandex: /^AQVN[A-Za-z0-9_-]{30,}$/,
   groq: /^gsk_[A-Za-z0-9]{40,}$/, gemini: /^AIza[0-9A-Za-z_-]{30,}$/, openrouter: /^sk-or-v1-[a-f0-9]{40,}$/, claude: /^sk-ant-[A-Za-z0-9_-]{30,}$/,
-  xai: /^xai-[A-Za-z0-9]{30,}$/, deepseek: /^sk-[a-f0-9]{32}$/ };
+  xai: /^xai-[A-Za-z0-9]{30,}$/, deepseek: /^sk-[a-f0-9]{32}$/, moonshot: /^sk-[A-Za-z0-9]{40,}$/, zai: /^[a-f0-9]{32}\.[A-Za-z0-9]{16}$/, mistral: /^[A-Za-z0-9]{32}$/, dashscope: /^sk-[a-f0-9]{32}$/ };
 const KEY_URL = () => ({ ...Object.fromEntries(Object.entries(((voiceSaved || {}).cloud) || {}).map(([k, c]) => [k, c.keyUrl])),
   ...Object.fromEntries(Object.entries((st.brains || {}).presets || {}).map(([k, p]) => [k, p.keyUrl])) });
 let keyWait = null, clipOffer = null;   // keyWait: { svc, until }; clipOffer: { svc, key }
@@ -1870,7 +1874,8 @@ document.addEventListener('click', (e) => {
 })();
 
 // Порядок мозгов - списком с кнопками: выше - спрашивается первым; галочка - включён (выключенные не спрашиваются)
-const BRAIN_NAMES = { qwen: 'Qwen', deepseekweb: 'DeepSeek', geminiweb: 'Gemini', arenaweb: 'LMArena', kimiweb: 'Kimi', glmweb: 'Z.ai GLM', mistralweb: 'Mistral', grokweb: 'Grok', chatgptweb: 'ChatGPT', copilotweb: 'Copilot', huggingweb: 'HuggingChat', perplexityweb: 'Perplexity', poeweb: 'Poe', characteraiweb: 'Character AI', claude: 'Claude по ключу', gemini: 'Gemini по ключу', xai: 'Grok по ключу', groq: 'Groq по ключу', openrouter: 'OpenRouter по ключу', deepseek: 'DeepSeek по ключу' };
+const BRAIN_NAMES = { qwen: 'Qwen', deepseekweb: 'DeepSeek', geminiweb: 'Gemini', arenaweb: 'LMArena', kimiweb: 'Kimi', glmweb: 'Z.ai GLM', mistralweb: 'Mistral', grokweb: 'Grok', chatgptweb: 'ChatGPT', copilotweb: 'Copilot', huggingweb: 'HuggingChat', perplexityweb: 'Perplexity', poeweb: 'Poe', characteraiweb: 'Character AI', claude: 'Claude по ключу', gemini: 'Gemini по ключу', xai: 'Grok по ключу', groq: 'Groq по ключу', openrouter: 'OpenRouter по ключу', deepseek: 'DeepSeek по ключу',
+  openai: 'ChatGPT по ключу', mistral: 'Mistral по ключу', dashscope: 'Qwen по ключу', moonshot: 'Kimi по ключу', zai: 'Z.ai GLM по ключу' };
 
 // браузер для «Войти через браузер»: строка «Браузер для входа», справа выбранный, по нажатию своё меню
 let browsersNow = null;

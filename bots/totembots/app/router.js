@@ -15,6 +15,13 @@ const PRESETS = {
   // 28.11: deepseek-chat-v3-0324:free у OpenRouter больше нет; openrouter/free - их же выбор из бесплатных моделей
   openrouter: { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions', model: 'openrouter/free', keyUrl: 'https://openrouter.ai/keys' },
   deepseek: { name: 'DeepSeek', url: 'https://api.deepseek.com/chat/completions', model: 'deepseek-chat', keyUrl: 'https://platform.deepseek.com/api_keys' },
+  // 29.11 («не все ключи»): ключи тех нейросетей, что были только сайтом. Все - вызов как у OpenAI; список моделей
+  // программа берёт у сервиса, когда ключ вставлен (адреса /models проверены: отвечают 401 без ключа)
+  openai: { name: 'ChatGPT', url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-5-mini', keyUrl: 'https://platform.openai.com/api-keys' },
+  mistral: { name: 'Mistral', url: 'https://api.mistral.ai/v1/chat/completions', model: 'mistral-small-latest', keyUrl: 'https://console.mistral.ai/api-keys' },
+  dashscope: { name: 'Qwen', url: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions', model: 'qwen-plus', keyUrl: 'https://modelstudio.console.alibabacloud.com/' },
+  moonshot: { name: 'Kimi', url: 'https://api.moonshot.ai/v1/chat/completions', model: 'moonshot-v1-8k', keyUrl: 'https://platform.moonshot.ai/console/api-keys' },
+  zai: { name: 'Z.ai GLM', url: 'https://api.z.ai/api/paas/v4/chat/completions', model: 'glm-4.5-flash', keyUrl: 'https://z.ai/manage-apikey/apikey-list' },
 };
 const LIMITED = /\blimit\b|quota|\b429\b|exceeded|лимит|captcha|не робот/i;
 // признаки того, что сам чат на сайте сломан или пропал (а не временный сбой) - тогда новый чат с пересказом

@@ -8,7 +8,7 @@
     "start": "electron .",
     "test": "node test/models.js",
     "dist": "electron-builder --win nsis",
-    "predist": "node scripts/bundle-textures.js && node scripts/bundle-python.js"
+    "predist": "node scripts/bundle-textures.js && node scripts/bundle-python.js && node scripts/bundle-logos.js"
   },
   "devDependencies": {
     "electron": "^39.8.10",
