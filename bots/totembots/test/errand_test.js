@@ -13,7 +13,7 @@ function body(script) {
     bot: { entity: { position: { x: 0, y: 64, z: 0 } }, health: 20, players: { Valghard: {}, CaptianRage: {} }, registry: { foodsByName: {} } },
     memory: { data: { places: {} }, bot: (n) => (mem.bots[n] = mem.bots[n] || {}), save() { mem.saved = (mem.saved || 0) + 1; } },
     log(t) { this.logs.push(t); }, ev() {}, dimName: () => 'обычный мир', say(t, ch, to) { this.said.push(`${to}: ${t}`); }, cancel() {},
-    player: (n) => ({ position: { x: 1, y: 64, z: 1 } }), invCounts() { return this.inv; },
+    player: (n) => ({ position: { x: 1, y: 64, z: 1, distanceTo: () => 2 } }),   // 29.11: errand.js questSay меряет расстояние invCounts() { return this.inv; },
     async pickup() {}, async gearUp() { return 'всё нужное уже с собой'; },
     async run(acts, label) { this.ran.push(acts[0].act); return script(acts[0], this); },
   });
@@ -50,7 +50,7 @@ const run = async (tb) => { await tb.errandLoop(); };
     tb.startErrand({ plan: 'goto 100 64 100; home', from: 'Valghard' });
     await new Promise((r) => sleep0(r, 200));
     const e = tb.errand();
-    ok('после 3 неудач - застряла и спросила хозяина', e.state === 'stuck' && e.steps[0].tries === 3 && tb.said.some((s) => /^Valghard: Поручение застряло/.test(s)), tb.said.join(' | '));
+    ok('после 3 неудач - застряла и спросила хозяина', e.state === 'stuck' && e.steps[0].tries === 3 && tb.said.some((s) => /^Valghard: (Поручение|Квест) застрял/.test(s)), tb.said.join(' | '));
     // «продолжай» - снова тот же шаг
     let n = 0;
     tb.run = async (acts) => { n++; return 'дошёл; задание выполнено'; };

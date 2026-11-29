@@ -7,7 +7,7 @@ const { Goals, parseSchematic, shapeOps, materials } = require(path.resolve(__di
 const { Errands } = require(path.resolve(__dirname, '../app/errand.js'));
 const nbt = require('prismarine-nbt');
 
-const ITEMS = ['oak_log', 'oak_planks', 'stick', 'crafting_table', 'wooden_pickaxe', 'stone_pickaxe', 'cobblestone', 'coal', 'raw_iron', 'iron_ingot', 'emerald', 'bread', 'torch', 'stone_bricks', 'iron_pickaxe', 'dirt'];
+const ITEMS = ['oak_log', 'oak_planks', 'stick', 'crafting_table', 'wooden_pickaxe', 'stone_pickaxe', 'cobblestone', 'coal', 'raw_iron', 'iron_ingot', 'emerald', 'bread', 'torch', 'stone_bricks', 'iron_pickaxe', 'dirt', 'stone_sword', 'gunpowder', 'blaze_rod'];
 const reg = { itemsByName: {}, items: {}, blocksByName: { crafting_table: { id: 99 } } };
 ITEMS.forEach((n, i) => { reg.itemsByName[n] = { id: i, name: n }; reg.items[i] = { id: i, name: n }; });
 const id = (n) => reg.itemsByName[n].id;
@@ -17,6 +17,7 @@ const RECIPES = {
   crafting_table: { result: { count: 1 }, delta: [{ id: id('oak_planks'), count: -4 }] },
   wooden_pickaxe: { result: { count: 1 }, delta: [{ id: id('oak_planks'), count: -3 }, { id: id('stick'), count: -2 }], requiresTable: true },
   stone_bricks: { result: { count: 4 }, delta: [{ id: id('cobblestone'), count: -4 }] },
+  stone_sword: { result: { count: 1 }, delta: [{ id: id('cobblestone'), count: -2 }, { id: id('stick'), count: -1 }], requiresTable: true },
 };
 
 function body(mem, opts = {}) {
@@ -160,6 +161,19 @@ const ok = (name, cond, extra = '') => { results.push(!!cond); console.log(`${co
     const l = await parseSchematic(zlib.gzipSync(nbt.writeUncompressed(lit)));
     const want = vals.map((v, i) => [i, ['air', 'stone', 'dirt', 'oak_planks', 'glass'][v]]).filter(([, n]) => n !== 'air');
     ok('.litematic: биты через границу long читаются верно', l.blocks.length === want.length && want.every(([x, n]) => l.blocks.find((b) => b.x === x).name === n), JSON.stringify(l.blocks.slice(20, 24)));
+  }
+  // 8б. Свойства блоков в схеме и их поворот; добыча с мобов
+  {
+    const { propsOf, transformBlocks } = require(path.resolve(__dirname, '../app/goals.js'));
+    const pr = propsOf('minecraft:oak_stairs[facing=north,half=bottom]');
+    const rb = transformBlocks([{ x: 0, y: 0, z: 0, name: 'oak_stairs', props: { facing: 'north' } }, { x: 1, y: 0, z: 0, name: 'oak_log', props: { axis: 'x' } }], 1);
+    ok('свойства ступеней читаются, поворот на 90° поворачивает facing и axis', pr.facing === 'north' && rb[0].props.facing === 'east' && rb[1].props.axis === 'z', JSON.stringify(rb));
+    const mem = { bots: {} }, tb = body(mem, { inv: { wooden_pickaxe: 1 } });
+    const g = { kind: 'need', args: { item: 'gunpowder', count: 4 }, prog: {}, bad: {} };
+    const s1 = tb.needStep(g, 'gunpowder', 4, 0);
+    ok('порох: без меча - сначала меч', s1 && /sword|cobblestone|stick|planks|log/.test(s1.title), s1 && s1.title);
+    const s2 = tb.needStep({ ...g, bad: {} }, 'blaze_rod', 2, 0);
+    ok('стержни ифрита из обычного мира - честный вопрос, а не поиск наугад', s2 && /крепости Незера/.test(s2.stuck || ''), s2 && (s2.stuck || s2.title));
   }
   // 9. Профессия
   {

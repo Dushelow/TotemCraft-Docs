@@ -23,7 +23,13 @@ const RAW = [
   [/^raw_gold$/, 'mine', () => 'gold', 2], [/^redstone$/, 'mine', () => 'redstone', 2], [/^diamond$/, 'mine', () => 'diamond', 2], [/^emerald$/, 'trade', () => null, -1],
   [/^ancient_debris$/, 'mine', () => 'debris', 3], [/^(wheat|carrot|potato|beetroot)$/, 'harvest', (n) => n, -1], [/^(oak_sapling|apple|stick)$/, 'gather', () => 'oak_log', -1],
   [/^(stone|deepslate|andesite|diorite|granite|tuff|calcite)$/, 'gather', (n) => n, 0],
+  // с мобов (29.11: «добудь стержни, жемчуг, порох» - раньше цель застревала на «купить у жителей»)
+  [/^blaze_rod$/, 'hunt', () => 'blaze', -1], [/^ender_pearl$/, 'hunt', () => 'enderman', -1], [/^gunpowder$/, 'hunt', () => 'creeper', -1],
+  [/^(string|spider_eye)$/, 'hunt', () => 'spider', -1], [/^(bone|arrow)$/, 'hunt', () => 'skeleton', -1], [/^rotten_flesh$/, 'hunt', () => 'zombie', -1],
+  [/^slime_ball$/, 'hunt', () => 'slime', -1], [/^(leather|beef)$/, 'hunt', () => 'cow', -1], [/^porkchop$/, 'hunt', () => 'pig', -1],
+  [/^(feather|chicken)$/, 'hunt', () => 'chicken', -1], [/^mutton$/, 'hunt', () => 'sheep', -1], [/^white_wool$/, 'shear', () => 'sheep', -1],
 ];
+const HOSTILE = /^(blaze|enderman|creeper|spider|skeleton|zombie|slime)$/;
 const PICKS = ['wooden_pickaxe', 'stone_pickaxe', 'iron_pickaxe', 'diamond_pickaxe', 'netherite_pickaxe'];
 // общие слова - любое из группы (просьба «дай дерева»)
 const GROUP = { log: /_log$/, logs: /_log$/, wood: /_log$|_planks$/, planks: /_planks$/, wool: /_wool$/, food: /^(bread|cooked_|baked_potato|carrot|apple|golden_carrot|pumpkin_pie|cookie|melon_slice|sweet_berries)/ };
@@ -39,6 +45,8 @@ const fitsItem = (name, want) => (GROUP[want] ? GROUP[want].test(name) : name ==
 
 // ---------- схемы (Sponge .schem v2/v3 и Litematica .litematic) ----------
 function stripName(s) { return String(s || '').replace(/^minecraft:/, '').replace(/\[.*$/, ''); }
+// свойства блока из «oak_stairs[facing=north,half=bottom]» - для поворота ступеней, дверей, брёвен при стройке
+function propsOf(s) { const m = /\[(.*)\]/.exec(String(s || '')); if (!m) return undefined; const o = {}; for (const kv of m[1].split(',')) { const [k, v] = kv.split('='); if (k && v !== undefined) o[k.trim()] = v.trim(); } return o; }
 function longsToBig(arr) { return arr.map((v) => (Array.isArray(v) ? (BigInt.asUintN(32, BigInt(v[0])) << 32n) | BigInt.asUintN(32, BigInt(v[1])) : BigInt.asUintN(64, BigInt(v)))); }
 /** Разобрать схему из буфера (gzip NBT) -> { size, blocks: [{x,y,z,name}] } в координатах схемы (без воздуха). */
 async function parseSchematic(buf) {
@@ -53,7 +61,7 @@ async function parseSchematic(buf) {
       const sx = reg.Size.x, sy = reg.Size.y, sz = reg.Size.z, ax = Math.abs(sx), ay = Math.abs(sy), az = Math.abs(sz);
       const ox = reg.Position.x + (sx < 0 ? sx + 1 : 0), oy = reg.Position.y + (sy < 0 ? sy + 1 : 0), oz = reg.Position.z + (sz < 0 ? sz + 1 : 0);
       origins.push([ox, oy, oz]);
-      const pal = reg.BlockStatePalette.map((p) => stripName(p.Name));
+      const pal = reg.BlockStatePalette.map((p) => stripName(p.Name)), pprops = reg.BlockStatePalette.map((p) => (p.Properties ? { ...p.Properties } : undefined));
       const bits = BigInt(Math.max(2, Math.ceil(Math.log2(pal.length))));
       const L = longsToBig(reg.BlockStates), mask = (1n << bits) - 1n;
       for (let y = 0; y < ay; y++) for (let z = 0; z < az; z++) for (let x = 0; x < ax; x++) {
@@ -61,7 +69,7 @@ async function parseSchematic(buf) {
         let v = (L[li] >> off) & mask;
         if (off + bits > 64n) v = (v | (L[li + 1] << (64n - off))) & mask;
         const name = pal[Number(v)];
-        if (name && !/^(air|cave_air|void_air|structure_void)$/.test(name)) out.push({ x: ox + x, y: oy + y, z: oz + z, name });
+        if (name && !/^(air|cave_air|void_air|structure_void)$/.test(name)) out.push({ x: ox + x, y: oy + y, z: oz + z, name, props: pprops[Number(v)] });
       }
     }
     // угол схемы - по рамке областей, а не по первому не-воздуху (иначе схема с воздухом по краю съезжала)
@@ -72,7 +80,7 @@ async function parseSchematic(buf) {
   // Sponge: v3 - Schematic.Blocks.{Palette,Data}; v2 - Palette, BlockData
   const W = sch.Width, H = sch.Height, Ln = sch.Length;
   const palObj = (sch.Blocks && sch.Blocks.Palette) || sch.Palette, data = (sch.Blocks && sch.Blocks.Data) || sch.BlockData;
-  const pal = []; for (const [k, v] of Object.entries(palObj)) pal[v] = stripName(k);
+  const pal = [], pprops = []; for (const [k, v] of Object.entries(palObj)) { pal[v] = stripName(k); pprops[v] = propsOf(k); }
   let i = 0, idx = 0;
   const bytes = Array.from(data, (b) => b & 0xff);
   while (i < bytes.length) {
@@ -80,7 +88,7 @@ async function parseSchematic(buf) {
     do { b = bytes[i++]; v |= (b & 0x7f) << sh; sh += 7; } while (b & 0x80);
     const x = idx % W, z = Math.floor(idx / W) % Ln, y = Math.floor(idx / (W * Ln));
     const name = pal[v];
-    if (name && !/^(air|cave_air|void_air|structure_void)$/.test(name)) out.push({ x, y, z, name });
+    if (name && !/^(air|cave_air|void_air|structure_void)$/.test(name)) out.push({ x, y, z, name, props: pprops[v] });
     idx++;
   }
   return { size: { x: W, y: H, z: Ln }, blocks: out };
@@ -94,7 +102,14 @@ function transformBlocks(blocks, rot = 0, mirror = false) {
   return blocks.map((b) => {
     let x = mirror ? sx - 1 - b.x : b.x, z = b.z, w = sx, l = sz;
     for (let i = 0; i < ((rot % 4) + 4) % 4; i++) { const nx = l - 1 - z, nz = x; x = nx; z = nz; const t = w; w = l; l = t; }
-    return { ...b, x, z };
+    let props = b.props;
+    if (props && (props.facing || props.axis)) {
+      props = { ...props };
+      const CW = { north: 'east', east: 'south', south: 'west', west: 'north' };
+      if (mirror && /^(east|west)$/.test(props.facing)) props.facing = props.facing === 'east' ? 'west' : 'east';
+      for (let i = 0; i < ((rot % 4) + 4) % 4; i++) { if (CW[props.facing]) props.facing = CW[props.facing]; if (props.axis === 'x') props.axis = 'z'; else if (props.axis === 'z') props.axis = 'x'; }
+    }
+    return { ...b, x, z, props };
   });
 }
 /** Порядок стройки как у Litematica Printer и Baritone layerOrder: снизу вверх, внутри слоя - змейкой по рядам. */
@@ -318,7 +333,15 @@ class Goals {
       }
       // рядом кончилось (одна неудача) - сменить место, как Baritone ищет следующую жилу, и попробовать ещё раз
       if (g.bad[key] === 1 && !(g.prog.moved || {})[key]) return { title: 'сменить место добычи', acts: [{ act: 'wander' }], check: () => true, after: (g2) => { g2.prog.moved = { ...(g2.prog.moved || {}), [key]: 1 }; } };
-      if (!bad(key)) {
+      if (how === 'hunt' || how === 'shear') {
+        const mob = blk(real);
+        // стержни ифрита - только в крепости Незера: из обычного мира не идти наугад, а сказать
+        if (mob === 'blaze' && !/nether|незер/i.test(String(this.dimName()))) return { stuck: 'стержни ифрита - в крепости Незера: отведите меня туда или скажите координаты крепости' };
+        if (HOSTILE.test(mob) && !b.inventory.items().some((i) => /_sword$/.test(i.name))) { const s = this.needStep(g, 'stone_sword', 1, depth + 1); if (s) return s; }
+        if (how === 'shear' && this.goalHave('shears') < 1) { const s = this.needStep(g, 'shears', 1, depth + 1); if (s) return s; }
+        if (g.bad[key] === 1 && !(g.prog.moved || {})[key]) return { title: `поискать ${mob} в другом месте`, acts: [{ act: 'wander' }], check: () => true, after: (g2) => { g2.prog.moved = { ...(g2.prog.moved || {}), [key]: 1 }; } };
+        if (!bad(key)) { const before = this.goalHave(item); return { key, title: how === 'shear' ? 'постричь овец' : `добыть с ${mob}`, acts: [how === 'shear' ? { act: 'shear' } : { act: 'hunt', animal: mob, count: Math.min(8, want) }], check: () => this.goalHave(item) > before }; }
+      } else if (!bad(key)) {
         // порциями (по 32-64): после каждой - перехватчики (полный инвентарь, еда); как Baritone mine с legitMine
         // брёвна и камень - с запасом (на доски, палки, верстак: иначе рубит по одному бревну 3 раза)
         const n = Math.min(Math.max(want, how === 'gather' ? 8 : 1), how === 'mine' ? 16 : 64);
@@ -510,7 +533,8 @@ class Goals {
           if (o.op === 'torch') { const up = b.blockAt(at.offset(0, 1, 0)); if (!up || up.boundingBox !== 'empty' || this.goalHave('torch') < 1) continue; }
           if (now && now.name === target) { done++; continue; }
           const pos = o.op === 'torch' ? at.offset(0, 1, 0) : at;
-          await this.skills.place({ block: ITEM_OF(target), x: pos.x, y: pos.y, z: pos.z, master: true }, tok);
+          const extra = await this.orientFor(o, pos, tok);
+          await this.skills.place({ block: ITEM_OF(target), x: pos.x, y: pos.y, z: pos.z, master: true, ...extra }, tok);
           await sleep(150 + Math.random() * 200);   // темп игрока: не «скаффолд» для Vulcan
           const chk = b.blockAt(pos);
           if (!chk || (chk.name !== target && !(o.op === 'torch' && /torch/.test(chk.name)))) deferred.push(o);
@@ -528,6 +552,24 @@ class Goals {
     g.prog.done = (g.prog.done || 0) + done; g.prog.total = ops.length;
     this.saveGoal(g);
     return `поставлено и убрано ${done}, отложено ${deferred.length}`;
+  }
+
+  /**
+   * Поворот блока по схеме (29.11): в игре ступени, двери, калитки смотрят туда, куда смотрел игрок, а сундук, печь,
+   * бочка, тыква - на игрока. Перед установкой встать в 2 блоках с нужной стороны (тогда взгляд на блок - в нужную
+   * сторону); брёвна и колонны (axis) - приставить к соседу по своей оси. Верхние полублоки и перевёрнутые ступени
+   * не задаются - встают как получится (открыто).
+   */
+  async orientFor(o, pos, tok) {
+    const p = o.props; if (!p) return {};
+    const D = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
+    if (p.axis && p.axis !== 'y') return { refOrder: p.axis === 'x' ? [[1, 0, 0], [-1, 0, 0], [0, -1, 0]] : [[0, 0, 1], [0, 0, -1], [0, -1, 0]] };
+    if (!D[p.facing] || !/_stairs$|_door$|_fence_gate$|chest$|furnace$|smoker$|barrel$|carved_pumpkin|jack_o_lantern|loom$|stonecutter$|lectern$|_glazed_terracotta$/.test(o.name)) return {};
+    const toward = /chest$|furnace$|smoker$|barrel$|carved_pumpkin|jack_o_lantern|loom$|stonecutter$|lectern$/.test(o.name);   // «лицом к игроку»
+    const [lx, lz] = toward ? D[p.facing].map((v) => -v) : D[p.facing];   // куда смотреть при установке
+    const sx = pos.x - 2 * lx, sz = pos.z - 2 * lz;
+    try { const { goals } = require('mineflayer-pathfinder'); await this.goto(new goals.GoalBlock(sx, pos.y, sz), tok, 30000); } catch (e) { if (this.isCancel && this.isCancel(e)) throw e; }
+    return {};
   }
 
   /** Схема из файла (папка схем программы или путь): прочитать и начать стройку с угла x y z. */
@@ -568,4 +610,4 @@ class Goals {
   }
 }
 
-module.exports = { Goals, parseSchematic, transformBlocks, shapeOps, orderOps, materials, KIT };
+module.exports = { Goals, propsOf, parseSchematic, transformBlocks, shapeOps, orderOps, materials, KIT };

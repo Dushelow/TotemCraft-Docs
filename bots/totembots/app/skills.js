@@ -227,7 +227,8 @@ class Skills {
     const cur = b.blockAt(at);
     if (cur && cur.boundingBox !== 'empty' && !/water|short_grass|tall_grass|snow$/.test(cur.name)) throw new Error(`место занято: ${cur.name}`);
     // опора: любой твёрдый сосед
-    const dirs = [[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]];
+    // refOrder - с какой стороны приставить (goals.js: бревно по оси x - к соседу по x, иначе встанет стоймя)
+    const dirs = (a.refOrder || []).concat([[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]]);
     let ref = null, face = null;
     for (const [x, y, z] of dirs) { const k = b.blockAt(at.offset(x, y, z)); if (k && k.boundingBox === 'block') { ref = k; face = new Vec3(-x, -y, -z); break; } }
     if (!ref) throw new Error('не к чему приставить блок');
