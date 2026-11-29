@@ -536,7 +536,7 @@ class TotemBot extends EventEmitter {
       health: Math.round(b.health), food: b.food, items, near, mode: this.mode, follow: this.followName, task: this.task,
       parts: this.healthState ? this.healthState() : [],   // сбои частей тела (раньше затирали здоровье)
       // окно «Жизнь»: к его данным - сфера восприятия (формат в docs/STATUS.md §Сферическое восприятие)
-      life: (() => { const lv = this.lifeView ? this.lifeView() : null; if (lv && this.sphereView) { try { lv.sphere = this.sphereView(); } catch {} } return lv; })(),
+      life: (() => { const lv = this.lifeView ? this.lifeView() : null; if (lv && this.sphereView) { try { lv.sphere = this.sphereView(); } catch {} } if (lv && b.entity) lv.yaw = +b.entity.yaw.toFixed(3); return lv; })(),   // yaw - куда смотрит (камера сцены «Жизни» за спиной)
       errand: (() => { const e = this.errand && this.errand(); return e && e.state !== 'done' && e.state !== 'cancel' ? { state: e.state, cur: e.cur, text: e.text, steps: e.steps.map((s) => ({ title: s.title, st: s.st, note: s.note || '' })) } : null; })(),
     };
   }

@@ -1487,7 +1487,9 @@ function lifeEnsure() {
         <h3>Жизнь в цифрах</h3><div class="lstats" data-l="stats"></div>
       </aside>
       <div class="lview">
-        <div class="lscreen" data-l="screen"><img class="leye" data-l="eye" alt=""><div class="lscene" data-l="scene"></div>
+        <div class="lscreen" data-l="screen"><canvas class="lsph" data-l="sph"></canvas><img class="leye" data-l="eye" alt=""><div class="lscene" data-l="scene"></div>
+          <div class="lsense" data-l="sense"></div>
+          <div class="lmode"><button data-vm="sph" class="on" title="3D: что бот ощущает вокруг - блоки, лучи во все стороны, кто рядом">Восприятие</button><button data-vm="eye" title="Вид глазами бота">Глазами</button></div>
           <div class="lvhud"><span data-l="place"></span><span data-l="compass"></span></div>
           <div class="lact" data-l="act"></div><div class="lnotes" data-l="notes"></div></div>
       </div>
@@ -1503,11 +1505,13 @@ function lifeEnsure() {
   w.querySelector('[data-l="quiet"]').addEventListener('change', (e) => { T.botQuiet({ name: selected, on: e.target.checked }); });
   w.querySelector('[data-l="close"]').addEventListener('click', () => lifeClose());
   w.addEventListener('click', (e) => {
+    const vm = e.target.closest('[data-vm]');
+    if (vm) { LIFE.vm = vm.dataset.vm; w.querySelector('[data-l="screen"]').classList.toggle('eyebig', LIFE.vm === 'eye'); w.querySelectorAll('[data-vm]').forEach((b) => b.classList.toggle('on', b === vm)); return; }
     const t = e.target.closest('[data-tab],[data-flt]'); if (!t) return;
     if (t.dataset.tab) LIFE.tab = t.dataset.tab; if (t.dataset.flt) LIFE.filter = t.dataset.flt;
     LIFE.sig.tabbar = LIFE.sig.tabbody = null; lifeDraw();
   });
-  artLoad(w);
+  LIFE.sv = new SphereView(w.querySelector('[data-l="sph"]'));
   LIFE.wrap = w;
   return w;
 }
@@ -1520,11 +1524,13 @@ function lifeOpen() {
   const slot = w.querySelector('[data-l="mapslot"]'), m = mapEnsure();
   if (m.parentNode !== slot) slot.appendChild(m);
   MAP.dirty = true; mapFetch();
+  LIFE.sv.start();
   lifeDraw();
 }
 function lifeClose() {
   if (!LIFE.wrap) return;
   LIFE.open = false;
+  if (LIFE.sv) LIFE.sv.stop();
   try { T.panelFull(false); } catch {}
   LIFE.wrap.classList.remove('on');
   setTimeout(() => { if (!LIFE.open && LIFE.wrap.isConnected) LIFE.wrap.remove(); lastHtml = ''; renderBots(); }, 220);
@@ -1548,7 +1554,7 @@ function lifeTab(b) {
 function lifeDraw() {
   if (!LIFE.open || !LIFE.wrap) return;
   const b = st.bots.find((x) => x.name === selected), v = b && b.state && b.state.life;
-  if (!v) { lifeSet('doinghud', 'бот не в игре'); return; }
+  if (!v) { lifeSet('doinghud', 'бот не в игре'); if (LIFE.sv) LIFE.sv.set(null); return; }
   if (v.skin && LIFE.skins[v.skin] === undefined) { LIFE.skins[v.skin] = ''; T.botSkin(v.skin).then((d) => { LIFE.skins[v.skin] = d || ''; LIFE.sig.face = null; }).catch(() => {}); }
   const skin = LIFE.skins[v.skin] || '';
   // шапка
@@ -1578,6 +1584,18 @@ function lifeDraw() {
     if (LIFE.lastNote) { const n = document.createElement('div'); n.className = 'lnote ' + LOGKIND(top); n.textContent = top.x; LIFE.wrap.querySelector('[data-l="notes"]').appendChild(n); setTimeout(() => n.remove(), 4200); }
     LIFE.lastNote = top.t;
   }
+  // восприятие: 3D-сцена и коротко - что вокруг (только то, что бот правда ощущает сферой)
+  const sp = v.sphere;
+  LIFE.sv.set(sp, v.yaw);
+  if (sp) {
+    const near = (sp.moving || []).find((m) => m.closing > 0.3 && m.tta !== null && m.tta < 8);
+    lifeSet('sense', [
+      `<span><b>${sp.enclosed ? 'закрыто' : 'открыто'}</b> · стены ближе 6 бл.: ${Math.round((sp.closed || 0) * 100)}%</span>`,
+      sp.ceil !== null && sp.ceil !== undefined ? `<span>потолок <b>${sp.ceil}</b> бл.</span>` : `<span>небо <b>${Math.round((sp.sky || 0) * 100)}%</b></span>`,
+      sp.floor ? `<span class="${sp.floor > 3 ? 'bad' : 'warn'}">под ногами пусто <b>${sp.floor}</b> бл.</span>` : '',
+      near ? `<span class="${near.d < 3 ? 'bad' : 'warn'}">${esc(near.name)} ближе на ${near.closing} бл/с · рядом через ${near.tta} с</span>` : (sp.moving || []).length ? `<span>движется рядом: <b>${sp.moving.length}</b></span>` : '',
+    ].join(''));
+  } else lifeSet('sense', '<span>восприятия пока нет</span>');
   // справа
   lifeSet('where', esc([v.where, v.near.length ? 'рядом: ' + v.near.join(', ') : ''].filter(Boolean).join(' · ')));
   lifeSet('thoughts', v.thoughts.length ? v.thoughts.slice(0, 4).map((x) => `<div class="lth ${x.said ? 'said' : ''}"><em>${x.said ? 'вслух' : 'мысль'} · ${ago(x.t)}</em>${esc(x.x)}</div>`).join('') : '<div class="lmuted">пока молчит</div>');
