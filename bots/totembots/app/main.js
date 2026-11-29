@@ -26,6 +26,7 @@ const { WebChat, SITES } = require('./web-chat');
 const PANEL_WIDTH = 440;
 let TAB_H = 42;   // полоска над окнами сайтов: вкладки; +26 - строка подсказки, когда есть что сказать (панель)
 const QWEN_URL = 'https://chat.qwen.ai/';
+const SITE_PRELOAD = path.join(__dirname, 'site-preload.js');   // окна сайтов: без окна Windows «ключ безопасности» (site-preload.js)
 
 // Google не пускает вход во встроенные браузеры по метке «Electron» в user agent: показываем обычный Chrome.
 const CHROME_UA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36`;
@@ -553,13 +554,13 @@ function myView(site, a) {
   if (myViews[k]) return myViews[k];
   const x = siteOf(site);
   const ses = session.fromPartition(partOf(site, a));
-  const v = new WebContentsView({ webPreferences: { session: ses } });
+  const v = new WebContentsView({ webPreferences: { preload: SITE_PRELOAD, session: ses } });
   win.contentView.addChildView(v, 0);
   v.webContents.loadURL(x.home);
   v.webContents.on('page-favicon-updated', () => setFavicon(site));
   v.webContents.on('did-finish-load', () => setTimeout(() => siteLoaded(site, a), 800));
   rejectCookies(v.webContents);
-  v.webContents.setWindowOpenHandler(() => ({ action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 700, webPreferences: { session: ses } } }));
+  v.webContents.setWindowOpenHandler(() => ({ action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 700, webPreferences: { preload: SITE_PRELOAD, session: ses } } }));
   myViews[k] = v;
   layout();
   return v;
@@ -631,13 +632,13 @@ function qwenView(a = 'main') {
   if (qwenViews[a]) return qwenViews[a];
   const k = accounts.key('qwen', a), ses = session.fromPartition(accounts.part('qwen', a));
   ses.setUserAgent((cfg.siteUA && cfg.siteUA[k]) || CHROME_UA);
-  const v = new WebContentsView({ webPreferences: { session: ses, backgroundThrottling: false } });
+  const v = new WebContentsView({ webPreferences: { preload: SITE_PRELOAD, session: ses, backgroundThrottling: false } });
   win.contentView.addChildView(v, 0);
   v.webContents.setAudioMuted(true);
   v.webContents.loadURL(QWEN_URL);
   v.webContents.on('page-favicon-updated', () => setFavicon('qwen'));
   v.webContents.on('did-finish-load', () => setTimeout(() => siteLoaded('qwen', a), 800));
-  v.webContents.setWindowOpenHandler(() => ({ action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 700, webPreferences: { session: ses } } }));
+  v.webContents.setWindowOpenHandler(() => ({ action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 700, webPreferences: { preload: SITE_PRELOAD, session: ses } } }));
   qwenViews[a] = v;
   const b = qwenBridges[a] = new QwenBridge(v.webContents);
   b.birthYear = () => cfg.birthYear || '';
@@ -655,14 +656,14 @@ function webView(site, a) {
   if (webViews[k]) return webViews[k];
   const ses = session.fromPartition(partOf(site, a));
   ses.setUserAgent((cfg.siteUA && cfg.siteUA[k]) || CHROME_UA);
-  const v = new WebContentsView({ webPreferences: { session: ses, backgroundThrottling: false } });
+  const v = new WebContentsView({ webPreferences: { preload: SITE_PRELOAD, session: ses, backgroundThrottling: false } });
   win.contentView.addChildView(v, 0);
   v.webContents.setAudioMuted(true);
   v.webContents.loadURL(SITES[site].home);
   v.webContents.on('page-favicon-updated', () => setFavicon(site));
   v.webContents.on('did-finish-load', () => setTimeout(() => siteLoaded(site, a), 800));   // SPA дорисовывает поле ввода
   rejectCookies(v.webContents);
-  v.webContents.setWindowOpenHandler(() => ({ action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 700, webPreferences: { session: ses } } }));
+  v.webContents.setWindowOpenHandler(() => ({ action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 700, webPreferences: { preload: SITE_PRELOAD, session: ses } } }));
   webViews[k] = v; viewInfo[k] = { site, acc: a };
   layout();
   return v;
@@ -687,7 +688,7 @@ function createWindow() {
 
   const qs = session.fromPartition('persist:qwen');
   qs.setUserAgent((cfg.siteUA && cfg.siteUA.qwen) || CHROME_UA);
-  qwen = new WebContentsView({ webPreferences: { session: qs, backgroundThrottling: false } });
+  qwen = new WebContentsView({ webPreferences: { preload: SITE_PRELOAD, session: qs, backgroundThrottling: false } });
   qwenViews.main = qwen;
   qwen.webContents.on('did-finish-load', () => setTimeout(() => siteLoaded('qwen', 'main'), 800));
   qwen.webContents.on('page-favicon-updated', () => setFavicon('qwen'));
@@ -746,7 +747,7 @@ function createWindow() {
   // Вход через Google открывается всплывающим окном: в том же профиле, чтобы вход сохранился.
   qwen.webContents.setWindowOpenHandler(() => ({
     action: 'allow',
-    overrideBrowserWindowOptions: { width: 520, height: 700, webPreferences: { session: qs } },
+    overrideBrowserWindowOptions: { width: 520, height: 700, webPreferences: { preload: SITE_PRELOAD, session: qs } },
   }));
 
   win.on('resize', () => {
@@ -848,7 +849,11 @@ ipcMain.handle('qwen-reload', () => qwen.webContents.loadURL(QWEN_URL));
 ipcMain.handle('qwen-tab', (_e, name) => showTab(name));
 // настоящие текстуры из клиента владельца (mctex.js) и живой вид глазами бота (eyeview.js) для окна «Жизнь»
 const mcTex = new (require('./mctex').McTex)(LOCAL);
-setTimeout(() => { try { mcTex.ensure(cfg.mcJar); } catch {} }, 3000);   // после старта окна, ~1 с один раз
+// после старта окна, ~1 с один раз; клиента Minecraft на компьютере нет - скачать официальный с серверов Mojang
+setTimeout(() => {
+  try { if (mcTex.ensure(cfg.mcJar)) return; } catch {}
+  mcTex.fetchOfficial(cfg.mcVersion || '26.1', (t) => console.log(t)).then((jar) => { mcTex.ensure(jar); console.log('текстуры Minecraft готовы'); }).catch((e) => console.log('текстуры Minecraft: ' + e.message));
+}, 3000);
 const eyes = new Map();
 ipcMain.handle('item-icons', (_e, names) => { const out = {}; if (!mcTex.ready) mcTex.ensure(cfg.mcJar); for (const n of (names || []).slice(0, 80)) out[n] = mcTex.icon(n); return out; });
 ipcMain.handle('bot-eye', (_e, name) => {

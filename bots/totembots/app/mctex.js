@@ -1,6 +1,7 @@
 // Настоящие текстуры Minecraft для окна «Жизнь» (22.11): значки предметов и блоки для живого вида глазами бота.
-// Берутся из клиента владельца на этом компьютере (Legacy Launcher / обычный лаунчер), не из интернета и не из
-// репозитория: текстуры принадлежат Mojang, в публичный репозиторий их класть нельзя. Один раз при запуске
+// Берутся из клиента Minecraft на этом компьютере (Legacy Launcher, обычный лаунчер, Prism, CurseForge, Modrinth);
+// клиента нет (29.11: у друзей с установщиком не было значков и вида «из глаз») - официальный клиент скачивается с
+// серверов Mojang, как это делает любой лаунчер. В репозиторий и установщик текстуры не кладутся: они принадлежат Mojang. Один раз при запуске
 // распаковываются системным tar.exe в local/mc (около 1 с), дальше читаются оттуда.
 const fs = require('fs');
 const path = require('path');
@@ -17,13 +18,23 @@ class McTex {
   findJar(hint) {
     if (hint && fs.existsSync(hint)) return hint;
     const app = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
-    const roots = [path.join(app, '.tlauncher', 'legacy', 'Minecraft', 'game', 'versions'), path.join(app, '.minecraft', 'versions'), path.join(app, '.tlauncher', 'versions')];
+    const home = os.homedir();
+    const roots = [path.join(app, '.tlauncher', 'legacy', 'Minecraft', 'game', 'versions'), path.join(app, '.minecraft', 'versions'), path.join(app, '.tlauncher', 'versions'),
+      path.join(home, 'curseforge', 'minecraft', 'Install', 'versions'), path.join(app, 'ModrinthApp', 'meta', 'versions'), path.join(app, 'com.modrinth.theseus', 'meta', 'versions')];
     const jars = [];
     for (const r of roots) {
       let list = [];
       try { list = fs.readdirSync(r); } catch { continue; }
       for (const v of list) { const f = path.join(r, v, v + '.jar'); try { const st = fs.statSync(f); if (st.size > 20e6) jars.push({ f, v, t: st.mtimeMs }); } catch {} }
     }
+    // Prism / MultiMC: клиент лежит в библиотеках - libraries/com/mojang/minecraft/<версия>/minecraft-<версия>-client.jar
+    for (const base of [path.join(app, 'PrismLauncher'), path.join(app, 'MultiMC')]) {
+      const r = path.join(base, 'libraries', 'com', 'mojang', 'minecraft');
+      let list = []; try { list = fs.readdirSync(r); } catch { continue; }
+      for (const v of list) { const f = path.join(r, v, `minecraft-${v}-client.jar`); try { const st = fs.statSync(f); if (st.size > 20e6) jars.push({ f, v, t: st.mtimeMs }); } catch {} }
+    }
+    // скачанный программой официальный клиент - последним, если своего нет
+    { const f = path.join(this.dir, 'client.jar'); try { const st = fs.statSync(f); if (st.size > 20e6) jars.push({ f, v: '0', t: st.mtimeMs }); } catch {} }
     // предпочесть чистую версию (26.3), а не сборку с модами; среди них - самую новую по номеру
     const num = (v) => (String(v).match(/\d+(\.\d+)*/) || ['0'])[0].split('.').map(Number);
     jars.sort((a, c) => { const A = num(a.v), C = num(c.v); for (let i = 0; i < 3; i++) if ((C[i] || 0) !== (A[i] || 0)) return (C[i] || 0) - (A[i] || 0); return /fabric|forge|optifine/i.test(a.v) - /fabric|forge|optifine/i.test(c.v); });
@@ -45,6 +56,24 @@ class McTex {
       this.icons.clear(); this.bmps.clear();
       return (this.ready = fs.existsSync(path.join(this.root, 'item')));
     } catch { return (this.ready = fs.existsSync(path.join(this.root, 'item'))); }
+  }
+
+  /**
+   * Официальный клиент с серверов Mojang (как у любого лаунчера): список версий, нужная версия (или последний
+   * выпуск), сам клиент ~30 МБ, проверка SHA-1. Возвращает путь к client.jar.
+   */
+  async fetchOfficial(want, status = () => {}) {
+    const jar = path.join(this.dir, 'client.jar');
+    try { if (fs.statSync(jar).size > 20e6) return jar; } catch {}
+    const get = async (u) => { const r = await fetch(u, { signal: AbortSignal.timeout(120000) }); if (!r.ok) throw new Error('Mojang ответил ' + r.status); return r; };
+    const man = await (await get('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json')).json();
+    const v = man.versions.find((x) => x.id === want) || man.versions.find((x) => x.id === man.latest.release);
+    const d = (await (await get(v.url)).json()).downloads.client;
+    status(`скачиваю текстуры Minecraft ${v.id} с серверов Mojang (${Math.round(d.size / 1e6)} МБ)...`);
+    const buf = Buffer.from(await (await get(d.url)).arrayBuffer());
+    if (require('crypto').createHash('sha1').update(buf).digest('hex') !== d.sha1) throw new Error('клиент скачался с ошибкой (не сошлась контрольная сумма)');
+    fs.mkdirSync(this.dir, { recursive: true }); fs.writeFileSync(jar + '.part', buf); fs.renameSync(jar + '.part', jar);
+    return jar;
   }
 
   /** Значок предмета data:URL (предмет или блок как предмет), '' - нет такого. */
