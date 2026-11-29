@@ -195,7 +195,7 @@ function stateForPanel() {
       active: cfg.activeAcc || {}, limitPolicy: accounts.limitPolicy(),
       // вход на сайте по аккаунтам: true - есть, false - потерян (сайт разлогинил), нет ключа - ещё не проверяли
       live: Object.fromEntries(Object.entries(siteLogged).filter(([, v]) => v !== undefined)), loginNow } : null,
-    view,
+    view, start: startOn,
     brains: { order: (cfg.brains && cfg.brains.order) || ['qwen', 'deepseekweb', 'kimiweb', 'glmweb', 'mistralweb', 'grokweb', 'chatgptweb', 'geminiweb', 'copilotweb', 'gemini', 'groq', 'openrouter', 'deepseek'], has: Object.fromEntries(Object.keys(PRESETS).map((k) => [k, !!((cfg.brains || {}).keys || {})[k]])),
       models: Object.fromEntries(Object.entries(PRESETS).map(([k, p]) => [k, ((cfg.brains || {}).models || {})[k] || p.model])), presets: PRESETS,
       pin: (cfg.brains || {}).pin || '', pinOnly: !!(cfg.brains || {}).pinOnly, keysFirst: !!(cfg.brains || {}).keysFirst, pinModel: pinModel((cfg.brains || {}).pin),
@@ -225,6 +225,7 @@ function layout() {
   for (const v of Object.values(webViews)) v.setBounds(r);
   for (const v of Object.values(myViews)) v.setBounds(r);
   if (overlay) overlay.setBounds(overlayOn ? r : { ...r, x: w + 10 });
+  if (startView) startView.setBounds(startOn ? r : { ...r, x: w + 10 });
 }
 
 // --- окно входа поверх сайта без входа (login-overlay.html): размытый снимок страницы, логотип, «Войти через браузер».
@@ -357,7 +358,37 @@ function loggedGuess(site) {
   return accounts && accounts.isLogged(site, a) ? undefined : false;
 }
 let overlayLoaded = false;
+// Стартовый экран (start.html, 29.11): ни одного входа ещё нет - вместо Qwen с окном входа (так было после сброса)
+// владелец сам выбирает нейросеть. Показывается, только когда точно известно, что входов нет (Qwen проверен), -
+// иначе мелькал бы при каждом запуске, пока идёт проверка; уходит сам, как только появился вход.
+let startView = null, startOn = false, startSkip = false, startReady = null;
+function anyLogin() { return Object.values(siteLogged).some((v) => v === true) || Object.values(cfg.siteAccounts || {}).some((a) => a && a.length); }
+function startWanted() { return !panelFull && !!(cfg.setupDone && cfg.host) && !startSkip && siteLogged.qwen === false && !anyLogin(); }
+function updateStart() {
+  if (!win) return;
+  const want = startWanted();
+  if (want === startOn) return;
+  startOn = want;
+  if (!want) { layout(); updateOverlay().catch(() => {}); return; }
+  if (!startView) {
+    startView = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'start-preload.js') } });
+    startView.setBackgroundColor('#111214');
+    startReady = startView.webContents.loadFile(path.join(__dirname, 'start.html')).catch(() => {});
+  }
+  startReady.then(() => {
+    if (!startOn) return;
+    startView.webContents.send('start-show', { sites: siteList().map((x) => ({ id: x.id, name: String(x.name).replace(/ \(сайт\)$/, ''), icon: logoOf(x.id) })) });
+    win.contentView.addChildView(startView);   // поверх окон сайтов
+    layout(); updateOverlay().catch(() => {});
+  });
+}
+// выбрали сайт - открыть его, на нём окно входа; «Позже» - обычный вид
+ipcMain.handle('start-pick', (_e, site) => { startSkip = true; startOn = false; showView('work', site); layout(); updateOverlay().catch(() => {}); return true; });
+ipcMain.handle('start-reset', () => { startSkip = false; updateStart(); return startOn; });   // убрали последнюю вкладку, входов нет - снова стартовый экран
+ipcMain.handle('start-skip', () => { startSkip = true; updateStart(); return true; });
+ipcMain.handle('start-go', (_e, sec) => { try { win.webContents.send('panel-go', String(sec)); } catch {} return true; });
 function overlayWanted(site) {
+  if (startOn) return false;   // стартовый экран сам закрывает сайты
   // и в «Моём окне»: вход у него общий с окном бота (одна сессия сайта), без входа оно так же пустое
   return !panelFull && !!(cfg.setupDone && cfg.host) && loggedGuess(site) === false
     && !(webChats[keyOf(site)] && webChats[keyOf(site)].busy);   // бот работает в окне (страница грузится) - это не «нет входа»
@@ -542,6 +573,7 @@ async function checkLogins() {
   // прямо в окне» в меню): без отметки бот этим аккаунтом не думал
   for (const [k, x] of Object.entries(viewInfo)) if (siteLogged[k] === true && !accounts.isLogged(x.site, x.acc)) accounts.markLogged(x.site, x.acc, true);
   for (const a of Object.keys(qwenViews)) if (a !== 'main' && siteLogged[accounts.key('qwen', a)] === true && !accounts.isLogged('qwen', a)) accounts.markLogged('qwen', a, true);
+  updateStart();
   updateOverlay().catch(() => {});
 }
 setInterval(checkLogins, 10000);
@@ -795,7 +827,7 @@ ipcMain.handle('bot-eye', (_e, name) => {
   if (!eyes.has(name)) eyes.set(name, new (require('./eyeview').EyeView)(mcTex));
   return eyes.get(name).frame(l.body);
 });
-ipcMain.handle('panel-full', (_e, on) => { panelFull = !!on; layout(); updateOverlay(); return panelFull; });
+ipcMain.handle('panel-full', (_e, on) => { panelFull = !!on; layout(); updateStart(); updateOverlay(); return panelFull; });
 ipcMain.handle('view-show', (_e, { mode, site }) => showView(mode, site));
 ipcMain.handle('view-nav', (_e, what) => {
   const wc = viewOf(view.mode, view.site).webContents;

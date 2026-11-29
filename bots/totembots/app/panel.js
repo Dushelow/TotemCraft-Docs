@@ -83,7 +83,7 @@ function paintStrip() {
   if (!st || !st.siteList) return;
   const v = st.view || { mode: 'work', site: 'qwen' };
   document.querySelectorAll('#modeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === v.mode));
-  const sig = JSON.stringify([v, st.siteList, st.accounts]);
+  const sig = JSON.stringify([v, st.siteList, st.accounts, st.start]);
   if ($('siteTabs').dataset.sig !== sig) {
     $('siteTabs').dataset.sig = sig;
     // вкладками - только сайты в деле: Qwen, сайты со входом и открытый сейчас; остальные - под «+» (было 17 вкладок)
@@ -106,7 +106,7 @@ function paintStrip() {
   else text = `${cur.name}: здесь думает бот. Писать самому - «Вы».`;
   $('stripText').textContent = text;
   // всё в порядке - строки нет (окна сайтов поднимаются на её высоту), проблема - есть
-  const showHint = !!cls;
+  const showHint = !!cls && !st.start;
   if ($('stripHint').hidden !== !showHint) { $('stripHint').hidden = !showHint; $('strip').style.height = showHint ? '68px' : '42px'; T.stripH(showHint ? 68 : 42); }
   if ($('stripHint').className !== 'r2 ' + cls) {
     $('stripHint').className = 'r2 ' + cls;
@@ -128,13 +128,37 @@ new ResizeObserver(tabArrows).observe($('siteTabs'));
 $('siteTabs').onclick = (e) => { const b = e.target.closest('[data-site]'); if (b) T.viewShow({ mode: (st.view || {}).mode || 'work', site: b.dataset.site }).then((v) => { st.view = v; paintStrip(); }); };
 document.querySelectorAll('#modeSeg button').forEach((b) => { b.onclick = () => T.viewShow({ mode: b.dataset.mode, site: (st.view || {}).site || 'qwen' }).then((v) => { st.view = v; paintStrip(); }); });
 for (const [id, what] of [['navBack', 'back'], ['navReload', 'reload'], ['navHome', 'home']]) $(id).onclick = async () => { const r = await T.viewNav(what); if (r) toast(r); };
+// правый щелчок по вкладке сайта (29.11): открыть, обновить, настройки сайта, выйти и убрать из шапки
+$('siteTabs').addEventListener('contextmenu', async (e) => {
+  const b = e.target.closest('[data-site]'); if (!b) return;
+  e.preventDefault();
+  const id = b.dataset.site, S = (st.siteList || []).find((x) => x.id === id) || {}, v = st.view || {};
+  const acc = accById(S.acc || 'main');
+  const items = [{ id: 'work', label: 'Окно бота', on: v.site === id && v.mode === 'work' }, { id: 'mine', label: 'Ваше окно («Вы»)', on: v.site === id && v.mode === 'mine' },
+    { id: 'reload', label: 'Обновить страницу' }, { sep: true }, { id: 'set', label: 'Настройки сайта' },
+    ...(S.logged ? [{ id: 'more', label: 'Добавить аккаунт', plus: true }] : []), { sep: true },
+    S.logged ? { id: 'out', label: `Выйти (${acc.label}) и убрать из шапки`, muted: true } : { id: 'hide', label: 'Убрать из шапки', muted: true }];
+  const r = await popMenu(b, items);
+  if (!r) return;
+  if (r === 'work' || r === 'mine') openSite(id, r);
+  if (r === 'reload') { await T.viewShow({ mode: v.site === id ? v.mode : 'work', site: id }).then((x) => { st.view = x; paintStrip(); }); const m = await T.viewNav('reload'); if (m) toast(m); }
+  if (r === 'set') { document.querySelector('#nav [data-sec=brains]').click(); siteOpen.add(id); brainSig = ''; renderBrainList(); setTimeout(() => { const row = document.querySelector(`[data-b="${id === 'qwen' ? 'qwen' : id + 'web'}"]`); if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 60); }
+  if (r === 'more') chooseLogin(b, id);
+  // уйти с убранной вкладки на другую вкладку со входом (если она была открыта)
+  const away = async () => { if (v.site !== id) return; const next = (st.siteList || []).find((x) => x.id !== id && x.logged); if (next) openSite(next.id, 'work'); else T.startReset(); };
+  if (r === 'hide') away();
+  if (r === 'out' && ask(`Выйти из ${S.name} (аккаунт «${acc.label}»)? Вход в программе забудется, боты перестанут думать этим сайтом этого аккаунта. Войти снова можно в любой момент.`))
+    act(async () => { await T.accForget({ site: id, id: S.acc || 'main' }); await away(); }, null, `${S.name}: вышли`);
+});
 function openSite(site, mode) { T.viewShow({ mode, site }).then((v) => { st.view = v; paintStrip(); }); }
 
+// стартовый экран просит открыть раздел панели («по ключу», «добавить аккаунт»)
+T.onGo((sec) => { const b = document.querySelector(`#nav [data-sec="${sec}"]`); if (b) b.click(); if (sec === 'accounts' && !accAddOpen) $('accAdd').click(); });
 // ---------- аккаунты
 const accById = (id) => ((st.accounts || {}).list || []).find((a) => a.id === id) || { id, label: id, color: '#555' };
 const accAv = (a, cls = '') => a.photo ? `<span class="av ${cls}" title="${esc(a.label)}"><img src="${esc(a.photo)}" alt=""></span>` : `<span class="av ${cls}" style="background:${esc(a.color)}" title="${esc(a.label)}">${esc((a.label || '?')[0].toUpperCase())}</span>`;
 // вкладка в шапке: Qwen, сайты с действующим входом и открытый сейчас; вход потерян (сайт разлогинил) - под «+» (29.11)
-const tabShown = (s) => s.id === 'qwen' || s.logged || s.id === (st.view || {}).site;
+const tabShown = (s) => s.logged || (s.id === (st.view || {}).site && !st.start);
 // всплывающее меню поверх окон сайтов (popup.html) у элемента el; ответ - id пункта или null
 function popMenu(el, items, align = 'left') {
   const r = el.getBoundingClientRect();

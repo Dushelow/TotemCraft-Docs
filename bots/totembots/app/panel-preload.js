@@ -82,6 +82,8 @@ contextBridge.exposeInMainWorld('totem', {
   browsers: call('browsers'),
   browserSet: call('browser-set'),
   browserPick: call('browser-pick'),
+  startReset: call('start-reset'),
+  onGo: (cb) => ipcRenderer.on('panel-go', (_e, s) => cb(s)),
   onBrowserChanged: (cb) => ipcRenderer.on('browser-changed', (_e, r) => cb(r)),
   setupState: call('setup-state'),
   setupSave: call('setup-save'),
