@@ -36,7 +36,10 @@
       "!app/**/*.bak",
       "!local/**",
       "!test/**",
-      "!**/*.log"
+      "!**/*.log",
+      "!node_modules/minecraft-data/minecraft-data/data/bedrock/[0-9]*/**",
+      "!node_modules/minecraft-data/minecraft-data/doc/**",
+      "!node_modules/minecraft-data/minecraft-data/tools/**"
     ],
     "directories": {
       "output": "dist"
