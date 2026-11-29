@@ -394,6 +394,8 @@ class Gestures {
   /** Встать (GSit: присесть). */
   async standUp() {
     const b = this.bot;
+    // лежит в кровати - встать; 10 мин сам не ложиться (29.11 akirei: подняли - через 30 с лёг снова)
+    if (b.isSleeping) { try { await b.wake(); } catch {} this.noSleepUntil = Date.now() + 600000; this.log('встал с кровати'); return; }
     if (!this.seat && !b.vehicle) return;
     this.seat = null;
     if (this.task === 'сижу рядом') this.task = '';

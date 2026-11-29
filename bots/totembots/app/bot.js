@@ -457,7 +457,7 @@ class TotemBot extends EventEmitter {
     const local = /^\s*\[Рядом\]/i.test(text);
     const ch = !parsed ? 'сервер' : parsed.whisper ? 'личка' : clan ? 'клан' : local ? 'рядом' : 'общий';
     this.emit('chat', `[${ch}] ${clan ? text.replace(/^\s*\[[^\]]+\]\s*/, '') : parsed ? parsed.from + ': ' + parsed.text : text}`);
-    if (parsed) this.playerChat(parsed.from, parsed.text, parsed.whisper, parsed.whisper ? 'whisper' : local ? 'local' : 'global');
+    if (parsed) this.playerChat(parsed.from, parsed.text, parsed.whisper, parsed.whisper ? 'whisper' : clan ? 'clan' : local ? 'local' : 'global');
   }
 
   playerChat(from, text, whisper, channel = whisper ? 'whisper' : 'global') {
@@ -476,6 +476,9 @@ class TotemBot extends EventEmitter {
     const names = Object.keys(this.bot.players || {}).sort((a, b) => b.length - a.length);
     const pm = /^\[?\s*([A-Za-z0-9_]{3,16})\s*(?:->|→)\s*(?:я|me|[A-Za-z0-9_]{3,16})\s*\]?\s*:?\s*(.+)$/i.exec(text);
     if (pm && names.includes(pm[1])) return { from: pm[1], text: pm[2].trim(), whisper: true };
+    // «КЛАН.<Ник>: текст» (SimpleClans): после «>» - двоеточие и текст. 29.11 akirei: разделителем бралась «>», текст
+    // приходил как «: вставай» - быстрые команды по клановому чату не срабатывали
+    { const an = /^[^<]{0,40}<([A-Za-z0-9_]{3,16})>s*:?s*(.+)$/.exec(text.replace(/^s*[[^]]+]s*/, '')); if (an && names.includes(an[1])) return { from: an[1], text: an[2].trim(), whisper: false }; }
     const sep = text.search(/[:>»]/);
     if (sep < 0) return null;
     const head = text.slice(0, sep);
@@ -567,6 +570,9 @@ class TotemBot extends EventEmitter {
         // сбрасывается - тело всплывало и подпрыгивало, хотя клавиша отпущена (стенд 26.3, 22.11: не нырял за хозяином)
         if (this._waterBy && !b.getControlState('jump')) b.jumpQueued = false; }
       try { this.dodgeTick(); } catch {}   // уворот от стрел и огненных шаров (chores.js)
+      // закрыть за собой открытое - 5 раз в секунду, пока есть что закрывать: раз в секунду (slowTick) бот бегом успевал
+      // отойти дальше 5 бл., и дверь или люк оставались открытыми (29.11: «люки в городе пооткрывал»)
+      try { if (this._opened && this._opened.size && (this._cbN = (this._cbN || 0) + 1) % 4 === 0) this.closeBehindTick(); } catch {}
       try { this.trace.tick(); } catch {}   // журнал движения - в конце такта: клавиши такие, какие ушли на сервер
     });
     this.timer = setInterval(() => this.slowTick().catch(() => {}), 1000);
@@ -838,7 +844,7 @@ class TotemBot extends EventEmitter {
   // Утром mineflayer будит сам; кровать запоминаем (Baritone doBedWaypoints).
   async sleepTick() {
     const b = this.bot;
-    if (this.opts.sleep === false || b.isSleeping || this.mode === 'task' || this.sleepTry > Date.now()) return;
+    if (this.opts.sleep === false || this.opts.sleepOnOrder || Date.now() < (this.noSleepUntil || 0) || b.isSleeping || this.mode === 'task' || this.sleepTry > Date.now()) return;
     const t = b.time && b.time.timeOfDay;
     const night = t !== undefined && t >= 12542 && t <= 23460;
     if (!night && !b.thunderState) return;
@@ -1361,10 +1367,18 @@ class TotemBot extends EventEmitter {
         while (Date.now() < until) {
           const p = b.entity.position;
           if (Math.hypot(t.x - p.x, t.z - p.z) < 0.6 && Math.abs(t.y - p.y) < 1.2) break;
-          for (const q of [t.floored(), t.floored().offset(0, 1, 0), t.floored().offset(0, -1, 0), p.floored().offset(0, -1, 0)]) {
+          // 29.11 (жалоба друга владельца: «люки нам в городе пооткрывал везде, попортил декор»): открывал любой закрытый
+          // люк в клетке следа, над ней и под своими ногами - а по люкам-декору хозяин просто шёл сверху. Теперь: дверь -
+          // да (закрытая всегда мешает); люк - только если след идёт сквозь него вверх или вниз (лаз)
+          const prevT = k > 0 ? T[k - 1].p : p, vert = Math.abs(t.y - prevT.y) >= 0.9 || Math.abs(t.y - p.y) >= 0.9;
+          const cand = [t.floored(), t.floored().offset(0, 1, 0)];
+          if (vert && t.y < p.y - 0.5) cand.push(t.floored().offset(0, -1, 0), p.floored().offset(0, -1, 0));
+          for (const q of cand) {
             const h = b.blockAt(q);
+            if (h && /_trapdoor$/.test(h.name) && !vert) continue;
             if (h && /_trapdoor$|_door$/.test(h.name) && !/^iron_/.test(h.name) && h.getProperties && !(h.getProperties().open === true || h.getProperties().open === 'true') && !(this._hOpened = this._hOpened || new Map()).has(q.toString())) {
               this._hOpened.set(q.toString(), Date.now());
+              this.log(`по следу: открываю ${h.name} у ${q.x} ${q.y} ${q.z}`);
               try { await b.lookAt(q.offset(0.5, 0.5, 0.5), true); await b.activateBlock(h); await new Promise((r) => setTimeout(r, 200)); } catch {}
             }
           }
@@ -2659,6 +2673,7 @@ class TotemBot extends EventEmitter {
             await this.goto(new goals.GoalNear(e.position.x, e.position.y, e.position.z, 2), tok, 300000); r = (r ? r + '; ' : '') + `подошёл к ${a.who}`; break;
           }
           case 'take': r = await this.take(a, tok); break;
+          case 'takeAll': r = await this.takeAll(a, tok); break;
           case 'put': r = await this.put(a, tok); break;
           case 'undoPut': r = await this.undoPut(a, tok); break;
           case 'errand': r = this.startErrand({ ...a, from: a.from || this.runFrom }); return done.concat(r).join('; ');

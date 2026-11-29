@@ -90,6 +90,52 @@ class Containers {
     return `взял ${got} ${a.item} из ${a.x} ${a.y} ${a.z}`;
   }
 
+  /**
+   * Забрать всё из своих сундуков (29.11 akirei: хозяин «разложил тебе ресы по сундукам, собери» - нейросеть отвечала
+   * «собираю» без команды, а взять всё разом было нечем: !takeFromChest - один предмет из одного сундука).
+   * Какие сундуки: названный координатами; иначе тот, по которому хозяин только что ударил, и свои (у дома, куда клала
+   * сама) в 16 бл., ближние первыми; под замком - пропустить. До полного инвентаря.
+   */
+  async takeAll(a, tok) {
+    const b = this.bot, lk = this.lockedChests || new Set(), me = b.entity.position;
+    const CH = /^(chest|trapped_chest|barrel)$|shulker_box$/;
+    const list = [];
+    const add = (v) => { if (v && !list.some((q) => q.x === v.x && q.y === v.y && q.z === v.z) && !lk.has(`${v.x},${v.y},${v.z}`)) list.push(v); };
+    if (a.x !== undefined && a.z !== undefined) add(new Vec3(+a.x, +a.y, +a.z));
+    else {
+      for (const n of this.opts.masters || []) { const gs = this.gestures && this.gestures.get(n); if (gs && gs.poke && Date.now() - gs.poke.at < 120000 && CH.test(gs.poke.name || '')) add(new Vec3(gs.poke.x, gs.poke.y, gs.poke.z)); }
+      const own = b.findBlocks({ matching: (bl) => CH.test(bl.name), maxDistance: 16, count: 40 }).filter((v) => (this.ownChest ? this.ownChest(v) : true));
+      own.sort((u, v) => u.distanceTo(me) - v.distanceTo(me)).forEach(add);
+    }
+    if (!list.length) throw new Error('своих сундуков рядом нет (16 бл.): скажи, какой - !takeAllFromChests(x, y, z)');
+    const free = () => b.inventory.emptySlotCount ? b.inventory.emptySlotCount() : 36 - b.inventory.items().length;
+    let got = 0, opened = 0, empty = 0;
+    const kinds = {};
+    for (const v of list.slice(0, 20)) {
+      this.check(tok);
+      if (free() <= 0) break;
+      let c;
+      try { c = await this.openAt(v.x, v.y, v.z, tok); } catch (e) { if (isCancel(e)) throw e; this.log(`сундук ${v.x} ${v.y} ${v.z} не открылся: ${String(e.message).slice(0, 60)}`); continue; }
+      opened++;
+      try {
+        const items = c.containerItems();
+        if (!items.length) empty++;
+        for (const it of items) {
+          if (free() <= 0) break;
+          try { await c.withdraw(it.type, null, it.count); } catch { break; }
+          got += it.count; kinds[it.name] = (kinds[it.name] || 0) + it.count;
+          await sleep(rnd(120, 300));
+        }
+        if (this.noteChest) this.noteChest(v.x, v.y, v.z, c.containerItems());
+      } finally { c.close(); }
+      await sleep(rnd(200, 400));
+    }
+    if (!opened) throw new Error('ни один сундук не открылся');
+    if (!got) throw new Error(`открыл ${opened} сундуков - пусто${empty < opened ? ' или инвентарь полон' : ''}`);
+    const top = Object.entries(kinds).sort((x, y) => y[1] - x[1]).slice(0, 6).map(([k, n]) => `${k} x${n}`).join(', ');
+    return `забрал из ${opened} сундуков ${got} шт.: ${top}${free() <= 0 ? ' (инвентарь полон, остальное осталось)' : ''}`;
+  }
+
   async put(a, tok) {
     a = this.nearestChest(a);
     const c = await this.openLocked(+a.x, +a.y, +a.z, tok);

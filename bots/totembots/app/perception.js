@@ -62,7 +62,9 @@ class Perception {
       const role = !drv || drv === b.entity ? 'ЗА РУЛЁМ (!drive(x, z) - плыть/ехать)' : `ПАССАЖИР, рулит ${drv.username || drv.name} (править не можешь)`;
       return `СИДИШЬ в ${v.name}: ${role}; ходить пешком нельзя, пока не слезешь (!dismount)`;
     } catch { return ''; } })();
-    const doing = (ride ? ride + '; ' : '') + (s.mode === 'follow' ? `идёшь за ${s.follow}` : s.mode === 'task' ? `выполняешь: ${s.task}` : s.mode === 'life' ? `тело само: ${s.task}` : s.mode === 'hold' ? 'стоишь и ждёшь (сказали ждать)' : ride ? 'без дела' : 'стоишь');
+    // 29.11 akirei: лежал в кровати, а мозг отвечал «я уже стою, не сплю»
+    const bed = b.isSleeping ? 'ЛЕЖИШЬ В КРОВАТИ, спишь (встать - !stand; во сне вслух не говоришь, хозяину ответишь, встав); ' : '';
+    const doing = bed + (ride ? ride + '; ' : '') + (s.mode === 'follow' ? `идёшь за ${s.follow}` : s.mode === 'task' ? `выполняешь: ${s.task}` : s.mode === 'life' ? `тело само: ${s.task}` : s.mode === 'hold' ? 'стоишь и ждёшь (сказали ждать)' : ride ? 'без дела' : 'стоишь');
     return {
       pos: s.pos,
       core: `${(() => { try { const d = this.district(); return d ? d + '; ' : ''; } catch { return ''; } })()}${(() => { try { const h = this.homeText(); return h ? h + '; ' : ''; } catch { return ''; } })()}${s.dim} ${s.pos.join(' ')}${/nether/.test(b.game.dimension || '') ? ` (это Незер; в обычном мире это около ${s.pos[0] * 8} ${s.pos[2] * 8})` : ''}${under}; ${tod}${weather}; здоровье ${s.health}/20, еда ${s.food}/20; ${doing}`,

@@ -77,7 +77,8 @@ async function act(tb, n, tok) {
   }
   if (n.k === 'ночь' || n.k === 'вечер') {
     if (Math.hypot(h.x - b.entity.position.x, h.z - b.entity.position.z) > 10) await tb.walkTo({ x: h.x, y: h.y, z: h.z }, tok, 300000);
-    if (n.k === 'ночь') { tb.check(tok); await tb.goSleep(tok).catch((e) => tb.log('спать не вышло: ' + e.message)); }
+    // спать сам - только если хозяин не запретил («спишь только по моей команде») и не поднимал недавно (29.11 akirei)
+    if (n.k === 'ночь' && !tb.opts.sleepOnOrder && Date.now() > (tb.noSleepUntil || 0)) { tb.check(tok); await tb.goSleep(tok).catch((e) => tb.log('спать не вышло: ' + e.message)); }
     return;
   }
   if (n.k === 'тяжело') {

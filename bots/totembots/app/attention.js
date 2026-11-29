@@ -84,6 +84,7 @@ class Attention {
   /** Канал ответа: личка - туда же; ближний - ближний; общий - общий, но не чаще раза в 20 с (иначе ближний). */
   replyChannel(channels, to) {
     if (channels.includes('whisper') && to) return { channel: 'whisper', to };
+    if (channels.includes('clan')) return { channel: 'clan' };   // спросили в клановом - там и ответить (29.11)
     if (channels.includes('local') || channels.includes('voice')) return { channel: 'local' };
     if (channels.includes('global')) {
       if (Date.now() - this.lastGlobalReply < GLOBAL_REPLY_MS) return { channel: 'local' };
