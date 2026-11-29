@@ -3,6 +3,9 @@
 // только для близости (белый, жёлтый, оранжевый, красный - как линии Lane Assist). Камера за спиной бота, по его
 // взгляду. Рисует сама, на <canvas>, без библиотек: видимые грани блоков по удалённости от камеры (художник).
 // Показывает только то, что бот правда ощущает: данные - state.life.sphere, без выдумок; нет данных - так и пишет.
+// Дёшево для слабых компьютеров (29.11): сцена считается заново, только когда пришли новые данные (раз в секунду) или
+// камера поворачивается; в остальное время готовая картинка копируется и сверху рисуется только бегущее кольцо,
+// ~10 кадров в секунду вместо 30. Люди - фигурой (ноги, тело, голова), а не столбиком.
 (function () {
   const PROX = [[1.5, '#e94b4b'], [2.5, '#f28c38'], [4, '#f5d547'], [6.5, '#f2f2f2']];
   const proxCol = (d) => { for (const [m, c] of PROX) if (d <= m) return c; return null; };
@@ -25,8 +28,8 @@
       if (!this.c.isConnected) return;
       let d = this.tYaw - this.yaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
       this.yaw += d * 0.12;
-      // ~30 кадров в секунду, пока окно открыто: бегущее кольцо «прощупывания» и плавный поворот камеры
-      if (t - this.last > 32) { this.last = t; this.t = t; this.draw(); }
+      // камера поворачивается - ~30 кадров в секунду, стоит - ~10 (только кольцо «прощупывания» поверх готовой сцены)
+      if (t - this.last > (Math.abs(d) > 0.002 ? 32 : 100)) { this.last = t; this.t = t; this.draw(); }
       if (this.on || Math.abs(d) > 0.002) this.kick();
     }
     // камера за спиной: вперёд - по взгляду бота (mineflayer: yaw 0 - на -Z, растёт против часовой)
@@ -42,8 +45,13 @@
       if (!w || !h) return;
       if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const S = this.data, key = [w, h, dpr, this.yaw.toFixed(3)].join('|');
+      // та же сцена - готовая картинка и кольцо поверх
+      if (this.cache && this.cacheKey === key && this.cacheData === S && this.cam) {
+        g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(this.cache, 0, 0); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        this.pulse(this.cam); return;
+      }
       g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
-      const S = this.data;
       const cam = this.camera(w, h), P = cam.proj, B = cam.B;
       // земля вокруг: тонкие кольца расстояний (2, 4, 6, 8 бл.) - масштаб сцены
       g.lineWidth = 1;
@@ -84,13 +92,16 @@
           [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]], 0.78], [[0, 0, 1], [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], 0.66], [[0, 0, -1], [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]], 0.66]];
         for (const [n, quad, shade] of qs) { const cen = [cx, (y0 + y1) / 2, cz]; if (dot(n, sub(cam.E, [cen[0] + n[0] * sx / 2, cen[1] + n[1] * sy / 2, cen[2] + n[2] * sz / 2])) <= 0) continue; faces.push({ quad, z: Math.hypot(...sub(cam.E, cen)) - 0.01, col, shade, a, edge: 0.25 * a, tag }); }
       };
-      box(B[0], 0, B[2], 0.6, 1.8, 0.6, [236, 236, 236], 1);
+      // фигура человека: ноги, тело, голова (столбик 0,6 x 1,8 читался как палка)
+      const man = (cx, cy, cz, colr, a) => { box(cx, cy, cz, 0.5, 0.75, 0.28, colr.map((q) => q * 0.82), a); box(cx, cy + 0.75, cz, 0.62, 0.72, 0.32, colr, a); box(cx, cy + 1.47, cz, 0.46, 0.46, 0.46, colr, a); };
+      man(B[0], 0, B[2], [236, 236, 236], 1);
       const pos = S.pos || [0, 0, 0], movers = [];
       for (const m of (S.moving || []).slice(0, 12)) {
         const mx = m.x - pos[0] + 0.5, my = m.y - pos[1], mz = m.z - pos[2] + 0.5;
         if (Math.abs(mx) > 12 || Math.abs(mz) > 12 || Math.abs(my) > 8) continue;
         const tall = m.kind === 'игрок' || /zombie|skeleton|villager|witch|enderman|piglin|pillager|vindicator/.test(m.kind || '') ? 1.8 : /item|arrow|experience/.test(m.kind || '') ? 0.3 : 1;
-        box(mx, my, mz, tall < 0.5 ? 0.3 : 0.6, tall, tall < 0.5 ? 0.3 : 0.6, m.kind === 'игрок' ? [190, 190, 190] : [140, 140, 140], 0.95);
+        if (tall > 1.5) man(mx, my, mz, m.kind === 'игрок' ? [190, 190, 190] : [140, 140, 140], 0.95);
+        else box(mx, my, mz, tall < 0.5 ? 0.3 : 0.9, tall < 0.5 ? 0.3 : 0.8, tall < 0.5 ? 0.3 : 0.5, [140, 140, 140], 0.95);
         movers.push({ m, p: [mx, my, mz], top: [mx, my + tall + 0.35, mz] });
       }
       faces.sort((u, v) => v.z - u.z);
@@ -126,9 +137,6 @@
         g.strokeStyle = col; g.lineWidth = best[i] < 2.5 ? 3.2 : 2.2; g.globalAlpha = best[i] < 4 ? 0.95 : 0.55;
         g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (const p of pts.slice(1)) g.lineTo(p[0], p[1]); g.stroke(); g.globalAlpha = 1;
       }
-      // бегущее кольцо: восприятие обновляется само (раз в секунду), кольцо показывает, что оно живое
-      const ph = ((this.t || 0) % 2400) / 2400;
-      this.ring(P, B[0], 0.03, B[2], 0.6 + ph * 8, `rgba(255,255,255,${(0.22 * (1 - ph)).toFixed(3)})`);
       // движущиеся: подпись и линия к боту, если сближается (цвет - по расстоянию)
       g.font = '11px Inter, "Segoe UI", sans-serif'; g.textAlign = 'center';
       for (const { m, p, top } of movers) {
@@ -138,6 +146,17 @@
       // направление взгляда: шеврон перед ботом
       const ch = [[B[0] + cam.f[0] * 1.9 - cam.f[2] * 0.35, 0.04, B[2] + cam.f[2] * 1.9 + cam.f[0] * 0.35], [B[0] + cam.f[0] * 2.4, 0.04, B[2] + cam.f[2] * 2.4], [B[0] + cam.f[0] * 1.9 + cam.f[2] * 0.35, 0.04, B[2] + cam.f[2] * 1.9 - cam.f[0] * 0.35]].map(P);
       if (ch.every(Boolean)) { g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 2; g.beginPath(); g.moveTo(ch[0][0], ch[0][1]); g.lineTo(ch[1][0], ch[1][1]); g.lineTo(ch[2][0], ch[2][1]); g.stroke(); }
+      // запомнить готовую сцену (без кольца)
+      if (!this.cache) this.cache = document.createElement('canvas');
+      if (this.cache.width !== c.width || this.cache.height !== c.height) { this.cache.width = c.width; this.cache.height = c.height; }
+      const cg = this.cache.getContext('2d'); cg.setTransform(1, 0, 0, 1, 0, 0); cg.clearRect(0, 0, c.width, c.height); cg.drawImage(c, 0, 0);
+      this.cacheKey = key; this.cacheData = S; this.cam = cam;
+      this.pulse(cam);
+    }
+    // бегущее кольцо: восприятие обновляется само (раз в секунду), кольцо показывает, что оно живое
+    pulse(cam) {
+      const ph = ((this.t || 0) % 2400) / 2400;
+      this.ring(cam.proj, cam.B[0], 0.03, cam.B[2], 0.6 + ph * 8, `rgba(255,255,255,${(0.22 * (1 - ph)).toFixed(3)})`);
     }
     ring(P, cx, y, cz, r, col) {
       const g = this.g; g.strokeStyle = col; g.lineWidth = 1; g.beginPath(); let first = true;

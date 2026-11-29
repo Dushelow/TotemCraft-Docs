@@ -1576,11 +1576,11 @@ function lifeEnsure() {
         <h3>Жизнь в цифрах</h3><div class="lstats" data-l="stats"></div>
       </aside>
       <div class="lview">
-        <div class="lscreen" data-l="screen"><canvas class="lsph" data-l="sph"></canvas><img class="leye" data-l="eye" alt=""><div class="lscene" data-l="scene"></div>
-          <div class="lsense" data-l="sense"></div>
+        <div class="lscreen" data-l="screen"><canvas class="lsph" data-l="sph"></canvas><div class="lscene" data-l="scene"></div>
+          <div class="lover"><div class="lsense" data-l="sense"></div>
           <div class="lmode"><button data-vm="sph" class="on" title="3D: что бот ощущает вокруг - блоки, лучи во все стороны, кто рядом">Восприятие</button><button data-vm="eye" title="Вид глазами бота">Глазами</button></div>
-          <div class="lvhud"><span data-l="place"></span><span data-l="compass"></span></div>
-          <div class="lact" data-l="act"></div><div class="lnotes" data-l="notes"></div></div>
+          <img class="leye" data-l="eye" alt=""><div class="lact" data-l="act"></div><span class="lplace" data-l="place"></span><span class="lcomp" data-l="compass"></span></div>
+          <div class="ltags" data-l="tags"></div><div class="lnotes" data-l="notes"></div></div>
       </div>
       <aside class="lright">
         <div class="lcard lmini"><h3>${icon('map', 14)} Карта</h3><div data-l="mapslot" class="lmapslot"></div><div class="lwhere" data-l="where"></div></div>
@@ -1595,7 +1595,7 @@ function lifeEnsure() {
   w.querySelector('[data-l="close"]').addEventListener('click', () => lifeClose());
   w.addEventListener('click', (e) => {
     const vm = e.target.closest('[data-vm]');
-    if (vm) { LIFE.vm = vm.dataset.vm; w.querySelector('[data-l="screen"]').classList.toggle('eyebig', LIFE.vm === 'eye'); w.querySelectorAll('[data-vm]').forEach((b) => b.classList.toggle('on', b === vm)); return; }
+    if (vm) { LIFE.vm = vm.dataset.vm; w.querySelector('[data-l="screen"]').classList.toggle('eyebig', LIFE.vm === 'eye'); w.querySelectorAll('[data-vm]').forEach((b) => b.classList.toggle('on', b === vm)); eyeTags(); return; }
     const t = e.target.closest('[data-tab],[data-flt]'); if (!t) return;
     if (t.dataset.tab) LIFE.tab = t.dataset.tab; if (t.dataset.flt) LIFE.filter = t.dataset.flt;
     LIFE.sig.tabbar = LIFE.sig.tabbody = null; lifeDraw();
@@ -1631,9 +1631,21 @@ setInterval(() => { if (LIFE.open) mapFetch(); }, 2000);
 // живой вид: кадр раз в ~0,4 с, пока окно открыто
 setInterval(async () => {
   if (!LIFE.open || !LIFE.wrap || !selected) return;
-  try { const f = await T.botEye(selected); const img = LIFE.wrap.querySelector('[data-l="eye"]'); if (f && img) { if (img.src !== f) img.src = f; LIFE.eyeAt = Date.now(); } } catch {}
+  try {
+    const f = await T.botEye(selected), img = LIFE.wrap.querySelector('[data-l="eye"]'), src = f && (f.img || f);
+    if (src && img) { if (img.src !== src) img.src = src; LIFE.eyeAt = Date.now(); LIFE.tags = (f && f.tags) || []; eyeTags(); }
+  } catch {}
   LIFE.wrap.querySelector('[data-l="screen"]').classList.toggle('live', Date.now() - LIFE.eyeAt < 4000);
 }, 400);
+// ники поверх вида «Глазами» (только на весь экран: в маленьком окошке не прочесть). Картинка вписана с полями
+// (object-fit: contain) - место подписи считается от её настоящего прямоугольника
+function eyeTags() {
+  const q = (k) => LIFE.wrap && LIFE.wrap.querySelector(`[data-l="${k}"]`), box = q('tags'), img = q('eye'), scr = q('screen');
+  if (!box || !img || !scr) return;
+  if (LIFE.vm !== 'eye' || !(LIFE.tags || []).length || !img.naturalWidth) { box.innerHTML = ''; return; }
+  const s = scr.getBoundingClientRect(), k = Math.min(s.width / img.naturalWidth, s.height / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k, ox = (s.width - w) / 2, oy = (s.height - h) / 2;
+  box.innerHTML = LIFE.tags.map((t) => `<span class="${t.p ? 'p' : ''}" style="left:${Math.round(ox + t.x * w)}px;top:${Math.round(oy + t.y * h)}px">${esc(t.name)}</span>`).join('');
+}
 function lifeSet(key, html) { if (LIFE.sig[key] === html) return; LIFE.sig[key] = html; const el = LIFE.wrap.querySelector(`[data-l="${key}"]`); if (el) el.innerHTML = html; }
 function lifeTab(b) {
   const v = b.state && b.state.life;
