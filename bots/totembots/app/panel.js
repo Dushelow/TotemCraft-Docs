@@ -1583,7 +1583,7 @@ function lifeEnsure() {
         <div class="lscreen" data-l="screen"><canvas class="lsph" data-l="sph"></canvas><div class="lscene" data-l="scene"></div>
           <div class="lover"><div class="lsense" data-l="sense"></div>
           <div class="lmode"><button data-vm="sph" class="on" title="3D: что бот ощущает вокруг - блоки, лучи во все стороны, кто рядом">Восприятие</button><button data-vm="eye" title="Вид глазами бота">Глазами</button></div>
-          <img class="leye" data-l="eye" alt=""><div class="lact" data-l="act"></div><span class="lplace" data-l="place"></span><span class="lcomp" data-l="compass"></span></div>
+          <img class="leye" data-l="eye" alt=""><canvas class="leye leyegl" data-l="eyegl"></canvas><div class="lact" data-l="act"></div><span class="lplace" data-l="place"></span><span class="lcomp" data-l="compass"></span></div>
           <div class="ltags" data-l="tags"></div><div class="lnotes" data-l="notes"></div></div>
       </div>
       <aside class="lright">
@@ -1599,13 +1599,18 @@ function lifeEnsure() {
   w.querySelector('[data-l="close"]').addEventListener('click', () => lifeClose());
   w.addEventListener('click', (e) => {
     const vm = e.target.closest('[data-vm]');
-    if (vm) { LIFE.vm = vm.dataset.vm; w.querySelector('[data-l="screen"]').classList.toggle('eyebig', LIFE.vm === 'eye'); w.querySelectorAll('[data-vm]').forEach((b) => b.classList.toggle('on', b === vm)); eyeTags(); return; }
+    if (vm) { LIFE.vm = vm.dataset.vm; w.querySelector('[data-l="screen"]').classList.toggle('eyebig', LIFE.vm === 'eye'); w.querySelectorAll('[data-vm]').forEach((b) => b.classList.toggle('on', b === vm)); if (!LIFE.gl) eyeTags(); return; }
     const t = e.target.closest('[data-tab],[data-flt]'); if (!t) return;
     if (t.dataset.tab) LIFE.tab = t.dataset.tab; if (t.dataset.flt) LIFE.filter = t.dataset.flt;
     LIFE.sig.tabbar = LIFE.sig.tabbody = null; lifeDraw();
   });
-  LIFE.sv = new SphereView(w.querySelector('[data-l="sph"]'));
   LIFE.wrap = w;
+  // на видеокарте (glview.js), если есть WebGL2; нет - прежняя отрисовка процессором (lifesphere.js, eyeview.js)
+  LIFE.gl = null;
+  if (window.GLV && GLV.ok) {
+    try { const G = { eye: new GLV.EyeGL(w.querySelector('[data-l="eyegl"]'), T), sph: new GLV.SphereGL(w.querySelector('[data-l="sph"]'), T), busy: false }; LIFE.gl = G; w.classList.add('gl'); } catch (e) { LIFE.gl = null; }
+  }
+  LIFE.sv = LIFE.gl ? { set: (sp) => LIFE.gl.sph.set(sp), start() {}, stop() {} } : new SphereView(w.querySelector('[data-l="sph"]'));
   return w;
 }
 function lifeOpen() {
@@ -1618,8 +1623,42 @@ function lifeOpen() {
   if (m.parentNode !== slot) slot.appendChild(m);
   MAP.dirty = true; mapFetch();
   LIFE.sv.start();
+  if (LIFE.gl) { LIFE.gl.eye.track = new GLV.Track(); LIFE.gl.sph.track = new GLV.Track(); LIFE.gl.eye.region = null; LIFE.gl.sph.yaw = null; LIFE.lastNow = 0; if (!LIFE.raf) LIFE.raf = requestAnimationFrame(glLoop); }
   lifeDraw();
 }
+// кадр на видеокарте: видимая сцена 60 раз в секунду (requestAnimationFrame сам стоит, пока окно свёрнуто)
+function glLoop(now) {
+  if (!LIFE.open || !LIFE.gl) { LIFE.raf = 0; return; }
+  const G = LIFE.gl, scr = LIFE.wrap.querySelector('[data-l="screen"]');
+  let tags = [];
+  const dt = LIFE.lastNow ? now - LIFE.lastNow : 0; LIFE.lastNow = now;
+  let has = true;
+  if (LIFE.vm !== 'eye') { has = G.sph.render(now); G.sph.gl.timed(dt); tags = G.sph.tags; }
+  const live = G.eye.render(now); G.eye.gl.timed(dt);
+  if (LIFE.vm === 'eye') tags = G.eye.tags;
+  scr.classList.toggle('live', live);
+  scr.classList.toggle('nodata', LIFE.vm === 'eye' ? !live : !has);
+  glTags(tags);
+  LIFE.raf = requestAnimationFrame(glLoop);
+}
+// подписи поверх сцены: постоянные элементы, двигаются сдвигом (без перестройки страницы каждый кадр)
+function glTags(tags) {
+  const box = LIFE.wrap.querySelector('[data-l="tags"]'), scr = LIFE.wrap.querySelector('[data-l="screen"]'); if (!box) return;
+  const w = scr.clientWidth, h = scr.clientHeight;
+  while (box.children.length < tags.length) box.appendChild(document.createElement('span'));
+  [...box.children].forEach((s, i) => {
+    const t = tags[i]; if (!t) { s.style.display = 'none'; return; }
+    s.style.display = ''; if (s.textContent !== t.name) s.textContent = t.name; s.className = t.p ? 'p' : '';
+    s.style.left = '0'; s.style.top = '0'; s.style.transform = `translate(${Math.round(t.x * w)}px, ${Math.round(t.y * h)}px) translate(-50%, -100%)`;
+  });
+}
+// камера 20 раз в секунду, блоки вокруг - когда бот ушёл или прошло 5 с (glfeed.js)
+setInterval(() => {
+  if (!LIFE.open || !LIFE.gl || !selected) return;
+  const G = LIFE.gl, name = selected;
+  T.botCam(name).then((c) => { if (c && name === selected) { G.eye.push(c); G.sph.push(c); } }).catch(() => {});
+  if (!G.busy && G.eye.wantRegion()) { G.busy = true; T.botRegion(name).then((r) => (r && name === selected ? G.eye.setRegion(r) : null)).catch(() => {}).finally(() => { G.busy = false; }); }
+}, 50);
 function lifeClose() {
   if (!LIFE.wrap) return;
   LIFE.open = false;
@@ -1634,7 +1673,7 @@ window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !LIFE.open
 setInterval(() => { if (LIFE.open) mapFetch(); }, 2000);
 // живой вид: кадр раз в ~0,4 с, пока окно открыто
 setInterval(async () => {
-  if (!LIFE.open || !LIFE.wrap || !selected) return;
+  if (!LIFE.open || !LIFE.wrap || !selected || LIFE.gl) return;
   try {
     const f = await T.botEye(selected), img = LIFE.wrap.querySelector('[data-l="eye"]'), src = f && (f.img || f);
     if (src && img) { if (img.src !== src) img.src = src; LIFE.eyeAt = Date.now(); LIFE.tags = (f && f.tags) || []; eyeTags(); }

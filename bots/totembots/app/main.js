@@ -873,6 +873,11 @@ ipcMain.handle('bot-eye', (_e, name) => {
   if (!eyes.has(name)) eyes.set(name, new (require('./eyeview').EyeView)(mcTex));
   return eyes.get(name).frame(l.body);
 });
+// «Жизнь» на видеокарте (glfeed.js): камера 20 раз в секунду, блоки вокруг, текстуры граней
+const glFeed = new (require('./glfeed').GlFeed)(mcTex);
+ipcMain.handle('bot-cam', (_e, name) => { const l = live.get(name); return l && l.body ? glFeed.cam(l.body) : null; });
+ipcMain.handle('bot-region', (_e, name) => { const l = live.get(name); return l && l.body ? glFeed.region(name, l.body) : null; });
+ipcMain.handle('block-tex', (_e, keys) => { if (!mcTex.ready) mcTex.ensure(cfg.mcJar); return glFeed.texs(keys); });
 ipcMain.handle('panel-full', (_e, on) => { panelFull = !!on; layout(); updateStart(); updateOverlay(); return panelFull; });
 ipcMain.handle('view-show', (_e, { mode, site }) => showView(mode, site));
 ipcMain.handle('view-nav', (_e, what) => {
