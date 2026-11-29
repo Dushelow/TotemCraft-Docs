@@ -139,7 +139,7 @@ $('siteTabs').addEventListener('contextmenu', async (e) => {
   // коротко: включить/выключить для ботов (вход остаётся), обновить, настройки; ниже - выйти (вход удаляется)
   const items = [...(S.logged ? [{ id: 'bots', label: S.inOrder ? 'Выключить для ботов' : 'Включить для ботов' }] : []),
     { id: 'reload', label: 'Обновить страницу' }, { id: 'set', label: 'Настройки сайта' }, { sep: true },
-    S.logged ? { id: 'out', label: `Выйти из аккаунта «${acc.label}»`, muted: true } : { id: 'hide', label: 'Убрать из шапки', muted: true }];
+    S.logged ? { id: 'out', label: `Выйти из профиля «${acc.label}»`, muted: true } : { id: 'hide', label: 'Убрать из шапки', muted: true }];
   const r = await popMenu(b, items);
   if (!r) return;
   if (r === 'bots') {
@@ -153,7 +153,7 @@ $('siteTabs').addEventListener('contextmenu', async (e) => {
   // уйти с убранной вкладки на другую вкладку со входом (если она была открыта)
   const away = async () => { if (v.site !== id) return; const next = (st.siteList || []).find((x) => x.id !== id && x.logged); if (next) openSite(next.id, 'work'); else T.startReset(); };
   if (r === 'hide') { st.tabs = (st.tabs || []).filter((x) => x !== id); await T.tabPin({ site: id, on: false }); await away(); paintStrip(); }
-  if (r === 'out' && ask(`Выйти из ${S.name} (аккаунт «${acc.label}»)? Вход будет удалён, вкладка уйдёт из шапки. Вернуть - только войти заново.`))
+  if (r === 'out' && ask(`Выйти из ${S.name} (профиль «${acc.label}»)? Вход будет удалён, вкладка уйдёт из шапки. Вернуть - только войти заново.`))
     act(async () => { await T.accForget({ site: id, id: S.acc || 'main' }); await T.tabPin({ site: id, on: false }); await away(); }, null, `${S.name}: вышли`);
 });
 function openSite(site, mode) { T.viewShow({ mode, site }).then((v) => { st.view = v; paintStrip(); }); }
@@ -164,7 +164,7 @@ T.onKey((id) => {
   goSection('brains'); keyOpen.add(id); brainSig = ''; renderBrainList();
   setTimeout(() => { const row = document.querySelector(`[data-b="${id}"]`); if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' }); const inp = document.querySelector(`[data-key="${id}"]`); if (inp) inp.focus(); }, 80);
 });
-T.onGo((sec) => { const b = document.querySelector(`#nav [data-sec="${sec}"]`); if (b) b.click(); if (sec === 'accounts' && !accAddOpen) $('accAdd').click(); });
+T.onGo((sec) => { const b = document.querySelector(`#nav [data-sec="${sec}"]`); if (b) b.click(); if (sec === 'accounts' && pick.pid === null) newProfile(); });
 // ---------- аккаунты
 const accById = (id) => ((st.accounts || {}).list || []).find((a) => a.id === id) || { id, label: id, color: '#555' };
 const accAv = (a, cls = '') => a.photo ? `<span class="av ${cls}" title="${esc(a.label)}"><img src="${esc(a.photo)}" alt=""></span>` : `<span class="av ${cls}" style="background:${esc(a.color)}" title="${esc(a.label)}">${esc((a.label || '?')[0].toUpperCase())}</span>`;
@@ -175,18 +175,21 @@ function popMenu(el, items, align = 'left') {
   const r = el.getBoundingClientRect();
   return T.popupMenu({ x: align === 'right' ? r.right : r.left, y: r.bottom + 4, items, align });
 }
-// Меню «войти»: аккаунтами, которых на сайте ещё нет (у них свой браузер со входом в Google), или новым аккаунтом.
-// Ничего, кроме «Основного» без входов, - вход сразу, без меню (новичок).
+// Вход на сайт - всегда профилем (29.11, как в Dolphin Anty): у профиля свой браузер и свой способ входа. В меню:
+// профили, которых на сайте ещё нет (войти их способом), и «Новый профиль». Один «Основной» без входов - сразу вход.
+const wayOn = (site, m) => !m || m === 'mail' || ((st.loginWays || {})[site] || []).includes(METHOD_WAY[m]);
+function loginItems(site) {
+  const A = st.accounts || { list: [], sites: {} }, on = (A.sites || {})[site] || [];
+  return A.list.filter((a) => !on.includes(a.id)).map((a) => ({ id: 'login:' + a.id, label: a.label, color: a.color, letter: a.label[0],
+    sub: !a.method ? '' : wayOn(site, a.method) ? `войти через ${METHOD[a.method]}` : `здесь нет входа через ${METHOD[a.method]}` }));
+}
 async function chooseLogin(el, site, align) {
-  const A = st.accounts || { list: [], sites: {} };
-  const on = (A.sites || {})[site] || [];
-  const used = (id) => Object.values(A.sites || {}).filter((arr) => arr.includes(id)).length;
-  const free = A.list.filter((a) => !on.includes(a.id));
-  if (A.list.length === 1 && !used('main') && !on.length) return loginAct(() => T.siteLogin(site, 'main'), el);
-  const items = [...free.map((a) => ({ id: a.id, label: a.label, color: a.color, letter: a.label[0], sub: used(a.id) ? `уже вошёл на ${used(a.id)} ${used(a.id) === 1 ? 'сайте' : 'сайтах'}` : 'ещё нигде не входил' })),
-    ...(free.length ? [{ sep: true }] : []), { id: 'new', label: 'Добавить аккаунт', plus: true }];
-  const id = await popMenu(el, items, align);
-  if (id) loginAct(() => T.siteLogin(site, id), el);
+  const A = st.accounts || { list: [] };
+  if (A.list.length === 1 && !accSites('main').length) return loginAct(() => T.siteLogin(site, 'main'), el);
+  const items = [{ title: `${siteName(site)}: каким профилем войти` }, ...loginItems(site), { sep: true }, { id: 'new', label: 'Новый профиль', plus: true }];
+  const r = await popMenu(el, items, align);
+  if (r === 'new') return newProfile(site);
+  if (r) loginAct(() => T.siteLogin(site, r.split(':')[1]), el);
 }
 function paintAccPill() {
   // всегда на одном месте - полоса не прыгает
@@ -194,23 +197,24 @@ function paintAccPill() {
   if (!st.accounts || !cur.id) return;
   const a = accById(cur.acc), logged = (cur.accs || []).includes(cur.acc);
   const chev = `<span class="chev">${icon('chevron-down', 13)}</span>`;
-  // имя аккаунта прячется в компактном виде и плавно выезжает при наведении и пока открыто меню (как профиль в Chrome)
+  // имя профиля прячется в компактном виде и плавно выезжает при наведении и пока открыто меню (как профиль в Chrome)
   const html = (logged ? accAv(a) : `<span class="av" style="background:var(--surface-2)">${icon('user-plus', 13)}</span>`) + `<span class="pnm">${esc(logged ? a.label : 'Войти')}</span>${chev}`;
   if (pill.dataset.h !== html) { pill.dataset.h = html; pill.innerHTML = html; }
-  pill.title = logged ? `${cur.name}: аккаунт ${a.label}. Сменить или добавить` : `${cur.name}: войти`;
-}$('accPill').onclick = async () => {
+  pill.title = logged ? `${cur.name}: профиль ${a.label}. Сменить или войти другим` : `${cur.name}: войти профилем`;
+}
+$('accPill').onclick = async () => {
   const v = st.view || {}, cur = (st.siteList || []).find((s) => s.id === v.site); if (!cur) return;
-  const accs = cur.accs || [];
-  // всегда своё меню, а не сразу браузер входа (29.11): видно, каким аккаунтом войти, можно передумать
-  const A = st.accounts, free = A.list.filter((a) => !accs.includes(a.id));
-  const items = [...(accs.length ? [{ title: cur.name }] : [{ title: `${cur.name}: войти` }]), ...accs.map((id) => { const a = accById(id); return { id: 'use:' + id, label: a.label, color: a.color, on: id === cur.acc }; }),
-    ...(accs.length ? [{ sep: true }] : []), ...free.map((a) => ({ id: 'login:' + a.id, label: `Войти как ${a.label}`, color: a.color, letter: a.label[0] })), { id: 'login:new', label: 'Добавить аккаунт', plus: true },
-    { sep: true }, { id: 'all', label: 'Управление аккаунтами', muted: true }];
+  const accs = cur.accs || [], other = loginItems(cur.id);
+  // всегда своё меню, а не сразу браузер входа (29.11): видно, каким профилем войти, можно передумать
+  const items = [{ title: cur.name }, ...accs.map((id) => { const a = accById(id); return { id: 'use:' + id, label: a.label, color: a.color, on: id === cur.acc }; }),
+    ...(accs.length && other.length ? [{ sep: true }, { title: 'Войти другим профилем' }] : []), ...other,
+    { id: 'new', label: 'Новый профиль', plus: true }, { sep: true }, { id: 'all', label: 'Все профили', muted: true }];
   $('accPill').classList.add('open');
   const r = await popMenu($('accPill'), items);
   $('accPill').classList.remove('open');
   if (!r) return;
   if (r === 'all') return goSection('accounts');
+  if (r === 'new') return newProfile(cur.id);
   const [k, id] = r.split(':');
   if (k === 'use') act(async () => { await T.accUse({ site: cur.id, id }); await refresh(); });
   if (k === 'login') loginAct(() => T.siteLogin(cur.id, id), null);
@@ -223,120 +227,153 @@ $('moreSites').onclick = async () => {
 };
 function goSection(sec) { const b = document.querySelector(`#nav [data-sec="${sec}"]`); if (b) b.click(); }
 
-// Раздел «Аккаунты» (29.11, макеты А+Б+В): карточки аккаунтов (кто, чем входит, где вошёл), сетка «где вы вошли»
-// (сайты × аккаунты: сколько запасных у сайта на случай лимита) и окно «Добавить аккаунт»: способ входа и сайты подряд.
+// Раздел «Профили» (29.11, как в Dolphin Anty): профиль - свой браузер со своим способом входа (Google, Microsoft,
+// GitHub, Apple или почта на самом сайте) и своими входами на сайты. «Новый профиль» и «Войти на сайты» в карточке -
+// один и тот же список сайтов с галочками и «Выбрать все»; вход проходит отмеченные по очереди. Ниже - сетка
+// «где вы вошли» (сайты × профили: сколько запасных у сайта на случай лимита).
 const METHOD = { google: 'Google', microsoft: 'Microsoft', github: 'GitHub', apple: 'Apple', mail: 'почта' };
 // на каких сайтах способ правда есть - по страницам входа (main.js LOGIN_WAYS, проверено 29.11)
 const METHOD_WAY = { google: 'Google', microsoft: 'Microsoft', github: 'GitHub', apple: 'Apple', mail: 'почта' };
 const methodSites = (m) => (st.siteList || []).filter((s) => ((st.loginWays || {})[s.id] || []).includes(METHOD_WAY[m]));
 const methodSub = (m) => { const l = methodSites(m), n = (st.siteList || []).length; return !l.length ? '' : l.length > 3 ? `${l.length} из ${n} сайтов` : l.map((s) => s.name).join(', '); };
-// свёрнутые карточки аккаунтов и блоки раздела - помнятся в этом окне программы
+// свёрнутые карточки профилей и блоки раздела - помнятся в этом окне программы
 const accFold = new Set(); try { for (const x of JSON.parse(localStorage.getItem('accFold') || '[]')) accFold.add(x); } catch {}
 const saveFold = () => { try { localStorage.setItem('accFold', JSON.stringify([...accFold])); } catch {} };
-let accSig = '', accEdit = '', accDel = '', accAddOpen = false, accAddRun = null, accRm = '', accAddErr = '';   // accRm - «аккаунт|сайт»: спросить «убрать?»
-const accPick = { method: '', sites: null };
+let accSig = '', accEdit = '', accDel = '', accRm = '';   // accRm - «профиль|сайт»: спросить «убрать?»
+// выбор сайтов для входа: pid null - закрыт, '' - новый профиль, иначе - карточка профиля pid
+const pick = { pid: null, name: '', method: '', sites: new Set() };
+let pickRun = null, pickErr = '';
 const siteName = (id) => ((st.siteList || []).find((s) => s.id === id) || {}).name || id;
 const accKey = (site, id) => (id === 'main' ? site : `${site}~${id}`);
-// вход аккаунта на сайте: 'ok' - есть, 'lost' - сайт разлогинил, '' - не входил
+const plural = (n, one, few, many) => (n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many);
+// вход профиля на сайте: 'ok' - есть, 'lost' - сайт разлогинил, '' - не входил
 function accOn(site, id) {
   const A = st.accounts || {}, marked = ((A.sites || {})[site] || []).includes(id), live = (A.live || {})[accKey(site, id)];
   return live === true || (marked && live !== false) ? 'ok' : marked ? 'lost' : '';
 }
 const accSites = (id) => Object.keys((st.accounts || {}).sites || {}).filter((s) => accOn(s, id));
+// сайты, которые можно отметить: есть способ входа профиля и профиль там ещё не вошёл
+const selectable = (pid, m) => (st.siteList || []).map((s) => s.id).filter((id) => wayOn(id, m) && !(pid && accOn(id, pid) === 'ok'));
+function newProfile(site) {
+  if (!pickRun) { Object.assign(pick, { pid: '', name: '', method: '', sites: new Set(site ? [site] : []) }); pickErr = ''; }
+  goSection('accounts'); accSig = ''; renderAccounts();
+}
+function pickList(pid, m) {
+  const rows = (st.siteList || []).map((s) => {
+    const done = !!pid && accOn(s.id, pid) === 'ok', can = wayOn(s.id, m), on = pick.sites.has(s.id);
+    const note = done ? 'уже вошёл' : !can ? `нет входа через ${METHOD[m]}` : '';
+    return `<button class="pitem ${on || done ? 'on' : ''}" role="checkbox" aria-checked="${on || done}" data-s="${s.id}" ${done || !can || pickRun ? 'disabled' : ''}><span class="pbox">${on || done ? icon('check', 12) : ''}</span><span class="grow">${esc(s.name)}</span>${note ? `<span class="pnote">${note}</span>` : ''}</button>`;
+  }).join('');
+  const free = selectable(pid, m), all = free.length > 0 && free.every((id) => pick.sites.has(id));
+  return `<div class="phead"><span>Сайты${pick.sites.size ? `<span class="muted"> · отмечено ${pick.sites.size}</span>` : ''}</span><span class="grow"></span>${free.length ? `<button class="quiet sm" data-a="pall" ${pickRun ? 'disabled' : ''}>${all ? 'Снять все' : 'Выбрать все'}</button>` : ''}</div><div class="plist">${rows}</div>`;
+}
+const pickFoot = (go) => `<div class="aerr" ${pickErr ? '' : 'hidden'}>${esc(pickErr)}</div>${pickRun ? `<div class="aprog">${icon('loader-circle', 14, 'spin')}<span>${esc(pickRun.text)}</span></div>` : ''}
+  <div class="row" style="margin-top:var(--s3)">${pickRun ? '<button class="danger" data-a="pstop">Остановить вход</button>' : `<button class="pri" data-a="pgo">${go}</button><button class="ghost" data-a="pclose">Отмена</button>`}</div>`;
+const goLabel = (n, base) => (n ? `${base} на ${n} ${plural(n, 'сайт', 'сайта', 'сайтов')}` : base);
 function renderAccounts() {
   const A = st.accounts; if (!A) return;
   if ($('sec-accounts').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
-  const sig = JSON.stringify([[...accFold], A, accEdit, accDel, accRm, accAddOpen, accAddRun, accAddErr, accPick.method, accPick.sites && [...accPick.sites], (st.siteList || []).map((s) => s.name)]);
+  const sig = JSON.stringify([[...accFold], A, accEdit, accDel, accRm, pick.pid, pick.method, [...pick.sites], pickRun && pickRun.text, pickErr, st.loginWays, (st.siteList || []).map((s) => s.name)]);
   if (sig === accSig) return;
   accSig = sig;
-  // А: карточки
+  const now = A.loginNow || {};
   $('accList').innerHTML = A.list.map((a) => {
-    const sites = accSites(a.id), lost = sites.filter((s) => accOn(s, a.id) === 'lost');
-    const name = accEdit === a.id ? `<input data-f="accName" value="${esc(a.label)}" aria-label="Имя аккаунта">` : `<div class="nm">${esc(a.label)}</div>`;
-    const now = A.loginNow || {};
+    const sites = accSites(a.id);
+    const name = accEdit === a.id ? `<input data-f="accName" value="${esc(a.label)}" aria-label="Имя профиля">` : `<div class="nm">${esc(a.label)}</div>`;
     const rows = sites.map((s) => {
       const on = accOn(s, a.id), going = now.site === s && now.acc === a.id, ask = accRm === a.id + '|' + s;
-      if (ask) return `<div class="asite ask"><span class="grow">Убрать ${esc(siteName(s))} из аккаунта? Вход на сайте забудется.</span><button class="danger sm" data-a="rmYes" data-site="${s}">Убрать</button><button class="ghost sm" data-a="rmNo">Нет</button></div>`;
+      if (ask) return `<div class="asite ask"><span class="grow">Убрать ${esc(siteName(s))} из профиля? Вход на сайте забудется.</span><button class="danger sm" data-a="rmYes" data-site="${s}">Убрать</button><button class="ghost sm" data-a="rmNo">Нет</button></div>`;
       return `<div class="asite"><span class="dot ${going ? 'warn' : on === 'ok' ? 'ok' : 'bad'}"></span><button class="sname" data-a="open" data-site="${s}" title="Открыть ${esc(siteName(s))} в программе">${esc(siteName(s))}</button>
         <span class="sst ${on === 'lost' && !going ? 'bad' : ''}">${going ? 'входит...' : on === 'ok' ? 'вошёл' : 'вход потерян'}</span><span class="grow"></span>
         ${going ? `<button class="ghost sm" data-a="cancel">Отменить</button>` : on === 'lost' ? `<button class="sm" data-a="relogin" data-site="${s}">Войти снова</button>` : ''}
-        ${going ? '' : `<button class="quiet icon sm" data-a="rm" data-site="${s}" title="Убрать сайт из аккаунта" aria-label="Убрать ${esc(siteName(s))}">${icon('x', 15)}</button>`}</div>`;
+        ${going ? '' : `<button class="quiet icon sm" data-a="rm" data-site="${s}" title="Убрать сайт из профиля" aria-label="Убрать ${esc(siteName(s))}">${icon('x', 15)}</button>`}</div>`;
     }).join('');
-    const newGoing = now.acc === a.id && now.site && !sites.includes(now.site);
-    const fold = accFold.has(a.id), nLost = sites.filter((s) => accOn(s, a.id) === 'lost').length;
-    const sum = !sites.length ? 'ещё нигде не вошёл' : `${sites.length} ${sites.length % 10 === 1 && sites.length % 100 !== 11 ? 'сайт' : sites.length % 10 >= 2 && sites.length % 10 <= 4 && (sites.length % 100 < 12 || sites.length % 100 > 14) ? 'сайта' : 'сайтов'}${nLost ? ` · вход потерян: ${nLost}` : ''}`;
+    const newGoing = now.acc === a.id && now.site && !sites.includes(now.site) && !(pickRun && pick.pid === a.id);
+    const fold = accFold.has(a.id) && pick.pid !== a.id, nLost = sites.filter((s) => accOn(s, a.id) === 'lost').length;
+    const sum = !sites.length ? 'ещё нигде не вошёл' : `${sites.length} ${plural(sites.length, 'сайт', 'сайта', 'сайтов')}${nLost ? ` · вход потерян: ${nLost}` : ''}`;
+    const login = pick.pid === a.id ? `<div class="ppick">${pickList(a.id, a.method)}${pickFoot(goLabel(pick.sites.size, 'Войти'))}</div>`
+      : `<button class="quiet sm addsite" data-a="psites">${icon('plus', 14)}Войти на сайты</button>`;
     return `<div class="acard ${fold ? 'fold' : ''}" data-acc="${esc(a.id)}">
       <div class="ahead" data-a="fold">${accAv(a, 'lg')}<div class="grow">${name}<div class="muted">${esc([a.email && a.email !== a.label ? a.email : '', a.method ? 'вход: ' + (METHOD[a.method] || a.method) : '', fold ? sum : ''].filter(Boolean).join(' · ') || sum)}</div></div>
         <button class="quiet icon sm" data-a="menu" aria-label="Ещё" title="Переименовать, удалить">${icon('ellipsis', 16)}</button>
         <button class="quiet icon sm" data-a="fold" aria-expanded="${!fold}" aria-label="${fold ? 'Развернуть' : 'Свернуть'}" title="${fold ? 'Развернуть' : 'Свернуть'}">${icon(fold ? 'chevron-down' : 'chevron-up', 16)}</button></div>
       ${fold ? '' : `<div class="asites">${rows}${newGoing ? `<div class="asite"><span class="dot warn"></span><span class="sname">${esc(siteName(now.site))}</span><span class="sst">входит...</span><span class="grow"></span><button class="ghost sm" data-a="cancel">Отменить</button></div>` : ''}
-        <button class="quiet sm addsite" data-a="addsite">${icon('plus', 14)}Войти на сайт</button></div>`}
+        ${login}</div>`}
       ${accDel === a.id ? `<div class="row adel"><span class="grow">Удалить «${esc(a.label)}»? Его входы в программе сотрутся.</span><button class="danger sm" data-a="delYes">Удалить</button><button class="ghost sm" data-a="delNo">Отмена</button></div>` : ''}
     </div>`;
   }).join('');
   const inp = $('accList').querySelector('[data-f="accName"]'); if (inp) { inp.focus(); inp.select(); }
-  const now = A.loginNow;
-  $('accBusy').hidden = !now;
-  if (now) $('accBusy').innerHTML = `${icon('loader-circle', 14, 'spin')}<span class="grow">Идёт вход: ${esc(now.site ? siteName(now.site) : METHOD[now.method] || '')}${now.acc ? ' · ' + esc(accById(now.acc).label) : ''}. Завершите его в окне браузера.</span><button class="ghost sm" data-a="cancel">Отменить вход</button>`;
-  // Б: где вы вошли - сайты, где вошёл хоть один аккаунт, × аккаунты
+  // общая строка «идёт вход» - когда вход начат не из списка сайтов (там свой ход входа)
+  $('accBusy').hidden = !A.loginNow || !!pickRun;
+  if (A.loginNow) $('accBusy').innerHTML = `${icon('loader-circle', 14, 'spin')}<span class="grow">Идёт вход: ${esc(now.site ? siteName(now.site) : METHOD[now.method] || '')}${now.acc ? ' · ' + esc(accById(now.acc).label) : ''}. Завершите его в окне браузера.</span><button class="ghost sm" data-a="cancel">Отменить вход</button>`;
+  // где вы вошли - сайты, где вошёл хоть один профиль, × профили
   const used = Object.keys(A.sites || {}).filter((s) => A.list.some((a) => accOn(s, a.id)) && (st.siteList || []).some((x) => x.id === s));
   const rest = (st.siteList || []).length - used.length;
   $('accGrid').innerHTML = !used.length ? '<div class="muted">Ещё ни одного входа.</div>' : `<table class="agrid"><thead><tr><th></th>${A.list.map((a) => `<th title="${esc(a.label)}">${accAv(a)}</th>`).join('')}</tr></thead><tbody>
-    ${used.map((s) => `<tr><td>${esc(siteName(s))}<span class="muted"> ${A.list.filter((a) => accOn(s, a.id) === 'ok').length > 1 ? '· запасных ' + (A.list.filter((a) => accOn(s, a.id) === 'ok').length - 1) : ''}</span></td>${A.list.map((a) => { const on = accOn(s, a.id);
-      return `<td><span class="gcell ${on}" title="${esc(a.label)} · ${esc(siteName(s))}: ${on === 'ok' ? 'вошёл' : on === 'lost' ? 'вход потерян' : 'не входил'}">${on ? icon(on === 'ok' ? 'circle-check' : 'circle-alert', 16) : '<i class="gnone"></i>'}</span></td>`; }).join('')}</tr>`).join('')}
-    </tbody></table>${rest > 0 ? `<div class="muted" style="margin-top:var(--s2)">Ещё ${rest} ${rest % 10 === 1 && rest % 100 !== 11 ? 'сайт' : rest % 10 >= 2 && rest % 10 <= 4 && (rest % 100 < 12 || rest % 100 > 14) ? 'сайта' : 'сайтов'} без входа.</div>` : ''}`;
-  // В: добавить аккаунт
-  $('accAdd').innerHTML = accAddOpen ? icon('x', 14) + 'Закрыть' : icon('plus', 14) + 'Добавить';
-  $('accAddBox').hidden = !accAddOpen;
-  if (accAddOpen) {
-    if (!accPick.sites) accPick.sites = new Set(used.length ? used : ['qwen', 'deepseek']);
-    const all = (st.siteList || []);
+    ${used.map((s) => { const n = A.list.filter((a) => accOn(s, a.id) === 'ok').length; return `<tr><td>${esc(siteName(s))}<span class="muted"> ${n > 1 ? '· запасных ' + (n - 1) : ''}</span></td>${A.list.map((a) => { const on = accOn(s, a.id);
+      return `<td><span class="gcell ${on}" title="${esc(a.label)} · ${esc(siteName(s))}: ${on === 'ok' ? 'вошёл' : on === 'lost' ? 'вход потерян' : 'не входил'}">${on ? icon(on === 'ok' ? 'circle-check' : 'circle-alert', 16) : '<i class="gnone"></i>'}</span></td>`; }).join('')}</tr>`; }).join('')}
+    </tbody></table>${rest > 0 ? `<div class="muted" style="margin-top:var(--s2)">Ещё ${rest} ${plural(rest, 'сайт', 'сайта', 'сайтов')} без входа.</div>` : ''}`;
+  // новый профиль: имя, способ входа, сайты
+  $('accAdd').innerHTML = pick.pid === '' ? icon('x', 14) + 'Закрыть' : icon('plus', 14) + 'Новый профиль';
+  $('accAddBox').hidden = pick.pid !== '';
+  if (pick.pid === '') {
+    const m = pick.method, dis = pickRun ? 'disabled' : '';
     $('accAddBox').innerHTML = `
-      <div class="muted">Чем вы входите на сайты нейросетей</div>
-      <div class="mgrid">${Object.entries(METHOD).map(([k, n]) => `<button class="mbtn ${accPick.method === k ? 'on' : ''} ${k === 'mail' ? 'wide' : ''}" data-m="${k}" ${accAddRun ? 'disabled' : ''}><span>${k === 'mail' ? 'Почта и пароль на самом сайте' : n}</span><span class="msub">${esc(methodSub(k))}</span></button>`).join('')}</div>
-      <div class="muted" style="margin-top:var(--s3)">Сразу войти этим аккаунтом на сайты${accPick.method === 'mail' ? '' : ' (можно позже)'}</div>
-      <div class="achips">${all.filter((s) => !accPick.method || methodSites(accPick.method).some((x) => x.id === s.id)).map((s) => `<button class="schip pick ${accPick.sites.has(s.id) ? 'on' : ''}" data-s="${s.id}" ${accAddRun ? 'disabled' : ''}>${accPick.sites.has(s.id) ? icon('check', 12) : ''}${esc(s.name)}</button>`).join('')}</div>
-      <div class="aerr" id="accAddErr" ${accAddErr ? '' : 'hidden'}>${esc(accAddErr)}</div>
-      ${accAddRun ? `<div class="aprog">${icon('loader-circle', 14, 'spin')}<span>${esc(accAddRun.text)}</span></div>` : ''}
-      <div class="row" style="margin-top:var(--s3)">${accAddRun ? `<button class="danger" data-a="addCancel">Отменить вход</button>` : `<button class="pri" data-a="addGo">Добавить аккаунт</button><button class="ghost" data-a="addClose">Отмена</button>`}</div>`;
+      <label>Имя профиля</label><input data-f="pname" value="${esc(pick.name)}" ${dis} placeholder="${!m || m === 'mail' ? `Профиль ${A.list.length + 1}` : `не задано - будет почта или ник из ${METHOD[m]}`}" aria-label="Имя профиля">
+      <label>Чем входить на сайты</label>
+      <div class="mgrid">${Object.entries(METHOD).map(([k, n]) => `<button class="mbtn ${m === k ? 'on' : ''} ${k === 'mail' ? 'wide' : ''}" data-m="${k}" ${dis}><span>${k === 'mail' ? 'Почта и пароль на самом сайте' : n}</span><span class="msub">${esc(methodSub(k))}</span></button>`).join('')}</div>
+      ${m ? pickList('', m) : ''}
+      ${pickFoot(m === 'mail' ? goLabel(pick.sites.size, 'Войти') : 'Создать профиль' + (pick.sites.size ? ` и войти на ${pick.sites.size} ${plural(pick.sites.size, 'сайт', 'сайта', 'сайтов')}` : ''))}`;
   }
 }
-$('accAdd').onclick = () => { if (accAddRun) return; accAddOpen = !accAddOpen; accAddErr = ''; if (accAddOpen) { accPick.method = ''; accPick.sites = null; } accSig = ''; renderAccounts(); };
-$('accAddBox').addEventListener('click', (e) => {
+$('accAdd').onclick = () => { if (pickRun) return; if (pick.pid === '') { pick.pid = null; accSig = ''; renderAccounts(); } else newProfile(); };
+$('accAddBox').addEventListener('input', (e) => { if (e.target.dataset.f === 'pname') pick.name = e.target.value; });
+// список сайтов и кнопки входа - общие для нового профиля и карточки
+function pickClick(e) {
   const m = e.target.closest('[data-m]'), s = e.target.closest('[data-s]'), b = e.target.closest('[data-a]');
+  const re = () => { pickErr = ''; accSig = ''; renderAccounts(); };
+  if (pickRun && !(b && b.dataset.a === 'pstop')) return !!(m || s || b && /^p/.test(b.dataset.a));
   // выбрали способ - сайты без него из выбора убираются (на них этим способом не войти)
-  if (m && !accAddRun) { accPick.method = m.dataset.m; const ok = new Set(methodSites(accPick.method).map((s) => s.id)); for (const id of [...accPick.sites]) if (!ok.has(id)) accPick.sites.delete(id); accAddErr = ''; accSig = ''; renderAccounts(); }
-  if (s && !accAddRun) { accPick.sites.has(s.dataset.s) ? accPick.sites.delete(s.dataset.s) : accPick.sites.add(s.dataset.s); accAddErr = ''; accSig = ''; renderAccounts(); }
-  if (!b) return;
-  if (b.dataset.a === 'addClose') { accAddOpen = false; accSig = ''; renderAccounts(); }
-  if (b.dataset.a === 'addCancel') { accAddRun.stop = true; T.loginCancel(); }
-  if (b.dataset.a === 'addGo') addAccount();
-});
-// добавить: вход в сервис (Google ...) в браузере нового аккаунта, потом на отмеченные сайты по очереди
-async function addAccount() {
-  const err = (t) => { accAddErr = t; accSig = ''; renderAccounts(); };
-  const m = accPick.method, sites = (st.siteList || []).map((s) => s.id).filter((id) => accPick.sites.has(id));
-  if (!m) return err('Выберите, чем вы входите');
-  if (m === 'mail' && !sites.length) return err('Отметьте хотя бы один сайт: войдёте на нём почтой и паролем');
-  const run = accAddRun = { text: '', stop: false }, step = (t) => { run.text = t; accSig = ''; renderAccounts(); };
-  let id = '', okN = 0;
+  if (m) { pick.method = m.dataset.m; for (const id of [...pick.sites]) if (!wayOn(id, pick.method)) pick.sites.delete(id); re(); return true; }
+  if (s) { pick.sites.has(s.dataset.s) ? pick.sites.delete(s.dataset.s) : pick.sites.add(s.dataset.s); re(); return true; }
+  if (!b) return false;
+  const pm = pick.pid === '' ? pick.method : (accById(pick.pid).method || '');
+  if (b.dataset.a === 'pall') { const free = selectable(pick.pid, pm); if (free.every((id) => pick.sites.has(id))) pick.sites.clear(); else free.forEach((id) => pick.sites.add(id)); re(); return true; }
+  if (b.dataset.a === 'pclose') { pick.pid = null; re(); return true; }
+  if (b.dataset.a === 'pstop') { pickRun.stop = true; T.loginCancel(); return true; }
+  if (b.dataset.a === 'pgo') { runPick(); return true; }
+  return false;
+}
+$('accAddBox').addEventListener('click', pickClick);
+// вход: новый профиль - сначала вход в его сервис (Google ...) в его браузере, потом отмеченные сайты по очереди
+async function runPick() {
+  const pid = pick.pid, isNew = pid === '';
+  const err = (t) => { pickErr = t; accSig = ''; renderAccounts(); };
+  const m = isNew ? pick.method : (accById(pid).method || '');
+  const sites = selectable(pid, m).filter((id) => pick.sites.has(id)), label = pick.name.trim();
+  if (isNew && !m) return err('Выберите, чем входить');
+  if ((!isNew || m === 'mail') && !sites.length) return err(m === 'mail' ? 'Отметьте хотя бы один сайт: на нём войдёте почтой и паролем' : 'Отметьте сайты');
+  const run = pickRun = { text: '', stop: false }, step = (t) => { run.text = t; accSig = ''; renderAccounts(); };
+  let id = isNew ? '' : pid, okN = 0;
+  pickErr = '';
   try {
-    if (m !== 'mail') {
+    if (isNew && m !== 'mail') {
       step(`Войдите в ${METHOD[m]} в открывшемся окне браузера`);
-      const r = await T.accCreate(m);
-      if (!r || !r.ok) { step(''); accAddRun = null; accSig = ''; renderAccounts(); return err(r && r.error ? 'Аккаунт не добавлен: ' + r.error : 'Аккаунт не добавлен'); }
+      const r = await T.accCreate({ method: m, label });
+      if (!r || !r.ok) { pickRun = null; return err(r && r.error ? 'Профиль не создан: ' + r.error : 'Профиль не создан'); }
       id = r.id;
     }
     for (const [i, s] of sites.entries()) {
       if (run.stop) break;
-      step(`Сайт ${i + 1} из ${sites.length}: войдите в ${siteName(s)}${m === 'mail' ? '' : ` - «Продолжить с ${METHOD[m]}»`}`);
+      step(`Сайт ${i + 1} из ${sites.length}: ${siteName(s)}${m && m !== 'mail' ? ` - нажмите на сайте «Продолжить с ${METHOD[m]}»` : ' - войдите на сайте'}`);
       const r = await T.siteLogin(s, id || 'new', m);
-      if (r && r.ok) { okN++; if (!id) id = r.id; }
+      if (r && r.ok) { okN++; if (!id) { id = r.id; if (label) await T.accRename({ id, label }); } }
     }
-  } finally { accAddRun = null; }
-  accAddOpen = !id && !run.stop; accSig = ''; renderAccounts();
-  if (id) toast(sites.length ? `Аккаунт добавлен, вошёл на ${okN} из ${sites.length} ${sites.length === 1 ? 'сайта' : 'сайтов'}` : 'Аккаунт добавлен', okN === sites.length ? 'ok' : 'warn');
-  else if (!run.stop) err('Аккаунт не добавлен: ни на одном сайте вход не получился');
+  } finally { pickRun = null; }
+  if (isNew && !id) return err(run.stop ? '' : 'Профиль не создан: ни на одном сайте вход не получился');
+  pick.pid = null; accSig = ''; renderAccounts();
+  const tail = sites.length ? `вошёл на ${okN} из ${sites.length} ${plural(sites.length, 'сайта', 'сайтов', 'сайтов')}` : '';
+  toast(isNew ? 'Профиль создан' + (tail ? ', ' + tail : '') : tail[0].toUpperCase() + tail.slice(1), okN === sites.length ? 'ok' : 'warn');
 }
 $('accList').addEventListener('keydown', (e) => {
   if (e.target.dataset.f !== 'accName') return;
@@ -347,28 +384,25 @@ $('accList').addEventListener('keydown', (e) => {
 $('accList').addEventListener('focusout', (e) => { if (e.target.dataset.f === 'accName' && accEdit) { const id = accEdit, label = e.target.value.trim(); accEdit = ''; accSig = ''; if (label) act(() => T.accRename({ id, label }), null, 'сохранено'); else renderAccounts(); } });
 $('accList').addEventListener('click', async (e) => {
   const card = e.target.closest('[data-acc]'); if (!card || e.target.closest('input')) return;
+  if (e.target.closest('.ppick') && pickClick(e)) return;
   const t = e.target.closest('button') || e.target.closest('[data-a=fold]'); if (!t) return;
   const id = card.dataset.acc, a = t.dataset.a, site = t.dataset.site;
   const re = () => { accSig = ''; renderAccounts(); };
   if (a === 'fold') { accFold.has(id) ? accFold.delete(id) : accFold.add(id); saveFold(); return re(); }
   if (a === 'menu') {
-    const r = await popMenu(t, [{ id: 'rename', label: 'Переименовать' }, ...(id !== 'main' ? [{ id: 'del', label: 'Удалить аккаунт', muted: true }] : [])], 'right');
+    const r = await popMenu(t, [{ id: 'rename', label: 'Переименовать' }, ...(id !== 'main' ? [{ id: 'del', label: 'Удалить профиль', muted: true }] : [])], 'right');
     if (r === 'rename') { accEdit = id; re(); }
     if (r === 'del') { accDel = id; re(); }
   }
   if (a === 'delNo') { accDel = ''; re(); }
-  if (a === 'delYes') act(async () => { await T.accRemove(id); accDel = ''; }, t, 'аккаунт удалён');
+  if (a === 'delYes') act(async () => { await T.accRemove(id); accDel = ''; }, t, 'профиль удалён');
   if (a === 'open') { await T.accUse({ site, id }); openSite(site, 'work'); }
   if (a === 'relogin') loginAct(() => T.siteLogin(site, id), t);
   if (a === 'cancel') T.loginCancel();
   if (a === 'rm') { accRm = id + '|' + site; re(); }
   if (a === 'rmNo') { accRm = ''; re(); }
   if (a === 'rmYes') act(async () => { await T.accForget({ site, id }); accRm = ''; }, t, `${siteName(site)} убран`);
-  if (a === 'addsite') {
-    const have = accSites(id);
-    const s = await popMenu(t, (st.siteList || []).filter((x) => !have.includes(x.id)).map((x) => ({ id: x.id, label: x.name })));
-    if (s) act(() => T.siteLogin(s, id), null);
-  }
+  if (a === 'psites' && !pickRun) { Object.assign(pick, { pid: id, name: '', method: '', sites: new Set() }); pickErr = ''; re(); }
 });
 function paintGridFold() { const f = accFold.has('#grid'); $('accGrid').hidden = f; $('gridFold').setAttribute('aria-expanded', !f); $('gridFold').querySelector('.fchev').innerHTML = icon(f ? 'chevron-down' : 'chevron-up', 16); }
 $('gridFold').onclick = () => { accFold.has('#grid') ? accFold.delete('#grid') : accFold.add('#grid'); saveFold(); paintGridFold(); };
@@ -608,7 +642,7 @@ function botCard(b) {
       : prov === 'elevenlabs' ? (elevenList || []).map((x) => [x.id, x.name]) : (V.cloud || {})[prov] ? Object.entries(V.cloud[prov].voices || {}) : [];
     body = `
     <label>Когда сайт упёрся в лимит</label>
-    <div class="seg">${[['', 'Как в «Аккаунтах»'], ['account', 'Другой аккаунт'], ['site', 'Другой сайт']].map(([v, t]) => `<button data-a="limit" data-v="${v}" class="${(b.limitPolicy || '') === v ? 'on' : ''}">${t}</button>`).join('')}</div>
+    <div class="seg">${[['', 'Как в «Профилях»'], ['account', 'Другой профиль'], ['site', 'Другой сайт']].map(([v, t]) => `<button data-a="limit" data-v="${v}" class="${(b.limitPolicy || '') === v ? 'on' : ''}">${t}</button>`).join('')}</div>
     <label>Голос этого бота</label>
     <div class="row"><select data-f="vprov" class="grow">${PROV.map(([v, t]) => `<option value="${v}" ${v === prov ? 'selected' : ''}>${t}</option>`).join('')}</select>
       ${voices.length ? `<select data-f="vname" class="grow">${voices.map(([v, t]) => `<option value="${esc(v)}" ${v === bv.voice ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` : ''}</div>
@@ -953,7 +987,7 @@ for (const L of ['brainList', 'keyList']) $(L).addEventListener('pointerdown', (
 async function siteMenu(el, id) {
   const sObj = (st.siteList || []).find((x) => x.id === id) || {};
   const items = [{ id: 'set', label: siteOpen.has(id) ? 'Скрыть настройки сайта' : 'Настройки сайта' },
-    ...(sObj.logged ? [{ id: 'more', label: 'Добавить аккаунт' }] : [])];
+    ...(sObj.logged ? [{ id: 'more', label: 'Войти другим профилем' }] : [])];
   const r = await popMenu(el, items, 'right');
   if (r === 'set') { siteOpen.has(id) ? siteOpen.delete(id) : siteOpen.add(id); brainSig = ''; renderBrainList(); }
   if (r === 'more') chooseLogin(el, id, 'right');

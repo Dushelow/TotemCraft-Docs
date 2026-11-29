@@ -146,6 +146,19 @@
   .mgrid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); margin-top: var(--s2); }
   .mbtn { flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; height: auto; min-height: 44px; padding: 6px 12px; background: var(--panel); text-align: left; }
   .mbtn .msub { font-size: 11px; font-weight: 400; color: var(--text-3); } .mbtn .msub:empty { display: none; }
+  /* список сайтов с галочками: новый профиль и «Войти на сайты» в карточке (29.11) */
+  .phead { display: flex; align-items: center; gap: var(--s2); margin-top: var(--s3); font-size: var(--f-sm); font-weight: 500; }
+  .plist { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 4px; margin-top: var(--s2); }
+  .pitem { justify-content: flex-start; gap: 8px; min-height: 34px; height: auto; padding: 4px 10px; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--line); font-weight: 400; text-align: left; }
+  .pitem.on { border-color: var(--acc); background: var(--acc-soft); }
+  .pitem:disabled { opacity: 1; cursor: default; color: var(--text-3); background: transparent; }
+  .pitem.on:disabled { color: var(--text-2); background: transparent; border-color: var(--line); }
+  .pbox { width: 16px; height: 16px; flex: none; display: grid; place-items: center; border-radius: 4px; border: 1.5px solid var(--line-2); color: var(--acc-text); }
+  .pitem.on .pbox { border-color: var(--acc); background: var(--acc); color: #fff; }
+  .pitem.on:disabled .pbox { background: var(--surface-2); border-color: var(--line-2); color: var(--text-2); }
+  .pnote { flex-basis: 100%; padding-left: 24px; font-size: 11px; color: var(--text-3); }
+  .ppick { margin-top: var(--s2); padding-top: var(--s2); border-top: 1px solid var(--line); }
+  .addbox > label:first-child { margin-top: 0; }
   .mbtn.wide { grid-column: span 2; }
   .mbtn.on { border-color: var(--acc); color: var(--acc-text); box-shadow: inset 0 0 0 1px var(--acc); }
   .addbox .schip { background: var(--panel); }
@@ -541,7 +554,7 @@
     <div class="seg" id="modeSeg" title="«Бот» - окно бота, «Вы» - ваше окно этого сайта">
       <button data-mode="work"><i data-i="bot" data-s="14"></i>Бот</button><button data-mode="mine"><i data-i="user" data-s="14"></i>Вы</button>
     </div>
-    <button id="accPill" class="accpill" title="Каким аккаунтом открыт этот сайт"></button>
+    <button id="accPill" class="accpill" title="Каким профилем открыт этот сайт"></button>
     <button id="tabsLeft" class="quiet icon tabarr" aria-label="Листать сайты влево" title="Листать влево"><i data-i="chevron-left" data-s="16"></i></button>
     <div id="siteTabs"></div>
     <button id="tabsRight" class="quiet icon tabarr" aria-label="Листать сайты вправо" title="Листать вправо"><i data-i="chevron-right" data-s="16"></i></button>
@@ -570,7 +583,7 @@
     <nav id="nav">
       <button data-sec="bots" class="on"><i data-i="bot"></i>Боты</button>
       <button data-sec="brains"><i data-i="brain"></i>Нейросети<span class="badge" id="brainsBadge" style="display:none"></span></button>
-      <button data-sec="accounts"><i data-i="users"></i>Аккаунты</button>
+      <button data-sec="accounts"><i data-i="users"></i>Профили</button>
       <button data-sec="voice"><i data-i="audio-lines"></i>Голос</button>
       <button data-sec="settings" class="icon" title="Настройки" aria-label="Настройки"><i data-i="settings"></i></button>
     </nav>
@@ -609,7 +622,7 @@
           <button id="pinModelRe" class="quiet icon sm" title="Спросить у сервиса список моделей заново" aria-label="Обновить список"><i data-i="rotate-cw" data-s="14"></i></button></div></div>
         <label class="chk" id="pinOnlyRow" title="Не переходить на другие нейросети, даже при лимите"><input type="checkbox" id="pinOnly">Только эта нейросеть</label>
         <p class="muted" id="pinModelNote" style="margin:4px 0 0"></p><p id="pinLead" hidden></p>
-        <div class="setrow"><span>При лимите</span><div class="seg nowrap" id="limitSeg"><button data-v="account">Другой аккаунт</button><button data-v="site">Другой сайт</button></div></div>
+        <div class="setrow"><span>При лимите</span><div class="seg nowrap" id="limitSeg"><button data-v="account">Другой профиль</button><button data-v="site">Другой сайт</button></div></div>
         <div class="setrow"><span>Сначала спрашивать</span><div class="seg nowrap" id="firstSeg"><button data-v="sites">Сайты</button><button data-v="keys">По ключу</button></div></div>
         <div id="brainsNow" class="muted" style="margin-top:var(--s2)"></div>
       </div>
@@ -646,7 +659,7 @@
     <!-- АККАУНТЫ -->
     <section id="sec-accounts">
       <div class="card">
-        <h2><i data-i="users"></i>Аккаунты<span class="grow"></span><button id="accAdd" class="sm"></button></h2>
+        <h2><i data-i="users"></i>Профили<span class="grow"></span><button id="accAdd" class="sm"></button></h2>
         <div id="accBusy" class="abusy" hidden></div>
         <div id="accAddBox" class="addbox" hidden></div>
         <div id="accList"></div>

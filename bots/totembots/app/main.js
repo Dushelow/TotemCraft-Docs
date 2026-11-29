@@ -521,10 +521,10 @@ async function photoData(url) { try { const r = await require('electron').net.fe
 ipcMain.handle('acc-create-google', async () => createAcc('google'));
 // добавить аккаунт через сервис входа (Google, Microsoft, GitHub, Apple): браузер нового аккаунта на его странице;
 // вошли - аккаунт есть (имя - почта или ник, если сервис его показал), нет - аккаунта нет
-ipcMain.handle('acc-create', async (_e, method) => createAcc(method));
-async function createAcc(method) {
+ipcMain.handle('acc-create', async (_e, a) => (a && typeof a === 'object' ? createAcc(a.method, a.label) : createAcc(a)));   // { method, label } - профиль с именем
+async function createAcc(method, label = '') {
   if (!['google', 'microsoft', 'github', 'apple'].includes(method)) return { ok: false, error: 'нет такого способа входа' };
-  const a = accounts.add();
+  const a = accounts.add(String(label || '').trim().slice(0, 60));
   loginNow = { method, acc: '', at: Date.now() };
   // в журнал входов тоже (logs/login.log): раньше добавление аккаунта туда не писалось - разбирать было нечего
   const status = (t) => { loginStatus(t); try { fs.mkdirSync(path.join(LOCAL, 'logs'), { recursive: true }); fs.appendFileSync(path.join(LOCAL, 'logs', 'login.log'), new Date().toISOString() + ` [аккаунт ${method}] ` + t + String.fromCharCode(10)); } catch {} };
@@ -532,9 +532,9 @@ async function createAcc(method) {
     const { google, who } = await loginViaChrome(accounts.profileDir(a.id), status, method, { keep: true });
     if (method === 'google') for (const g of google || []) if (g.photo) g.photoData = await photoData(g.photo);
     accounts.confirm(a.id, method === 'google' ? google : [], { method, who });
-    status('Готово: аккаунт ' + accounts.get(a.id).label + ' добавлен');
+    status('Готово: профиль ' + accounts.get(a.id).label + ' создан');
     return { ok: true, id: a.id };
-  } catch (e) { dropAccount(a.id); status('Аккаунт не добавлен: ' + e.message); return { ok: false, error: e.message }; }
+  } catch (e) { dropAccount(a.id); status('Профиль не создан: ' + e.message); return { ok: false, error: e.message }; }
   finally { loginNow = null; }
 }
 ipcMain.handle('login-cancel', () => cancelLogin());

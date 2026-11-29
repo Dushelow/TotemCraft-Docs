@@ -37,12 +37,12 @@ class Accounts {
   list() { return this.cfg().accounts.filter((a) => !a.draft); }
   get(id) { return this.cfg().accounts.find((a) => a.id === id) || null; }
 
-  /** Новый аккаунт: имя - «Аккаунт N», после входа в Google станет его почтой (если не переименован). */
+  /** Новый профиль: имя - «Профиль N», после входа в Google станет его почтой (если не переименован). */
   add(label) {
     const c = this.cfg();
     let n = c.accounts.filter((a) => !a.draft).length + 1, id;
     do { id = 'a' + Math.random().toString(36).slice(2, 8); } while (this.get(id));
-    const a = { id, label: label || `Аккаунт ${n}`, color: COLORS[(c.accounts.length) % COLORS.length], auto: !label, draft: true };
+    const a = { id, label: label || `Профиль ${n}`, color: COLORS[(c.accounts.length) % COLORS.length], auto: !label, draft: true };
     c.accounts.push(a); this.save();
     return a;
   }
