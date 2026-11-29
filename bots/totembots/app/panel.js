@@ -582,7 +582,7 @@ function botCard(b) {
       <button data-a="newpass" class="sm">${icon('key-round', 14)}Новый пароль</button><button data-a="probe" class="sm" title="зайти и сразу выйти: проверить пароль и доступ">${icon('log-in', 14)}Проверить вход</button></div>
     <div class="row" style="margin-top:var(--s3)"><span class="muted grow">${esc(b.probe || '')}</span><button data-a="remove" class="danger sm">${icon('trash-2', 14)}Удалить бота</button></div>`;
   return `<div class="card bot sel" data-name="${esc(b.name)}">${head}${stats}${health}${errand}
-    <div class="tabsw"><button class="tarr" data-a="tabsL" aria-label="Вкладки левее" title="Левее">${icon('chevron-left', 16)}</button><div class="tabs2">${TABS.map(([k, t, ic]) => `<button data-a="tab" data-v="${k}" class="${k === tab ? 'on' : ''}">${t}</button>`).join('')}</div><button class="tarr" data-a="tabsR" aria-label="Вкладки правее" title="Правее">${icon('chevron-right', 16)}</button></div>${body}</div>`;
+    <div class="tabsw ${TABS_ST.fits ? 'fits' : ''}"><button class="tarr" data-a="tabsL" aria-label="Вкладки левее" title="Левее" ${TABS_ST.l ? '' : 'disabled'}>${icon('chevron-left', 16)}</button><div class="tabs2 ${TABS_ST.l ? 'more-l' : ''} ${TABS_ST.r ? 'more-r' : ''}">${TABS.map(([k, t, ic]) => `<button data-a="tab" data-v="${k}" class="${k === tab ? 'on' : ''}">${t}</button>`).join('')}</div><button class="tarr" data-a="tabsR" aria-label="Вкладки правее" title="Правее" ${TABS_ST.r ? '' : 'disabled'}>${icon('chevron-right', 16)}</button></div>${body}</div>`;
 }
 
 let lastHtml = '';
@@ -668,15 +668,19 @@ $('bots').addEventListener('input', (e) => { if (e.target.dataset.f === 'fd') { 
 $('bots').addEventListener('change', (e) => {
   if (e.target.dataset.f === 'aliases') { const name = e.target.closest('.bot').dataset.name; act(async () => { await T.botChatMode({ name, aliases: e.target.value }); lastHtml = ''; }, null, 'прозвища сохранены'); return; } if (e.target.dataset.f === 'fd') { const name = e.target.closest('.bot').dataset.name; e.target.blur(); act(async () => { await T.botFollowDist({ name, dist: +e.target.value }); lastHtml = ''; }); } });
 // вкладки бота: колёсико листает, выбранная видна, край затухает, если дальше есть ещё
+// стрелки и прокрутка вкладок помнятся между перерисовками карточки: при смене вкладки карточка рисуется заново,
+// и стрелки сначала выходили яркими, а через миг гасли - мелькали (29.11)
+const TABS_ST = { fits: true, l: false, r: false, left: 0 };
 function tabs2Fade(t) {
   const l = t.scrollLeft > 2, r = t.scrollLeft + t.clientWidth < t.scrollWidth - 2, w = t.parentElement;
   t.classList.toggle('more-l', l); t.classList.toggle('more-r', r);
   // стрелки - только когда вкладки не помещаются; у края - неактивна
+  Object.assign(TABS_ST, { fits: !l && !r, l, r, left: t.scrollLeft });
   if (w && w.classList.contains('tabsw')) { w.classList.toggle('fits', !l && !r); const [a, b] = w.querySelectorAll('.tarr'); a.disabled = !l; b.disabled = !r; }
 }
 $('bots').addEventListener('wheel', (e) => { const t = e.target.closest('.tabs2'); if (t && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); t.scrollBy({ left: e.deltaY }); tabs2Fade(t); } }, { passive: false });
 $('bots').addEventListener('scroll', (e) => { if (e.target.classList && e.target.classList.contains('tabs2')) tabs2Fade(e.target); }, true);
-new MutationObserver(() => { const t = $('bots').querySelector('.tabs2'); if (t && !t.dataset.f) { t.dataset.f = 1; const on = t.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); tabs2Fade(t); } }).observe($('bots'), { childList: true, subtree: true });
+new MutationObserver(() => { const t = $('bots').querySelector('.tabs2'); if (t && !t.dataset.f) { t.dataset.f = 1; t.scrollLeft = TABS_ST.left; const on = t.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); tabs2Fade(t); } }).observe($('bots'), { childList: true, subtree: true });
 // свой голос бота: способ и голос; смена способа - голос по умолчанию у этого способа
 $('bots').addEventListener('change', (e) => {
   const f = e.target.dataset.f; if (f !== 'vprov' && f !== 'vname') return;
