@@ -195,7 +195,7 @@ function stateForPanel() {
       active: cfg.activeAcc || {}, limitPolicy: accounts.limitPolicy(),
       // вход на сайте по аккаунтам: true - есть, false - потерян (сайт разлогинил), нет ключа - ещё не проверяли
       live: Object.fromEntries(Object.entries(siteLogged).filter(([, v]) => v !== undefined)), loginNow } : null,
-    view, start: startOn,
+    view, start: startOn, tabs: cfg.tabs || [],
     brains: { order: (cfg.brains && cfg.brains.order) || ['qwen', 'deepseekweb', 'kimiweb', 'glmweb', 'mistralweb', 'grokweb', 'chatgptweb', 'geminiweb', 'copilotweb', 'gemini', 'groq', 'openrouter', 'deepseek'], has: Object.fromEntries(Object.keys(PRESETS).map((k) => [k, !!((cfg.brains || {}).keys || {})[k]])),
       models: Object.fromEntries(Object.entries(PRESETS).map(([k, p]) => [k, ((cfg.brains || {}).models || {})[k] || p.model])), presets: PRESETS,
       pin: (cfg.brains || {}).pin || '', pinOnly: !!(cfg.brains || {}).pinOnly, keysFirst: !!(cfg.brains || {}).keysFirst, pinModel: pinModel((cfg.brains || {}).pin),
@@ -384,6 +384,8 @@ function updateStart() {
 }
 // выбрали сайт - открыть его, на нём окно входа; «Позже» - обычный вид
 ipcMain.handle('start-pick', (_e, site) => { startSkip = true; startOn = false; showView('work', site); layout(); updateOverlay().catch(() => {}); return true; });
+// вкладки, добавленные «+»: держатся в шапке и без входа, пока их не убрали (29.11)
+ipcMain.handle('tab-pin', (_e, { site, on }) => { const t = new Set(cfg.tabs || []); if (on) t.add(String(site)); else t.delete(String(site)); cfg.tabs = [...t].filter((s) => siteOf(s)); saveCfg(); return cfg.tabs; });
 ipcMain.handle('start-reset', () => { startSkip = false; updateStart(); return startOn; });   // убрали последнюю вкладку, входов нет - снова стартовый экран
 ipcMain.handle('start-skip', () => { startSkip = true; updateStart(); return true; });
 ipcMain.handle('start-go', (_e, sec) => { try { win.webContents.send('panel-go', String(sec)); } catch {} return true; });
@@ -541,6 +543,9 @@ function myView(site, a) {
 function viewOf(mode, site) { return mode === 'mine' ? myView(site) : site === 'qwen' ? qwenView(accOf('qwen')) : webView(site); }
 function showView(mode, site) {
   if (!siteOf(site)) site = 'qwen';
+  // открыли сайт сами (вкладка, «+», «Открыть») - стартовый экран уходит, на сайте без входа - окно входа (29.11:
+  // сайт из «+» ложился поверх стартового экрана голым, окно входа не показывалось - можно было войти прямо в сайте)
+  if (startOn) { startSkip = true; startOn = false; layout(); }
   mode = mode === 'mine' ? 'mine' : 'work';
   // та же вкладка ещё раз (нажимают подряд) - ничего не трогать: раньше окно входа пряталось и показывалось
   // заново, и мерцало всё (28.11)
@@ -972,7 +977,9 @@ ipcMain.handle('brains-save', (_e, v) => {
     if (key === '-') delete b.keys[k]; else if (key) b.keys[k] = key;   // пусто - оставить прежний, «-» - удалить
     const m = String((v.models || {})[k] || '').trim(); if (m && m !== PRESETS[k].model) b.models[k] = m; else if (m) delete b.models[k];
   }
-  const ord = String(v.order || '').split(/[\s,>]+/).map((x) => x.trim().toLowerCase()).filter((x) => x === 'qwen' || (/web$/.test(x) && SITES[x.replace(/web$/, '')]) || PRESETS[x]);
+  // «-id» - выключенная, но стоит на своём месте в порядке (панель, 29.11); роутер её пропускает
+  const okId = (x) => x === 'qwen' || (/web$/.test(x) && SITES[x.replace(/web$/, '')]) || PRESETS[x];
+  const ord = String(v.order || '').split(/[\s,>]+/).map((x) => x.trim().toLowerCase()).filter((x) => okId(x.replace(/^-/, '')));
   if (ord.length) b.order = [...new Set(ord)];
   if ('keysFirst' in v) b.keysFirst = !!v.keysFirst;   // «Сначала спрашивать: по ключу» (панель, 29.11)
   saveCfg();

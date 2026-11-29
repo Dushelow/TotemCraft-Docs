@@ -53,8 +53,8 @@
   .danger-zone { border-color: rgba(240,87,92,.35); }
   /* единый список нейросетей: перетаскивание, выключатель, статус, одна кнопка и «…» */
   .brow { display: flex; align-items: center; gap: var(--s2); min-height: 48px; padding: 6px 4px 6px 0; border-top: 1px solid var(--line); background: var(--panel); user-select: none; }
-  .brow[data-on="1"] { cursor: grab; touch-action: none; }
-  .brow[data-on="1"]:hover { background: var(--surface-2); border-radius: var(--r1); }
+  .blist .brow { cursor: grab; touch-action: none; }
+  .blist .brow:hover { background: var(--surface-2); border-radius: var(--r1); }
   .brow button { cursor: pointer; }
   .brow:first-child { border-top: 0; }
   .brow.off .bn { color: var(--text-3); }
@@ -225,8 +225,9 @@
   .vtools { display: inline-flex; gap: 2px; margin: -4px -4px -4px 0; }
   .vt { position: relative; width: 26px; height: 26px; padding: 0; color: var(--text-3); border-radius: var(--r1); }
   .vt:hover { color: var(--text-1); background: var(--surface-2); }
-  .vt.on { color: var(--acc); }
-  .vt.on::after { content: ''; position: absolute; top: 4px; right: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--acc); }
+  .vt.on { color: var(--acc); width: auto; padding: 0 8px 0 6px; gap: 4px; font-size: var(--f-xs); font-weight: 500; background: var(--acc-soft); }
+  .fempty { padding: var(--s3) 0; color: var(--text-3); font-size: var(--f-sm); }
+
   .blist.nodrag .brow { cursor: default; }
   .blist.nodrag .brow:hover { background: none; }
   .blist.nodrag .grip { visibility: hidden; }

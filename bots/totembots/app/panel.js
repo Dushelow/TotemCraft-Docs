@@ -83,7 +83,7 @@ function paintStrip() {
   if (!st || !st.siteList) return;
   const v = st.view || { mode: 'work', site: 'qwen' };
   document.querySelectorAll('#modeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === v.mode));
-  const sig = JSON.stringify([v, st.siteList, st.accounts, st.start]);
+  const sig = JSON.stringify([v, st.siteList, st.accounts, st.start, st.tabs]);
   if ($('siteTabs').dataset.sig !== sig) {
     $('siteTabs').dataset.sig = sig;
     // вкладками - только сайты в деле: Qwen, сайты со входом и открытый сейчас; остальные - под «+» (было 17 вкладок)
@@ -98,11 +98,11 @@ function paintStrip() {
   paintAccPill();   // каждый раз: аккаунт сайта меняется и без смены вкладок
   const cur = st.siteList.find((s) => s.id === v.site) || {};
   let text, cls = '';
-  if (v.mode === 'mine' && !cur.logged) { text = `Ваше окно ${cur.name}: вход не выполнен. Войти - значок аккаунта слева.`; cls = 'bad'; }
+  if (v.mode === 'mine' && !cur.logged) text = '';
   else if (v.mode === 'mine') text = `Ваше окно ${cur.name}: бот сюда не заходит.`;
   else if (cur.captcha) { text = `${cur.name} просит пройти проверку «не робот».`; cls = 'bad'; }
   else if (cur.busy) { text = `Бот пишет в этом окне. Писать самому - «Вы».`; cls = 'busy'; }
-  else if (!cur.logged) { text = `Окно бота ${cur.name}: вход не выполнен. Войти - значок аккаунта слева.`; cls = 'bad'; }
+  else if (!cur.logged) text = '';   // без входа поверх сайта окно входа - строка повторяла бы его
   else text = `${cur.name}: здесь думает бот. Писать самому - «Вы».`;
   $('stripText').textContent = text;
   // всё в порядке - строки нет (окна сайтов поднимаются на её высоту), проблема - есть
@@ -146,9 +146,9 @@ $('siteTabs').addEventListener('contextmenu', async (e) => {
   if (r === 'more') chooseLogin(b, id);
   // уйти с убранной вкладки на другую вкладку со входом (если она была открыта)
   const away = async () => { if (v.site !== id) return; const next = (st.siteList || []).find((x) => x.id !== id && x.logged); if (next) openSite(next.id, 'work'); else T.startReset(); };
-  if (r === 'hide') away();
+  if (r === 'hide') { st.tabs = (st.tabs || []).filter((x) => x !== id); await T.tabPin({ site: id, on: false }); await away(); paintStrip(); }
   if (r === 'out' && ask(`Выйти из ${S.name} (аккаунт «${acc.label}»)? Вход в программе забудется, боты перестанут думать этим сайтом этого аккаунта. Войти снова можно в любой момент.`))
-    act(async () => { await T.accForget({ site: id, id: S.acc || 'main' }); await away(); }, null, `${S.name}: вышли`);
+    act(async () => { await T.accForget({ site: id, id: S.acc || 'main' }); await T.tabPin({ site: id, on: false }); await away(); }, null, `${S.name}: вышли`);
 });
 function openSite(site, mode) { T.viewShow({ mode, site }).then((v) => { st.view = v; paintStrip(); }); }
 
@@ -158,7 +158,7 @@ T.onGo((sec) => { const b = document.querySelector(`#nav [data-sec="${sec}"]`); 
 const accById = (id) => ((st.accounts || {}).list || []).find((a) => a.id === id) || { id, label: id, color: '#555' };
 const accAv = (a, cls = '') => a.photo ? `<span class="av ${cls}" title="${esc(a.label)}"><img src="${esc(a.photo)}" alt=""></span>` : `<span class="av ${cls}" style="background:${esc(a.color)}" title="${esc(a.label)}">${esc((a.label || '?')[0].toUpperCase())}</span>`;
 // вкладка в шапке: Qwen, сайты с действующим входом и открытый сейчас; вход потерян (сайт разлогинил) - под «+» (29.11)
-const tabShown = (s) => s.logged || (s.id === (st.view || {}).site && !st.start);
+const tabShown = (s) => s.logged || (st.tabs || []).includes(s.id) || (s.id === (st.view || {}).site && !st.start);   // со входом, добавленные «+», открытый
 // всплывающее меню поверх окон сайтов (popup.html) у элемента el; ответ - id пункта или null
 function popMenu(el, items, align = 'left') {
   const r = el.getBoundingClientRect();
@@ -205,7 +205,7 @@ $('moreSites').onclick = async () => {
   const rest = (st.siteList || []).filter((s) => !tabShown(s));
   if (!rest.length) return toast('все сайты уже во вкладках');
   const id = await popMenu($('moreSites'), [...rest.map((s) => ({ id: s.id, label: s.name }))], 'right');
-  if (id) openSite(id, (st.view || {}).mode || 'work');
+  if (id) { st.tabs = [...(st.tabs || []), id]; await T.tabPin({ site: id, on: true }); openSite(id, 'work'); }
 };
 function goSection(sec) { const b = document.querySelector(`#nav [data-sec="${sec}"]`); if (b) b.click(); }
 
@@ -413,8 +413,8 @@ function renderStart() {
     cap.length ? check('bad', `${cap.map((s) => s.name).join(', ')} просит проверку «не робот»`, 'пройдите её в окне справа', '<button class="ghost sm" data-go="brains">Нейросети</button>')
       : ready.length ? check('ok', 'Нейросети: ' + ready.map((s) => s.name).join(', '), pinName ? 'выбран вручную: ' + pinName : 'по порядку, при лимите - следующий', '<button class="ghost sm" data-go="brains">Нейросети</button>')
       : sites.some((s) => s.logged) ? check('bad', 'Вход есть, но нейросеть выключена', `вошли: ${sites.filter((s) => s.logged).map((s) => s.name).join(', ')} - включите галочку в разделе «Нейросети»`, '<button class="pri sm" data-go="brains">Нейросети</button>')
-      : check('bad', 'Нет ни одной нейросети со входом', 'войдите хотя бы в один сайт: раздел «Нейросети»', '<button class="pri sm" data-go="brains">Войти</button>'),
-    st.bots.length ? check(picked.length ? 'ok' : 'warn', picked.length ? `Запустятся: ${picked.map((b) => b.name).join(', ')}` : 'Не выбран ни один бот', 'кого запускать - переключатель «Запускать» в карточке бота')
+      : check('bad', 'Нет ни одной нейросети со входом', '', '<button class="pri sm" data-go="brains">Выбрать</button>'),
+    st.bots.length ? check(picked.length ? 'ok' : 'warn', picked.length ? `Запустятся: ${picked.map((b) => b.name).join(', ')}` : 'Не выбран ни один бот', picked.length ? '' : 'переключатель «Запускать» в карточке бота')
       : check('warn', 'Ботов нет', 'добавьте первого внизу: «Добавить бота»'),
   ];
   const html = out.join('');
@@ -738,20 +738,24 @@ let brainSig = '';
 const keyOpen = new Set();
 // Черновик порядка (как в tokencalculator, PresetsPage): перетаскивание и выключатели не сохраняются сразу -
 // копятся, снизу плашка «Несохранённые изменения» с «Отменить» и «Сохранить». Случайный сдвиг мышью откатывается.
+// Порядок - полный список: включённые как есть, выключенные «-id» на своём месте (29.11: выключенная нейросеть
+// уползала вниз, а включённая обратно вставала в конец). Роутер «-id» пропускает.
 let draftOrder = null;
-const savedOn = () => st.brains.order.filter((x) => !String(x).startsWith('-'));
-const curOn = () => draftOrder || savedOn();
+const strip = (x) => String(x).replace(/^-/, '');
+const savedFull = () => { const o = (st.brains && st.brains.order) || [], ids = o.map(strip); return o.concat(Object.keys(BRAIN_NAMES).filter((k) => !ids.includes(k)).map((k) => '-' + k)); };
+const curFull = () => draftOrder || savedFull();
+const savedOn = () => savedFull().filter((x) => !String(x).startsWith('-'));
+const curOn = () => curFull().filter((x) => !String(x).startsWith('-'));
 // Порядок хранится одним списком (по нему спрашивает роутер), показывается двумя: сайты и по ключу. Свести обратно:
 // сайты и ключи подряд, кто первый - «Сначала спрашивать».
 const isKey = (id) => id !== 'qwen' && !/web$/.test(id);
 const keysFirst = () => !!(st.brains && st.brains.keysFirst);
-function combine(on, kf = keysFirst()) { const s = on.filter((x) => !isKey(x)), k = on.filter(isKey); return kf ? k.concat(s) : s.concat(k); }
+function combine(on, kf = keysFirst()) { const s = on.filter((x) => !isKey(strip(x))), k = on.filter((x) => isKey(strip(x))); return kf ? k.concat(s) : s.concat(k); }
 const siteOpen = new Set();   // у каких сайтов раскрыты настройки
 function brainItems() {
   const B = st.brains;
-  const on = curOn();
-  const all = on.concat(Object.keys(BRAIN_NAMES).filter((k) => !on.includes(k)));
-  return all.map((id) => {
+  const full = curFull(), on = curOn();
+  return full.map(strip).filter((id, i, a) => a.indexOf(id) === i && BRAIN_NAMES[id]).map((id) => {
     const sid = id === 'qwen' ? 'qwen' : /web$/.test(id) ? id.replace(/web$/, '') : '';
     const site = sid ? (st.siteList || []).find((x) => x.id === sid) : null;
     const p = sid ? null : (B.presets || {})[id];
@@ -770,7 +774,7 @@ function rowHtml(x) {
   // настройки сайта: у Qwen - свои (режимы, модели, проект); у остальных - честно, что настроек в программе пока нет
   const sp = S && siteOpen.has(S.id) ? (S.id === 'qwen' ? '<div data-spslot="qwen"></div>'
     : `<div class="spanel"><p class="muted" style="margin:0">Режим и модель выбираются на самом сайте.</p></div>`) : '';
-  return `<div class="brow ${x.on ? '' : 'off'}" data-b="${x.id}" data-on="${x.on ? 1 : 0}"><span class="grip ${x.on ? '' : 'no'}">${icon('grip-vertical', 14)}</span>
+  return `<div class="brow ${x.on ? '' : 'off'}" data-b="${x.id}" data-on="${x.on ? 1 : 0}"><span class="grip">${icon('grip-vertical', 14)}</span>
     <button class="mini ${x.on ? 'on' : ''}" data-a="use" role="switch" aria-checked="${x.on}" title="${x.on ? 'Боты спрашивают эту нейросеть' : 'Боты её не спрашивают'}"></button>
     <span class="bn">${esc(x.key ? x.name.replace(/ по ключу$/, "") : x.name)}${accs}<span class="bst ${st1[0]}">${st1[1]}</span></span>${main}<button class="quiet icon sm" data-a="menu" title="Ещё" aria-label="Ещё">${icon('ellipsis', 16)}</button></div>${keyBox}${sp}`;
 }
@@ -797,9 +801,10 @@ function sortItems(list, g) {
 function paintFlt() {
   const lab = (L, v) => (L.find((o) => o[0] === v) || [])[1] || '';
   document.querySelectorAll('[data-flt]').forEach((b) => { const g = b.dataset.flt, v = flt[g];
-    b.classList.toggle('on', v !== 'all'); b.innerHTML = icon('list-filter', 14); b.title = 'Показать: ' + lab(FLT[g], v).toLowerCase(); });
+    // выбран не «Все» - рядом со значком его название: иначе фильтр незаметен и кажется, что он не работает
+    b.classList.toggle('on', v !== 'all'); b.innerHTML = icon('list-filter', 14) + (v !== 'all' ? `<span>${lab(FLT[g], v)}</span>` : ''); b.title = 'Показать: ' + lab(FLT[g], v).toLowerCase(); });
   document.querySelectorAll('[data-srt]').forEach((b) => { const g = b.dataset.srt, v = srt[g];
-    b.classList.toggle('on', v !== 'queue'); b.innerHTML = icon('arrow-up-down', 14); b.title = 'Сортировка: ' + lab(SRT[g], v).toLowerCase(); });
+    b.classList.toggle('on', v !== 'queue'); b.innerHTML = icon('arrow-up-down', 14) + (v !== 'queue' ? `<span>${lab(SRT[g], v)}</span>` : ''); b.title = 'Сортировка: ' + lab(SRT[g], v).toLowerCase(); });
   $('brainList').classList.toggle('nodrag', srt.site !== 'queue'); $('keyList').classList.toggle('nodrag', srt.key !== 'queue');
 }
 document.querySelectorAll('[data-srt]').forEach((b) => { b.onclick = async () => {
@@ -809,6 +814,7 @@ document.querySelectorAll('[data-srt]').forEach((b) => { b.onclick = async () =>
   paintFlt(); brainSig = ''; renderBrainList();
 }; });
 paintFlt();
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-fall]'); if (!b) return; flt[b.dataset.fall] = 'all'; try { localStorage.setItem('brainFilter', JSON.stringify(flt)); } catch {} paintFlt(); brainSig = ''; renderBrainList(); });
 function renderBrainList() {
   const boxes = [$('brainList'), $('keyList')]; if (!boxes[0] || !st.brains) return;
   if (boxes.some((b) => b.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName))) return;   // печатают ключ или настройку
@@ -818,9 +824,10 @@ function renderBrainList() {
   if (sig === brainSig) return;
   brainSig = sig;
   $('siteSettings').appendChild($('sp-qwen'));   // настройки Qwen - живой блок: убрать перед перерисовкой, иначе пропадёт
-  const none = '<div class="muted" style="padding:var(--s2) 0">Ничего нет</div>';
-  $('brainList').innerHTML = sortItems(items.filter((x) => !x.key && pass(x)), 'site').map(rowHtml).join('') || none;
-  $('keyList').innerHTML = sortItems(items.filter((x) => x.key && pass(x)), 'key').map(rowHtml).join('') || none;
+  // пусто по фильтру - сказать, по какому, и как вернуть всё
+  const none = (g) => `<div class="fempty">${{ on: 'Нет включённых', in: 'Нет сайтов со входом', out: 'Все сайты со входом', has: 'Нет нейросетей с ключом' }[flt[g]] || 'Ничего нет'}. <button class="linkb" data-fall="${g}">Показать все</button></div>`;
+  $('brainList').innerHTML = sortItems(items.filter((x) => !x.key && pass(x)), 'site').map(rowHtml).join('') || none('site');
+  $('keyList').innerHTML = sortItems(items.filter((x) => x.key && pass(x)), 'key').map(rowHtml).join('') || none('key');
   const slot = document.querySelector('[data-spslot="qwen"]'); if (slot) slot.replaceWith($('sp-qwen'));
   for (const k of keyOpen) loadKeyModels(k);
 }
@@ -828,11 +835,11 @@ function saveOrder(list) { draftOrder = list; brainSig = ''; renderBrainList(); 
 // сколько изменений в черновике: включено/выключено + сдвинуто
 function draftCount() {
   if (!draftOrder) return 0;
-  const a = savedOn(), b = draftOrder;
-  let n = a.filter((x) => !b.includes(x)).length + b.filter((x) => !a.includes(x)).length;
-  // порядок - одно изменение, сколько бы строк ни сдвинулось (было: один перенос считался за 3)
-  const common = b.filter((x) => a.includes(x)), ac = a.filter((x) => b.includes(x));
-  if (common.some((x, i) => ac[i] !== x)) n += 1;
+  const a = savedFull(), b = draftOrder, onA = new Set(a.filter((x) => !x.startsWith('-'))), onB = new Set(b.filter((x) => !x.startsWith('-')));
+  let n = [...onA].filter((x) => !onB.has(x)).length + [...onB].filter((x) => !onA.has(x)).length;   // включили / выключили
+  // порядок - одно изменение, сколько бы строк ни сдвинулось
+  const sa = a.map(strip), sb = b.map(strip);
+  if (sb.some((x, i) => sa[i] !== x)) n += 1;
   return n;
 }
 function paintFab() {
@@ -862,7 +869,7 @@ for (const L of ['brainList', 'keyList']) $(L).addEventListener('click', async (
   if (a === 'getkey') getKey(id, t);
   if (a === 'clipYes' && clipOffer) { const inp = $('keyList').querySelector(`[data-key="${id}"]`); if (inp) { inp.value = clipOffer.key; clipOffer = null; inp.dispatchEvent(new Event('change', { bubbles: true })); } }
   if (a === 'clipNo') { clipOffer = null; brainSig = ''; renderBrainList(); }
-  if (a === 'use') flip(() => saveOrder(combine(x.on ? on.filter((y) => y !== id) : on.concat(id))));
+  if (a === 'use') saveOrder(combine(curFull().map((y) => (strip(y) === id ? (x.on ? '-' + id : id) : y))));   // строка остаётся на месте
   if (a === 'work') openSite(S.id, 'work');
   if (a === 'login') chooseLogin(t, S.id, 'right');
   if (a === 'key') { keyOpen.has(id) ? keyOpen.delete(id) : keyOpen.add(id); brainSig = ''; if (document.activeElement) document.activeElement.blur(); renderBrainList(); const inp = $('keyList').querySelector(`[data-key="${id}"]`); if (inp) inp.focus(); }
@@ -884,8 +891,8 @@ for (const L of ['brainList', 'keyList']) $(L).addEventListener('change', async 
 // расступаются, отпустили - встаёт на место. Только включённые нейросети (их порядок и спрашивают боты).
 for (const L of ['brainList', 'keyList']) $(L).addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || e.target.closest('button, input, select, a, .bkey, .spanel, .nodrag')) return;
-  const row = e.target.closest('.brow'); if (!row || row.dataset.on !== '1') return;
-  const box = row.closest('.blist'), rows = [...box.querySelectorAll('.brow')].filter((r) => r.dataset.on === '1');
+  const row = e.target.closest('.brow'); if (!row) return;
+  const box = row.closest('.blist'), rows = [...box.querySelectorAll('.brow')];
   const from = rows.indexOf(row); if (from < 0) return;
   e.preventDefault(); row.setPointerCapture(e.pointerId);   // без выделения текста
   const tops = rows.map((r) => r.getBoundingClientRect().top), h = row.getBoundingClientRect().height, y0 = e.clientY;
@@ -915,7 +922,8 @@ for (const L of ['brainList', 'keyList']) $(L).addEventListener('pointerdown', (
         // видимые строки встают по новому порядку на свои же места; спрятанные фильтром и другой список не двигаются
         const ids = rows.map((r) => r.dataset.b); ids.splice(to, 0, ids.splice(from, 1)[0]);
         const seen = new Set(ids); let k = 0;
-        saveOrder(combine(curOn().map((x) => (seen.has(x) ? ids[k++] : x))));
+        const onNow = new Set(curOn());
+        saveOrder(combine(curFull().map((x) => (seen.has(strip(x)) ? (onNow.has(ids[k]) ? ids[k++] : '-' + ids[k++]) : x))));
       }
     }, 180);
   };
@@ -966,7 +974,7 @@ function renderBrains() {
 }
 document.querySelectorAll('#limitSeg button').forEach((b) => { b.onclick = () => act(() => T.limitPolicy(b.dataset.v), null, 'сохранено'); });
 document.querySelectorAll('#firstSeg button').forEach((b) => { b.onclick = () => act(async () => {
-  const kf = b.dataset.v === 'keys'; await T.brainsSave({ keys: {}, models: {}, order: combine(savedOn(), kf).join(', '), keysFirst: kf }); brainsFilled = false; brainSig = '';
+  const kf = b.dataset.v === 'keys'; await T.brainsSave({ keys: {}, models: {}, order: combine(savedFull(), kf).join(', '), keysFirst: kf }); brainsFilled = false; brainSig = '';
 }, null, 'сохранено'); });
 function saveBrains(btn) {
   return act(async () => {
