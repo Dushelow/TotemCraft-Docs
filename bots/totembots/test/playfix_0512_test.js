@@ -1,7 +1,8 @@
 // Находки игрового прогона 05.12 (test/playtest.js) на модели, без сервера: общие правила, а не заплатки.
 // 1) цель «добыть себе» берёт породу дерева из рук или рядом, а не только дуб (ели вокруг - «oak_log рядом нет»);
 // 2) пути нет - второй заход «прокопаться»: в яме 1x1 в камне без кирки путь есть только при дешёвом копании;
-// 3) понятная причина вместо «No path to the goal!»: вокруг постройка - чужое не ломаю. node test/playfix_0512_test.js
+// 3) понятная причина вместо «No path to the goal!»: вокруг постройка - чужое не ломаю; 4) подбор; 5) закрыть за собой -
+// только пройденное. node test/playfix_0512_test.js
 const path = require('path');
 const R = path.resolve(__dirname, '../node_modules');
 const { Vec3 } = require(R + '/vec3');
@@ -76,6 +77,14 @@ ok('яма в камне без кирки: «прокопаться» (копа
   ok('прочие ошибки - как есть', t.explainStuck(new Error('не вижу Vi1oR')).message === 'не вижу Vi1oR');
 }
 
+// 3а. копать - только замурованному (06.12: у секретной комнаты копал камень под базой владельца, когда путь просто не нашёлся)
+{
+  const tr = (fill, at) => { const b = world(fill); const t = Object.create(TotemBot.prototype); t.bot = { ...b, entity: { position: at } }; return t.trapped(); };
+  ok('яма 1x1 в камне - замурован, копать можно', tr((set) => { for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) for (let y = 58; y <= 64; y++) set(x, y, z, 'stone'); for (let y = 60; y <= 64; y++) set(0, y, 0, 'air'); }, new Vec3(0.5, 60, 0.5)));
+  ok('ровное поле - не замурован (пути нет - значит проход закрыт, не копать)', !tr(() => {}, new Vec3(0.5, 65, 0.5)));
+  ok('комната 3x3 за закрытой дверью - не замурован', !tr((set) => { for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) for (let y = 65; y <= 67; y++) if (Math.abs(x) === 2 || Math.abs(z) === 2) set(x, y, z, 'cobblestone'); }, new Vec3(0.5, 65, 0.5)));
+}
+
 // 4. подбор вещи: зона подбора тела, а не клетка с вещью (вещь на листве, у ствола)
 {
   const g = new GoalPickup(new Vec3(5.5, 67.2, 0.5));   // вещь на листве (лист - 66), бот внизу у дерева
@@ -83,6 +92,24 @@ ok('яма в камне без кирки: «прокопаться» (копа
   ok('подбор: стоя на блок ниже - достаёт (тело 1,8 + 0,5)', g.isEnd(new Vec3(4, 66, 0)));
   ok('подбор: через блок или на 3 ниже - нет', !g.isEnd(new Vec3(3, 67, 0)) && !g.isEnd(new Vec3(5, 64, 0)));
   ok('подбор: копать ради вещи не будет', g.noDigEscape === true);
+}
+
+// 5. «закрыть за собой» - только пройденное (испытание с помехами 06.12: открыл люк над головой и тут же закрыл)
+{
+  const { Chores } = require('../app/chores');
+  const run = (name, pos, openAt, now) => {
+    const c = Object.create(Chores.prototype); let closed = false;
+    const bl = { name, position: pos, getProperties: () => ({ open: true }) };
+    c.bot = { entity: { position: now }, entities: {}, blockAt: () => bl, lookAt: async () => {}, activateBlock: async () => { closed = true; } };
+    c.log = () => {}; c._opened = new Map([['k', { pos, at: Date.now(), side: c.sideOf(name, pos, openAt) }]]);
+    c.closeBehindTick(); return closed || c._opened.size === 0;   // решил закрыть (само нажатие - после поворота головы)
+  };
+  const H = new Vec3(0, 70, 0);
+  ok('люк над головой открыл, стою под ним - не закрывает', !run('spruce_trapdoor', H, new Vec3(0.5, 68, 0.5), new Vec3(0.5, 68, 0.5)));
+  ok('пролез через люк вверх и отошёл - закрывает', run('spruce_trapdoor', H, new Vec3(0.5, 68, 0.5), new Vec3(1.8, 71, 0.5)));
+  const D = new Vec3(0, 64, 0);
+  ok('дверь открыл и отошёл назад, не проходя - не закрывает', !run('oak_door', D, new Vec3(-1.5, 64, 0.5), new Vec3(-2.5, 64, 0.5)));
+  ok('прошёл дверь - закрывает', run('oak_door', D, new Vec3(-1.5, 64, 0.5), new Vec3(2.2, 64, 0.5)));
 }
 
 let bad = 0; for (const [n, c, i] of res) { console.log(`${c ? 'да ' : 'НЕТ'} ${n}${!c && i !== undefined ? ' - ' + i : ''}`); if (!c) bad++; }

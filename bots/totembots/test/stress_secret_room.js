@@ -1,0 +1,83 @@
+// Испытание с помехами (как роботов гоняют с толчками): выход из секретной комнаты владельца много раз подряд, каждый
+// раз со случайными помехами - другой старт, люки открыты или закрыты, толчок посреди пути, замирания программы
+// (компьютер занят нейросетью); голод (бегать нельзя) - только HUNGER=1 и не в мирном режиме. Итог - сколько раз вышел, за сколько, на чём сорвался.
+// Стенд tc-up (копия мира). Люки после каждого захода возвращаются как были.
+// node test/stress_secret_room.js [заходов=12]   SEED=число - повторить тот же набор помех
+const { execSync } = require('child_process');
+const { Vec3 } = require('vec3');
+const { TotemBot } = require('../app/bot');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const rcon = (c) => execSync(`docker exec tc-up rcon-cli "${c.replace(/"/g, '\\"')}"`).toString().replace(/\x1b\[[0-9;]*m/g, '').trim();
+const N = Number(process.argv[2] || 12);
+const SEED = Number(process.env.SEED || Date.now() % 100000);
+let st = SEED; const rnd = () => { st = (st + 0x6D2B79F5) | 0; let t = Math.imul(st ^ (st >>> 15), 1 | st); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const pick = (a) => a[Math.floor(rnd() * a.length)];
+
+const STARTS = [[204, 50, -579], [205, 50, -579], [204, 50, -582], [206, 50, -579]];
+const HATCHES = [[209, 68, -579], [209, 70, -579]];   // люки в столбе лестницы
+const OUT_Y = 75;   // выше - снаружи (стена с поршнями на 71, выход на 74+)
+
+(async () => {
+  try { rcon('authme register TbAlex Tb12345x'); } catch {}
+  rcon('forceload add 180 -610 240 -550');
+  const tb = new TotemBot({ name: 'TbAlex', password: 'Tb12345x', host: '127.0.0.1', port: 25566, combat: 'off', version: '26.1' });
+  { const { Memory } = require('../app/memory'); const d = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'tbmem-')); tb.memory = new Memory(d); }
+  let t0 = Date.now(); const LOG = [];
+  tb.on('log', (t) => /^(в проём|назад: встал)/.test(t) || LOG.push(((Date.now() - t0) / 1000).toFixed(1).padStart(6) + ' ' + t.slice(0, 220)));
+  tb.start();
+  for (let i = 0; i < 160 && !(tb.bot && tb.bot.entity && tb.bot.player); i++) await sleep(250);
+  await sleep(2000);
+  const b = tb.bot;
+  rcon('gamemode survival TbAlex');
+  rcon('execute in minecraft:overworld run tp TbAlex 205.5 50 -578.5'); await sleep(3000);
+  // люки как были - запомнить, чтобы вернуть
+  const orig = HATCHES.map(([x, y, z]) => { const k = b.blockAt(new Vec3(x, y, z)); return { x, y, z, name: k.name, pr: k.getProperties() }; });
+  const setHatch = (h, open) => rcon(`setblock ${h.x} ${h.y} ${h.z} minecraft:${h.name}[facing=${h.pr.facing},half=${h.pr.half},open=${open},powered=false,waterlogged=false]`);
+  const restore = () => { for (const h of orig) try { setHatch(h, h.pr.open === true || h.pr.open === 'true'); } catch {} };
+  console.log(`испытание с помехами: ${N} заходов, SEED=${SEED}; люки было: ${orig.map((h) => h.y + (String(h.pr.open) === 'true' ? ' откр' : ' закр')).join(', ')}`);
+
+  const rows = [];
+  for (let n = 1; n <= N; n++) {
+    // помехи этого захода
+    const P = { start: pick(STARTS), hatch: HATCHES.map(() => rnd() < 0.5), bump: rnd() < 0.5 ? 4 + rnd() * 20 : 0,
+      lag: rnd() < 0.5 ? [150 + Math.floor(rnd() * 350), 1500 + Math.floor(rnd() * 3000)] : null, hungry: rnd() < 0.3 && !!process.env.HUNGER };   // голод - только HUNGER=1: на стенде мирный режим, еда не убывает
+    // задать помеху вручную (разбор одной причины): HATCH="откр/закр" START="205 50 -579" NOBUMP=1 NOLAG=1 NOHUNGER=1
+    if (process.env.HATCH) P.hatch = process.env.HATCH.split('/').map((w) => /откр|open|1/.test(w));
+    if (process.env.START) P.start = process.env.START.split(' ').map(Number);
+    if (process.env.NOBUMP) P.bump = 0; if (process.env.NOLAG) P.lag = null; if (process.env.NOHUNGER) P.hungry = false;
+    try { await tb.run([{ act: 'stand' }], 'стоять', 'master'); } catch {}
+    tb.mode = 'hold';
+    rcon('effect clear TbAlex'); rcon('effect give TbAlex minecraft:resistance 600 4 true'); rcon('effect give TbAlex minecraft:saturation 2 20 true');
+    orig.forEach((h, i) => setHatch(h, P.hatch[i]));
+    const [sx, sy, sz] = P.start;
+    for (let i = 0; i < 6; i++) { rcon(`execute in minecraft:overworld run tp TbAlex ${sx + 0.5} ${sy} ${sz + 0.5}`); await sleep(800); const p = b.entity.position; if (Math.abs(p.x - sx - 0.5) < 1 && Math.abs(p.z - sz - 0.5) < 1 && Math.abs(p.y - sy) < 1) break; }
+    await sleep(1500);
+    // голод: сытость тратится первой (до 20), потом еда; 255 - около 5 с на всё. Еда 6 и ниже - бегать нельзя
+    if (P.hungry) { await sleep(2200); rcon('effect give TbAlex minecraft:hunger 5 255 true'); for (let i = 0; i < 40 && b.food > 6; i++) await sleep(250); rcon('effect clear TbAlex minecraft:hunger'); }
+    const food = b.food;
+    tb._steps = [];   // след прошлого захода не в счёт
+    LOG.length = 0; t0 = Date.now();
+    const timers = [];
+    // толчок как от удара или от игрока: скорость вбок (и чуть вверх), стены держат по физике - телепортом вдавливало в стену
+    if (P.bump) timers.push(setTimeout(() => { const a = rnd() * Math.PI * 2, v = 0.25 + rnd() * 0.2; const e = b.entity; e.velocity.x += Math.cos(a) * v; e.velocity.z += Math.sin(a) * v; e.velocity.y = Math.max(e.velocity.y, 0.2); LOG.push(`  ПОМЕХА толчок ${(Math.cos(a) * v).toFixed(2)},${(Math.sin(a) * v).toFixed(2)} у ${e.position.floored()}`); }, P.bump * 1000));
+    if (P.lag) { const f = () => { const t = Date.now(); while (Date.now() - t < P.lag[0]) {} timers.push(setTimeout(f, P.lag[1])); }; timers.push(setTimeout(f, P.lag[1])); }
+    let r;
+    const t1 = Date.now();
+    const watchdog = setTimeout(() => { tb.run([{ act: 'stand' }], 'стоять', 'master').catch(() => {}); }, 120000);
+    try { r = await tb.run([{ act: 'outside' }], 'тест', 'master'); } catch (e) { r = 'ошибка: ' + e.message; }
+    clearTimeout(watchdog); timers.forEach(clearTimeout);
+    const sec = ((Date.now() - t1) / 1000).toFixed(0);
+    const p = b.entity.position, ok = p.y > OUT_Y && /вышел наружу/.test(r);
+    const desc = `старт ${sx} ${sz}, люки ${P.hatch.map((o) => (o ? 'откр' : 'закр')).join('/')}${P.bump ? `, толчок на ${P.bump.toFixed(0)} с` : ''}${P.lag ? `, замирания ${P.lag[0]} мс раз в ${(P.lag[1] / 1000).toFixed(1)} с` : ''}${P.hungry ? `, голод (еда ${food})` : ''}`;
+    rows.push({ n, ok, sec, desc, r, at: `${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)}` });
+    console.log(`${ok ? 'ВЫШЕЛ ' : 'НЕТ   '} #${n} ${sec} с | ${desc}${ok ? '' : ' | стою ' + rows[rows.length - 1].at + ' | ' + r.slice(0, 160)}`);
+    if (!ok) { console.log('   журнал захода:'); LOG.slice(-25).forEach((l) => console.log('   ' + l)); }
+    restore();
+    await sleep(1500);
+  }
+  restore();
+  const good = rows.filter((x) => x.ok);
+  console.log(`--- испытание с помехами: вышел ${good.length} из ${rows.length}, время ${good.length ? Math.min(...good.map((x) => +x.sec)) + '-' + Math.max(...good.map((x) => +x.sec)) + ' с' : '-'}, SEED=${SEED}`);
+  tb.stop && tb.stop();
+  process.exit(good.length === rows.length ? 0 : 1);
+})();

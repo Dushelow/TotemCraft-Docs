@@ -45,7 +45,7 @@ class Chores {
       let was = null;
       try { if (block && OPEN.test(block.name)) { const pr = block.getProperties(); was = pr.open === true || pr.open === 'true'; } } catch {}
       const r = await orig(block, ...rest);
-      if (was === false && !this._closing) this._opened.set(`${block.position.x},${block.position.y},${block.position.z}`, { pos: block.position.clone(), at: Date.now() });
+      if (was === false && !this._closing) { const pos = block.position.clone(); this._opened.set(`${pos.x},${pos.y},${pos.z}`, { pos, at: Date.now(), side: this.sideOf(block.name, pos, bot.entity.position) }); }
       return r;
     };
   }
@@ -66,6 +66,14 @@ class Chores {
     return false;
   }
 
+  /** С какой стороны проёма тело: люк - выше или ниже, дверь и калитка - по ту или эту сторону (ось - откуда дальше). */
+  sideOf(name, pos, p) {
+    if (!p) return '';
+    if (/_trapdoor$/.test(name)) return p.y + 0.9 > pos.y + 0.5 ? 'выше' : 'ниже';
+    const dx = p.x - (pos.x + 0.5), dz = p.z - (pos.z + 0.5);
+    return Math.abs(dx) >= Math.abs(dz) ? (dx > 0 ? 'x+' : 'x-') : (dz > 0 ? 'z+' : 'z-');
+  }
+
   closeBehindTick() {
     const b = this.bot, M = this._opened;
     if (!b || !b.entity || !M || !M.size) return;
@@ -77,8 +85,15 @@ class Chores {
       const pr = bl.getProperties(), open = pr.open === true || pr.open === 'true';
       if (!open) { M.delete(k); continue; }
       const c = o.pos.offset(0.5, 0, 0.5);
-      const inCell = Math.abs(me.x - c.x) < 0.85 && Math.abs(me.z - c.z) < 0.85 && me.y < o.pos.y + 1 && me.y + 1.8 > o.pos.y;
+      // люк в шахте: пока в его столбе и ближе 2 бл. по высоте - ещё в проёме (закрывал под собой, пока висел над ним, и
+      // застревал в створке; испытание с помехами 06.12)
+      const tall = /_trapdoor$/.test(bl.name) ? 1.2 : 0;
+      const inCell = Math.abs(me.x - c.x) < 0.85 && Math.abs(me.z - c.z) < 0.85 && me.y < o.pos.y + 1 + tall && me.y + 1.8 > o.pos.y - tall;
+      // «за собой» - только то, через что прошёл: сейчас по другую сторону, чем когда открывал. Люк над головой открыл, а
+      // сам ещё под ним (подпрыгнул - голова в его клетке) - закрывал его тут же и лез в закрытый (испытание с помехами
+      // 06.12, секретная комната: верхний люк закрыт)
       if (inCell || me.distanceTo(c) > 5) continue;   // ещё в проёме или уже далеко - рука не достанет
+      if (o.side && this.sideOf(bl.name, o.pos, me) === o.side) continue;   // ещё не прошёл
       const inWay = Object.values(b.entities).some((e) => e !== b.entity && e.position && Math.abs(e.position.x - c.x) < 0.9 && Math.abs(e.position.z - c.z) < 0.9 && Math.abs(e.position.y - o.pos.y) < 2);
       if (inWay) continue;   // в проёме кто-то (хозяин идёт следом) - подождать
       M.delete(k);
