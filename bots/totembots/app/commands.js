@@ -88,6 +88,7 @@ const C = [
   ['discardAll', 'dropAll,tossAll,emptyInventory', '[что оставить]', 'выбросить вообще всё, и броню (по просьбе хозяина «выкинь всё»)', (a) => ({ act: 'discardAll', keep: a.join(',') })],
   ['give', 'givePlayer,giveItem', 'игрок, предмет, сколько', 'подойти и отдать игроку', (a) => ({ act: 'give', who: a[0], item: a[1], count: a[2] })],
   ['takeFromChest', 'take,takeItem', '[x, y, z,] предмет, сколько', 'взять из сундука: без координат - из своих сундуков рядом (предмет или «всё»), тело само обойдёт их; с x y z - из этого (чужой - только по просьбе хозяина)', (a) => (a.length && !isNaN(+a[0]) && a[0] !== '' ? { act: 'take', x: a[0], y: a[1], z: a[2], item: a[3], count: a[4] } : { act: 'take', item: a[0] || 'всё', count: a[1] })],
+  ['sortChests', 'sortStorage,organizeChests,tidyChests', '[по видам | в один [, x, y, z]]', 'разложить вещи по сундукам рядом: по видам (руда, дерево, камень, еда, инструменты... каждый вид в свои сундуки) или всё в один сундук (по которому хозяин ударил, названный или ближний к нему); свои сундуки, а чужие - только по просьбе хозяина', (a) => ({ act: 'sortChests', mode: /один|one|одн|сюда/i.test(String(a[0] || '')) ? 'one' : 'kinds', x: a[1], y: a[2], z: a[3] })],
   ['putInChest', 'put,store,deposit', 'x, y, z, предмет, сколько', 'положить в сундук', (a) => ({ act: 'put', x: a[0], y: a[1], z: a[2], item: a[3], count: a[4] })],
   // --- сервер
   ['command', 'cmd,serverCommand,run', '"/команда"', 'команда сервера как у обычного игрока: /home, /spawn, /tpa ник, /sethome...', (a) => ({ act: 'cmd', text: a[0] })],

@@ -2635,7 +2635,7 @@ class TotemBot extends EventEmitter {
     // Раньше любое такое действие обрывало слежку навсегда: бот отвечал в чат и вставал (16.11).
     // бой тоже: «атакуй» посреди похода - убить и снова за хозяином (29.11 23:38: убил скелета и встал, «иди сюда, че встал»)
     // сундуки рядом тоже (05.12 akirei: «возьми из сундуков» не вышло - бот бросил слежку, гулял и убегал от зомби в 13 бл.)
-    const LIGHT = new Set(['combat', 'attack', 'come', 'signs', 'followDist', 'look', 'plan', 'craftable', 'lesson', 'remember', 'forget', 'equip', 'eat', 'cmd', 'wait', 'toss', 'discardAll', 'findSpot', 'craft', 'pickup', 'sleep', 'mount', 'dismount', 'give', 'take', 'put', 'undoPut', 'use']);
+    const LIGHT = new Set(['combat', 'attack', 'come', 'signs', 'followDist', 'look', 'plan', 'craftable', 'lesson', 'remember', 'forget', 'equip', 'eat', 'cmd', 'wait', 'toss', 'discardAll', 'findSpot', 'craft', 'pickup', 'sleep', 'mount', 'dismount', 'give', 'take', 'put', 'undoPut', 'use', 'sortChests']);
     const resume = this.mode === 'follow' && plain.every((a) => LIGHT.has(a.act)) ? this.followName : '';
     // то же дело уже идёт (мозг на каждый итог и реплику отвечает той же цепочкой) - не начинать заново
     // (22.11: «собери урожай и поторгуйся» - каждый новый ответ отменял прежний, «задание отменено» снова будило
@@ -2692,6 +2692,7 @@ class TotemBot extends EventEmitter {
             await this.goto(new goals.GoalNear(e.position.x, e.position.y, e.position.z, 2), tok, 300000); r = (r ? r + '; ' : '') + `подошёл к ${a.who}`; break;
           }
           case 'take': r = await this.take(a, tok); break;
+          case 'sortChests': r = await this.sortChests(a, tok); break;
           case 'put': r = await this.put(a, tok); break;
           case 'undoPut': r = await this.undoPut(a, tok); break;
           case 'errand': r = this.startErrand({ ...a, from: a.from || this.runFrom }); return done.concat(r).join('; ');
@@ -2840,7 +2841,7 @@ class TotemBot extends EventEmitter {
 }
 
 // методы из отдельных модулей (разбивка bot.js): транспорт, дом
-for (const M of [require('./scene').Scene, require('./sphere').Sphere, require('./pose').Pose, require('./vehicles').Vehicles, require('./house').House, require('./perception').Perception, require('./water').Water, require('./containers').Containers, require('./errand').Errands, require('./goals').Goals, require('./atlas').Atlas, require('./trade').Trade, require('./hearing').Hearing, require('./senses').Senses, require('./marks').Marks, require('./health').Health, require('./portals').Portals, require('./steer').Steer, require('./obtain').Obtain, require('./companion').Companion, require('./gestures').Gestures, require('./presence').Presence, require('./lifeview').LifeView, require('./placesense').PlaceSense, require('./mood').Mood, require('./zones').Zones, require('./chores').Chores, require('./stroll').Stroll, require('./loadout').Loadout, require('./features').Features, require('./navgraph').NavGraph, require('./survey').Survey, require('./mechanics').Mechanics]) {
+for (const M of [require('./scene').Scene, require('./sphere').Sphere, require('./pose').Pose, require('./vehicles').Vehicles, require('./house').House, require('./perception').Perception, require('./water').Water, require('./containers').Containers, require('./errand').Errands, require('./goals').Goals, require('./atlas').Atlas, require('./trade').Trade, require('./hearing').Hearing, require('./senses').Senses, require('./marks').Marks, require('./health').Health, require('./portals').Portals, require('./steer').Steer, require('./obtain').Obtain, require('./companion').Companion, require('./gestures').Gestures, require('./presence').Presence, require('./lifeview').LifeView, require('./placesense').PlaceSense, require('./mood').Mood, require('./zones').Zones, require('./chores').Chores, require('./stroll').Stroll, require('./loadout').Loadout, require('./features').Features, require('./navgraph').NavGraph, require('./survey').Survey, require('./mechanics').Mechanics, require('./storage').Storage]) {
   for (const k of Object.getOwnPropertyNames(M.prototype)) if (k !== 'constructor') Object.defineProperty(TotemBot.prototype, k, Object.getOwnPropertyDescriptor(M.prototype, k));
 }
 
