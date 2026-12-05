@@ -148,7 +148,9 @@ class Chores {
     if (!b || !b.entity || this.mode === 'task' || this.busyLook || this.eating || (this.guard && this.guard.fighting) || b.currentWindow) return;
     // починка: шары опыта в 6 бл. и повреждённая вещь с «Починкой»
     const orbs = Object.values(b.entities).some((x) => x.name === 'experience_orb' && x.position.distanceTo(b.entity.position) < 6);
-    const mend = (i) => i && i.maxDurability && i.durabilityUsed > 0 && (i.enchants || []).some((en) => /mending/.test(en.name));
+    // чары в 26.x не всегда массивом: «(i.enchants || []).some is not a function» сыпалось в журнал (29.11, 3 раза за вечер)
+    const ench = (i) => { let e; try { e = i.enchants; } catch {} return Array.isArray(e) ? e.some((en) => /mending/.test(en && en.name)) : /mending/.test(JSON.stringify((i && (i.components || i.nbt)) || '')); };
+    const mend = (i) => i && i.maxDurability && i.durabilityUsed > 0 && ench(i);
     if (orbs) {
       const held = b.heldItem;
       if (!mend(held)) {

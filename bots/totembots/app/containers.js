@@ -185,6 +185,9 @@ class Containers {
         left -= n; gave += n;
         await sleep(rnd(200, 400));
       }
+      // отдал - шаг назад и не подбирать 30 с: иначе бот сам поднимает брошенное (29.11 23:33: «ну ты скинул и подобрал»)
+      this.lootAt = Date.now() + 20000;
+      if (gave) { try { b.setControlState('back', true); await sleep(350); } finally { b.setControlState('back', false); } }
       this.busyLook = false;
       return gave;
     };

@@ -64,7 +64,8 @@ class Mood {
   nearCave() {
     try { const p = this.bot.entity.position; return !this.inCave() && Object.values(this.memory.data.places || {}).some((pl) => pl.kind === 'вход в пещеру' && pl.dim === this.dimName() && Math.hypot(pl.x - p.x, pl.z - p.z) < 10 && Math.abs(pl.y - p.y) < 6); } catch { return false; }
   }
-  inCave() { try { return !!(this.worldMap && this.worldMap.underRock(this)); } catch { return false; } }
+  // в Незере над головой всегда камень - это не пещера (29.11 23:36: на дороге Незера бот сказал «под землёй»)
+  inCave() { try { return /overworld/.test(String(this.bot.game.dimension)) && !!(this.worldMap && this.worldMap.underRock(this)); } catch { return false; } }
   nearStruct(re) {
     try { const p = this.bot.entity.position; const m = this.worldMap.load(this.bot.game.dimension); return Object.values(m.poi || {}).some((v) => v.seen && re.test(v.kind) && Math.hypot(v.x - p.x, v.z - p.z) < 32); } catch { return false; }
   }

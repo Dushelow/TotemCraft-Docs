@@ -20,9 +20,11 @@ function potionName(it) {
   const m = /"potionId":(\d+)/.exec(raw); if (m) return POTIONS[+m[1]] || '';
   const n = /"(?:minecraft:)?([a-z_]+)"/.exec((/potion[^}]*/.exec(raw) || [''])[0]); return n ? n[1] : raw;
 }
-const RANGED = /^(skeleton|stray|bogged|pillager|witch|blaze)$/;
+const RANGED = /^(skeleton|stray|bogged|parched|pillager|witch|blaze)$/;   // parched - пустынный скелет 26.x (29.11 23:38 стрелял, бот стоял)
+// в данных игры «враждебные», но сами не нападают: страйдер (29.11 23:34 бот бросил хозяина и гонялся за ним по Незеру)
+const NOT_ENEMY = new Set(['strider', 'end_crystal']);
 // опасность врага (примерно: урон и живучесть) - для оценки «по силам ли бой»
-const DANGER = { creeper: 4, skeleton: 3, stray: 3, bogged: 3, pillager: 3, witch: 4, blaze: 4, vindicator: 5, evoker: 6, ravager: 8, zombie: 2, husk: 2, drowned: 2.5, spider: 2, cave_spider: 2.5, enderman: 4, piglin_brute: 6, wither_skeleton: 5, hoglin: 4, zoglin: 4, slime: 1.5, magma_cube: 2, phantom: 2.5, vex: 3, silverfish: 1, endermite: 1, guardian: 3, elder_guardian: 6, breeze: 4, warden: 99 };
+const DANGER = { creeper: 4, skeleton: 3, stray: 3, bogged: 3, parched: 3, pillager: 3, witch: 4, blaze: 4, vindicator: 5, evoker: 6, ravager: 8, zombie: 2, husk: 2, drowned: 2.5, spider: 2, cave_spider: 2.5, enderman: 4, piglin_brute: 6, wither_skeleton: 5, hoglin: 4, zoglin: 4, slime: 1.5, magma_cube: 2, phantom: 2.5, vex: 3, silverfish: 1, endermite: 1, guardian: 3, elder_guardian: 6, breeze: 4, warden: 99 };
 const ARMOR_PTS = { leather: [1, 3, 2, 1], golden: [2, 5, 3, 1], chainmail: [2, 5, 4, 1], copper: [2, 4, 3, 1], iron: [2, 6, 5, 2], diamond: [3, 8, 6, 3], netherite: [3, 8, 6, 3] };
 const ARMOR_TIER = ['leather', 'golden', 'chainmail', 'copper', 'iron', 'diamond', 'netherite'];
 const SLOTS = { helmet: 'head', chestplate: 'torso', leggings: 'legs', boots: 'feet' };
@@ -53,6 +55,7 @@ class Guard {
   isHostile(e) {
     if (!e || e === this.bot.entity || e.type === 'player') return false;
     const n = this.name(e);
+    if (NOT_ENEMY.has(n)) return false;
     const info = this.bot.registry.entitiesByName[n];
     return !!info && /hostile/i.test(info.category || '') ;
   }
@@ -72,7 +75,12 @@ class Guard {
     const PEACE = /^(villager|wandering_trader|cow|sheep|pig|chicken|horse|donkey|mule|llama|trader_llama|cat|parrot|rabbit|fox|turtle|axolotl|frog|camel|sniffer|armadillo|allay|strider|squid|glow_squid|cod|salmon|tropical_fish|bat|mooshroom|ocelot|snow_golem|item_frame|glow_item_frame|armor_stand|painting|.*boat|.*minecart|experience_orb|arrow|item)$/;
     const near = Object.values(b.entities).filter((e) => e !== b.entity && e.type !== 'player' && e.position && !PEACE.test(this.name(e)) && e.position.distanceTo(me) < 5)
       .sort((x, y) => x.position.distanceTo(me) - y.position.distanceTo(me))[0];
-    if (near) this.hurtBy.set(near.id, now);
+    // никого вплотную - значит, стреляют: стрелок, который видит бота, в 24 бл. (29.11 23:43: скелет с 8-15 бл. убил
+    // стоящего бота - обидчик искался только в 5 бл., бот ни разу не ответил)
+    const shooter = near && near.position.distanceTo(me) < 3.5 ? null : Object.values(b.entities).filter((e) => e !== b.entity && e.position && RANGED.test(this.name(e)) && e.position.distanceTo(me) < 24 && this.seen(e))
+      .sort((x, y) => x.position.distanceTo(me) - y.position.distanceTo(me))[0];
+    if (shooter) this.hurtBy.set(shooter.id, now);
+    else if (near) this.hurtBy.set(near.id, now);
     // «мобов не трогаю», а бьют уже не раз и здоровье падает - защищаться самому, не ждать просьбы (23.11: фантомы
     // били стоящего бота, режим был «off»); через 30 с без ударов - прежний режим
     this.hits = (this.hits || []).filter((t) => now - t < 8000).concat(now);
@@ -112,8 +120,8 @@ class Guard {
       if (!e.isValid || e === b.entity || (e.type === 'player' && this.prey !== e.id)) continue;   // игрок - только соперник в дуэли по приказу хозяина
       const n = this.name(e);
       const d = e.position.distanceTo(me);
-      if (d > 16) continue;
       const angry = (this.hurtBy.get(e.id) || 0) > Date.now() - 15000 || this.prey === e.id;   // prey - добыча на охоте
+      if (d > (angry ? 24 : 16)) continue;   // стреляет издалека - тоже цель
       const hostile = this.isHostile(e) && !NEUTRAL.has(n);
       // за дверью, стеной, стеклом - не цель (23.11: бился со скелетом через закрытую дверь)
       if (d > 1.5 && !this.seen(e)) continue;
@@ -122,13 +130,14 @@ class Guard {
       if (/^(ghast|phantom)$/.test(n) && (e.position.y - me.y > 2.5 || n === 'ghast')) continue;
       // в дороге (поручение, дальний путь) не отвлекаться: драться только с тем, кто бьёт сейчас и стоит вплотную;
       // остальные - идти дальше (22.11: вместо путешествия стояла и дралась с мобами рядом)
-      if (this.tb.travelling && this.mode !== 'off' && !(((this.hurtBy.get(e.id) || 0) > Date.now() - 5000 && d < 4) || this.prey === e.id || this.blocking(e, d) || (own && e.position.distanceTo(own.position) < 5 && d < 10))) continue;   // враг у хозяина - бить и в дороге (23.11: магма-куб рядом с хозяином, бот пробежал мимо)
+      // стрелок, который попал, - цель и в дороге: от него не уйти, он стреляет в спину
+      if (this.tb.travelling && this.mode !== 'off' && !(((this.hurtBy.get(e.id) || 0) > Date.now() - 5000 && (d < 4 || RANGED.test(n))) || this.prey === e.id || this.blocking(e, d) || (own && e.position.distanceTo(own.position) < 5 && d < 10))) continue;   // враг у хозяина - бить и в дороге (23.11: магма-куб рядом с хозяином, бот пробежал мимо)
       if (e.customName && !angry) continue;
       // защищаем: себя (до 8 блоков) и хозяина (моб в 6 блоках от него)
       const nearOwner = own && e.position.distanceTo(own.position) < 6;
       // не видно (за стеной, под землёй) и не бьёт, не у хозяина - не гнаться: человек бы о нём не знал, а путь к нему - копать
       if (!angry && !nearOwner && d > 3 && this.tb.seesEntity && !this.tb.seesEntity(e)) continue;
-      if (d > 8 && !nearOwner) continue;
+      if (d > 8 && !nearOwner && !angry) continue;
       // идём за хозяином и он отошёл - драться только с тем, кто бьёт сейчас (5 с) или рядом с хозяином
       if (this.tb.mode === 'follow' && own && own.position.distanceTo(me) > 6 && !nearOwner && !((this.hurtBy.get(e.id) || 0) > Date.now() - 5000) && this.prey !== e.id) continue;
       const score = d - (angry ? 4 : 0) - (nearOwner ? 2 : 0);

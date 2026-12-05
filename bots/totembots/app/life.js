@@ -13,6 +13,7 @@
 const { goals } = require('mineflayer-pathfinder');
 
 const TICK = 3000;
+const HOME_FAR = 400;   // дальше - домой само не идёт (ночь, вечер): дорога дольше ночи, по пути гибнет; хозяин скажет «домой» - пойдёт
 
 function home(tb) {
   const m = tb.memory;
@@ -35,12 +36,15 @@ function needs(tb) {
   const isHostile = (e) => (tb.guard ? tb.guard.isHostile(e) : e.type === 'hostile');
   const hostile = Object.values(b.entities).some((e) => e !== b.entity && e.position && isHostile(e) && e.position.distanceTo(me) < 10);
   if (b.health <= 8 && hostile) out.push({ k: 'опасность', s: 95 - b.health * 2, why: `мало здоровья (${b.health}/20), рядом враг` });
-  if (over && t !== undefined) {
+  // домой сам - только если дом в разумной дали и хозяина рядом нет: с хозяином бот - его спутник, а не уходит сам
+  // (29.11 23:41: хозяин в 8 бл., дом за 3219 бл. - бот ушёл «ночь - пора домой» пешком через весь мир и погиб)
+  const ownerClose = (tb.opts.masters || []).some((n) => tb.player && tb.player(n) && tb.player(n).position.distanceTo(me) < 32);
+  if (over && t !== undefined && dHome < HOME_FAR && !ownerClose) {
     const night = t >= 12542 && t <= 23460, evening = t >= 11000 && t < 12542;
     if (night && h) out.push({ k: 'ночь', s: dHome > 10 ? 70 : 80, why: dHome > 10 ? 'ночь - пора домой' : 'ночь - спать' });
     else if (evening && h && dHome > 30) out.push({ k: 'вечер', s: 45, why: 'вечереет - к дому' });
   }
-  if (b.inventory.emptySlotCount() <= 2 && h) out.push({ k: 'тяжело', s: dHome < 16 ? 60 : 40, why: 'инвентарь почти полон - выложить дома' });
+  if (b.inventory.emptySlotCount() <= 2 && h && !ownerClose) out.push({ k: 'тяжело', s: dHome < 16 ? 60 : 40, why: 'инвентарь почти полон - выложить дома' });
   // урожай сам - только свой: грядки у своего дома (40 бл.), а не чужое или общее поле (22.11: Loki зашёл и пошёл рвать
   // бамбук и пшеницу на общем поле у спавна). Чужое - только по просьбе
   if (h && over && t !== undefined && t < 11000 && Date.now() - (tb.lifeHarvestAt || 0) > 5 * 60000) {
@@ -116,7 +120,9 @@ function start(tb) {
     // хозяин говорит с ботом (2 мин после его слов) - мелкие свои дела (урожай, прогулка, посидеть) не начинать: ждать, что
     // он скажет. 28.11 23:40: «домой» не вышло, хозяин спрашивал «почему застрял», а тело ушло рвать пшеницу на 30 с
     // и мозг отвечал «тело само собирает урожай, я не управлял». Срочное (опасность, ночь, вечер) - как раньше.
-    if (n.s < 40 && Date.now() - (tb.ownerAskAt || 0) < 120000) return;
+    // 29.11 23:41: ночь (вес 70) прошла этот запрет - хозяин спрашивал «задачу понял?», а бот через 8 с ушёл «домой»
+    // пешком за 3219 бл. Теперь пока хозяин говорит - своё только при опасности.
+    if (n.k !== 'опасность' && Date.now() - (tb.ownerAskAt || 0) < 120000) return;
     // не долбить одно и то же: не вышло - 5 мин перерыв, прервали - 2 мин
     if (tb.lifeLast && tb.lifeLast.k === n.k && Date.now() - tb.lifeLast.at < (tb.lifeLast.failed ? 300000 : 120000) && (tb.lifeLast.failed || tb.lifeLast.cut)) return;
     tb.lifeBusy = true;

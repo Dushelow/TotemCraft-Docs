@@ -11,6 +11,7 @@ const { Guard } = require('./guard');
 const VERSION = process.env.TB_VERSION || '26.1';   // основная с 23.11 (стенд: все проверки, кроме элитр); стабильная прежняя - version: '1.21.11' у бота
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rnd = (a, b) => a + Math.random() * (b - a);
+const FAR_PLAN = 200;   // дальше - путь строит план (travel.js: пешком или через Незер), ближе - обычная ходьба
 
 class Cancelled extends Error {}
 
@@ -1038,7 +1039,10 @@ class TotemBot extends EventEmitter {
     const me = b.entity.position;
     const t = Object.values(b.entities).filter((e) => e.type !== 'player' && e.isValid && e !== b.entity && (!kind || (e.name || '') === kind || (e.name || '').includes(kind)) && e.position.distanceTo(me) < 32)
       .filter((e) => kind || !this.guard || this.guard.isHostile(e))   // без названия - только враждебных (не корову и не жителя)
-      .sort((x, y) => x.position.distanceTo(me) - y.position.distanceTo(me))[0];
+      // «убей его» - про того, кто бьёт: сначала обидчик бота (стрелок издалека тоже), потом враг у хозяина, потом ближний
+      // (29.11 23:38: скелет стрелял с 15 бл., а ближайшим был другой моб)
+      .map((e) => { const own = this.followName && this.player(this.followName); const hit = this.guard && (this.guard.hurtBy.get(e.id) || 0) > Date.now() - 15000; return { e, s: e.position.distanceTo(me) - (hit ? 30 : 0) - (own && e.position.distanceTo(own.position) < 6 ? 8 : 0) }; })
+      .sort((x, y) => x.s - y.s).map((x) => x.e)[0];
     if (!t) throw new Error(`рядом нет ${kind || 'врагов'}`);
     if (!this.guard) throw new Error('бой выключен');
     const was = this.guard.mode; if (was === 'off') this.guard.mode = 'defend';
@@ -1148,7 +1152,8 @@ class TotemBot extends EventEmitter {
     // портал не знает (или цель очень далеко, а идти только пешком) - найти портал самой: спросить в чате и
     // поискать в поселениях, где они обычно стоят; потом план заново
     const far = Math.hypot(dest.x - b.entity.position.x, dest.z - b.entity.position.z);
-    if (plan.error && /портал/.test(plan.error) || (!plan.error && /^пешком/.test(plan.text) && far > 1500 && /overworld/.test(b.game.dimension))) {
+    // a.auto - путь задало само тело (walkTo, вещи после смерти): по известным порталам, но без вопросов в чат
+    if (!a.auto && plan.error && /портал/.test(plan.error) || (!plan.error && /^пешком/.test(plan.text) && far > 1500 && /overworld/.test(b.game.dimension))) {
       if (await this.findPortal(tok)) plan = this.travel.plan(b.entity.position, b.game.dimension, dest);
     }
     if (plan.error) throw new Error(plan.error);
@@ -1266,6 +1271,13 @@ class TotemBot extends EventEmitter {
    */
   async walkTo(s, tok, ms = 300000) {
     const b = this.bot;
+    // Далёкая цель - всегда через план пути (пешком или через Незер по известным порталам). Раньше порталы знал только
+    // !travel, а «ночь - домой», вещи после смерти, цели и поручения шли пешком напрямик (29.11 23:41: 3219 бл. по
+    // миру мимо портала, которым только что пришли; после смерти - 2854 бл. по прямой под землю в чужие ходы).
+    if (!this.travelling && this.travel && Math.hypot(s.x - b.entity.position.x, s.z - b.entity.position.z) > FAR_PLAN) {
+      await this.travelTo({ x: s.x, y: s.y ?? undefined, z: s.z, auto: true }, tok);
+      return;
+    }
     // Далёкая цель (40+ бл.) выше на 6+ бл., а тело в закрытом месте (сфера: почти все лучи упираются рядом, неба не
     // видно) - сначала выйти наружу своим навыком (кнопки, плиты, лестницы), как игрок, потом идти. 28.11 23:37: из
     // секретной комнаты пошёл «домой» по тропе, встал на плиту и 43 с стоял, пока хозяин не сказал «выйди наружу» -
@@ -2078,8 +2090,11 @@ class TotemBot extends EventEmitter {
   // pathfinder (его шаги античит принимает). Ручной прыжок - только запасной: с земли, прямо, не больше 3 раз
   // (частые прыжки в раму Vulcan считает Step C, после 15 - бан; стенд 15.11).
   async portal(a, tok) {
-    this.portalTask = true;
-    try { return await this._portal(a, tok); } finally { this.portalTask = false; this.arrivedAt = Date.now(); }
+    // метка своя у каждого захода: отменённый старый заход в finally не снимает метку нового (29.11 23:40: мозг дал
+    // второй приказ «домой», старый снял флаг, тик «стою в портале - отхожу» вытащил бота - «портал не сработал»)
+    const mine = {};
+    this.portalTask = mine;
+    try { return await this._portal(a, tok); } finally { if (this.portalTask === mine) this.portalTask = null; this.arrivedAt = Date.now(); }
   }
 
   async _portal(a, tok) {
@@ -2180,7 +2195,14 @@ class TotemBot extends EventEmitter {
   async recover(tok) {
     const d = this.deathPoint;
     if (!d) return 'места смерти не помню';
-    if (d.dim !== this.bot.game.dimension) throw new Error(`вещи остались в другом измерении (${d.x} ${d.y} ${d.z})`);
+    // далеко или в другом измерении - тем же планом пути, что и всё дальнее (через порталы), а не модулем пути
+    // напрямик: 29.11 23:44 он повёл за 2854 бл. по прямой под землю, бот ушёл в пещеры и там погиб
+    const { dkey } = require('./travel');
+    const farAway = dkey(d.dim) !== dkey(this.bot.game.dimension) || Math.hypot(d.x - this.bot.entity.position.x, d.z - this.bot.entity.position.z) > 48;
+    if (farAway && this.travel) {
+      await this.travelTo({ x: d.x, y: d.y, z: d.z, dim: d.dim, auto: true }, tok);
+      if (Date.now() - (d.at || 0) > 5 * 60000) this.log('до места смерти шёл дольше 5 мин - вещи могли исчезнуть');
+    }
     await this.goto(new goals.GoalNear(d.x, d.y, d.z, 2), tok, 300000);
     // предметы на земле сервер показывает не сразу после прихода: смотрим ещё пару раз
     let r = '';
@@ -2605,7 +2627,8 @@ class TotemBot extends EventEmitter {
     if (plain.length && plain.every((a) => a.act === 'gesture' || a.act === 'stand')) { for (const a of plain) { if (a.act === 'gesture') await this.gesture(String(a.kind || 'привет').toLowerCase()); else await this.standUp(); } return plain.map((a) => a.act === 'gesture' ? 'жест «' + (a.kind || 'привет') + '» показан' : 'встал(а)').join('; '); }
     // Идёт за кем-то, а дело лёгкое (посмотреть, поесть, надеть, план, подождать...) - после него снова идти следом.
     // Раньше любое такое действие обрывало слежку навсегда: бот отвечал в чат и вставал (16.11).
-    const LIGHT = new Set(['combat', 'signs', 'followDist', 'look', 'plan', 'craftable', 'lesson', 'remember', 'forget', 'equip', 'eat', 'cmd', 'wait', 'toss', 'discardAll', 'findSpot', 'craft', 'pickup', 'sleep', 'mount', 'dismount', 'give']);
+    // бой тоже: «атакуй» посреди похода - убить и снова за хозяином (29.11 23:38: убил скелета и встал, «иди сюда, че встал»)
+    const LIGHT = new Set(['combat', 'attack', 'come', 'signs', 'followDist', 'look', 'plan', 'craftable', 'lesson', 'remember', 'forget', 'equip', 'eat', 'cmd', 'wait', 'toss', 'discardAll', 'findSpot', 'craft', 'pickup', 'sleep', 'mount', 'dismount', 'give']);
     const resume = this.mode === 'follow' && plain.every((a) => LIGHT.has(a.act)) ? this.followName : '';
     // то же дело уже идёт (мозг на каждый итог и реплику отвечает той же цепочкой) - не начинать заново
     // (22.11: «собери урожай и поторгуйся» - каждый новый ответ отменял прежний, «задание отменено» снова будило

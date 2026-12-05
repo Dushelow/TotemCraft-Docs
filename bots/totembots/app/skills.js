@@ -99,7 +99,10 @@ class Skills {
       const me = b.entity.position;
       const cands = b.findBlocks({ matching: ids, maxDistance: radius, count: 60 })
         .filter((p) => !skipped.has(p.toString()))
-        .sort((p1, p2) => p1.distanceTo(me) - p2.distanceTo(me));
+        // не под своими ногами (так копают ямы), руду - ближнюю, остальное (песок, гравий, земля) - сверху, слой за слоем:
+        // 29.11 хозяин: «аккуратно слой за слоем, не оставляй дырок»; бот начал с блока под собой
+        .filter((p) => !(Math.abs(p.x + 0.5 - me.x) < 0.9 && Math.abs(p.z + 0.5 - me.z) < 0.9 && p.y < me.y))
+        .sort((p1, p2) => (p1.distanceTo(me) + (/_ore$|log|wood|stem/.test(q) ? 0 : (me.y - p1.y) * 2)) - (p2.distanceTo(me) + (/_ore$|log|wood|stem/.test(q) ? 0 : (me.y - p2.y) * 2)));
       let target = null;
       for (const p of cands) {
         const k = b.blockAt(p);
