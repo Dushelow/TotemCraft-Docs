@@ -1,0 +1,239 @@
+// Игровой прогон «как тестировщик» (05.12, владелец: «поиграй с ботом, найди, в чём он хорош и в чём нет»).
+// Стенд tc-up, нетронутая природа далеко от копии мира владельца: бот TbAlex и хозяин-скрипт TbOwner (творческий режим).
+// Приказ хозяина -> быстрые слова (quickOrder, как в игре); где их нет - команда, которую дала бы нейросеть в лучшем
+// случае (!collect, !craft...). Так проверяется тело - то, на чём бот чаще всего сыпется в игре. Каждый сценарий:
+// итог действия, время, проверка по миру (дошёл ли, что в инвентаре, жив ли моб). Журнал тела - в PLAY_LOG.
+// node test/playtest.js [сценарии через запятую] ; без аргумента - все. PLAY_AT="x z" - место (иначе подбирается).
+const { execSync } = require('child_process');
+const fs = require('fs'), path = require('path'), os = require('os');
+const { Vec3 } = require('vec3');
+const { TotemBot } = require('../app/bot');
+const { quickOrder } = require('../app/brain');
+const { parseCommands } = require('../app/commands');
+
+const rcon = (c) => { try { return execSync(`docker exec tc-up rcon-cli "${c.replace(/"/g, '\\"')}"`).toString().replace(/\x1b\[[0-9;]*m|§./g, '').trim(); } catch (e) { return 'ошибка rcon: ' + e.message.slice(0, 80); } };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const LOG = process.env.PLAY_LOG || path.join(os.tmpdir(), 'playtest.log');
+fs.writeFileSync(LOG, '');
+const t0 = Date.now(), ts = () => ((Date.now() - t0) / 1000).toFixed(1);
+const out = [];
+const report = (name, ok, info) => { const l = `${ok === null ? '~~ ' : ok ? 'ДА ' : 'НЕТ'} ${name}: ${info}`; out.push(l); console.log(l); fs.appendFileSync(LOG, `\n===== ${l}\n`); };
+
+async function join(name, opts = {}) {
+  rcon(`authme register ${name} Tb12345x`);
+  const tb = new TotemBot({ name, password: 'Tb12345x', host: '127.0.0.1', port: 25566, version: '26.1', ...opts });
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'tbmem-')); const { Memory } = require('../app/memory'); tb.memory = new Memory(d);
+  tb.on('log', (t) => fs.appendFileSync(LOG, `${ts().padStart(7)} [${name}] ${String(t).slice(0, 300)}\n`));
+  tb.start();
+  for (let i = 0; i < 200 && !(tb.bot && tb.bot.entity && tb.bot.player); i++) await sleep(250);
+  await sleep(2500);
+  return tb;
+}
+
+let A, O;   // бот и хозяин
+const me = () => A.bot.entity.position, own = () => O.bot.entity.position;
+const dist = () => me().distanceTo(own());
+const tp = (who, x, y, z) => rcon(`execute in minecraft:overworld run tp ${who} ${x} ${y} ${z}`);
+async function stop() { try { A.cancelGoal(); await A.run([{ act: 'stop' }], 'стоп', 'master'); } catch {} await sleep(500); }
+const inv = (re) => A.bot.inventory.items().filter((i) => re.test(i.name)).reduce((s, i) => s + i.count, 0);
+// поставить на землю в (x, z): сверху, дождаться чанка у этого бота, найти верхний твёрдый блок (не листву, не воду)
+const ground = async (who, x, z) => {
+  const tb = who === 'TbAlex' ? A : O;
+  tp(who, x + 0.5, 200, z + 0.5);
+  let y = null;
+  for (let i = 0; i < 60 && y === null; i++) { await sleep(250); y = topY(tb, x, z); }
+  if (y === null) throw new Error(`чанк ${x} ${z} не прогрузился`);
+  tp(who, x + 0.5, y, z + 0.5); await sleep(1500);
+};
+function topY(tb, x, z) {
+  if (!tb.bot.blockAt(new Vec3(x, 60, z))) return null;
+  for (let y = 180; y > -40; y--) { const b = tb.bot.blockAt(new Vec3(x, y, z)); if (!b) return null; if (b.name === 'water' || b.name === 'lava') return null; if (b.boundingBox === 'block' && !/leaves|_log$/.test(b.name)) return y + 1; }
+  return null;
+}
+
+// приказ хозяина: быстрые слова или «как ответила бы нейросеть»
+async function order(text, fallback, ms = 90000) {
+  let acts = quickOrder(text, 'TbOwner'), via = 'быстрые слова';
+  if (!acts) { acts = parseCommands(fallback).acts; via = fallback; }
+  fs.appendFileSync(LOG, `${ts().padStart(7)} [приказ] «${text}» -> ${via} ${JSON.stringify(acts)}\n`);
+  const s = Date.now();
+  let r; const run = A.run(acts, text, 'master').catch((e) => 'ошибка: ' + e.message);
+  r = await Promise.race([run, sleep(ms).then(() => null)]);
+  // долгое дело ушло в цель (goals.js: «взялась: ...») - ждать, пока цель кончится, в том же лимите
+  while (r !== null && /взялась/.test(String(r)) && Date.now() - s < ms) { const g = A.goal(); if (!g || g.state !== 'run') { r += ` -> цель: ${g ? g.state + (g.why ? ' (' + g.why + ')' : '') : 'нет'}`; break; } await sleep(1000); }
+  if (r !== null && /взялась/.test(String(r)) && !/-> цель/.test(String(r))) { await stop(); r += ' -> не уложился'; }
+  if (r === null) { await stop(); r = `не уложился в ${ms / 1000} с`; }
+  return { r: String(r).slice(0, 160), s: ((Date.now() - s) / 1000).toFixed(0) };
+}
+
+// следить за ботом: застревания (стоит >5 с, когда должен идти)
+function watch(should) {
+  const st = { max: 0, stuck: 0, last: me().clone(), lastAt: Date.now(), samples: 0 };
+  const h = setInterval(() => {
+    const d = dist(); st.max = Math.max(st.max, d); st.samples++;
+    if (me().distanceTo(st.last) > 0.6) { st.last = me().clone(); st.lastAt = Date.now(); }
+    else if (should() && Date.now() - st.lastAt > 5000) { st.stuck++; st.lastAt = Date.now(); }
+  }, 500);
+  return { st, end: () => clearInterval(h) };
+}
+
+const SC = {};
+SC.follow = async () => {
+  rcon('effect clear TbOwner minecraft:slowness');
+  await ground('TbAlex', P.x + 3, P.z); await ground('TbOwner', P.x, P.z);
+  const r0 = await order('иди за мной', '!follow(TbOwner)', 5000);
+  const w = watch(() => dist() > 6);
+  const legs = [[25, 0], [25, 20], [0, 30], [-15, 10]];
+  let ok = 0;
+  for (const [dx, dz] of legs) {
+    const res = await Promise.race([O.run([{ act: 'goto', x: P.x + dx, y: own().y, z: P.z + dz }], 'путь', 'master').catch((e) => 'ош ' + e.message), sleep(40000).then(() => 'хозяин не дошёл')]);
+    if (!/хозяин не дошёл|ош /.test(String(res))) ok++;
+    await sleep(3000);
+  }
+  await sleep(4000); w.end();
+  rcon('effect give TbOwner minecraft:slowness 99999 255 true');
+  report('за мной: 4 перехода по природе', w.st.max < 16 && dist() < 7, `хозяин прошёл ${ok}/4, отставание макс ${w.st.max.toFixed(1)} бл., в конце ${dist().toFixed(1)}, застревал ${w.st.stuck} раз (${r0.r})`);
+  await stop();
+};
+SC.come = async () => {
+  await ground('TbOwner', P.x, P.z); await ground('TbAlex', P.x + 45, P.z + 10);
+  const d0 = dist(); const w = watch(() => true);
+  const r = await order('иди сюда', '!goToPlayer(TbOwner)', 120000); w.end();
+  report('иди сюда с 45 бл.', dist() < 5, `было ${d0.toFixed(0)} бл., стало ${dist().toFixed(1)} за ${r.s} с, застревал ${w.st.stuck}: ${r.r}`);
+};
+SC.goto = async () => {
+  let good = 0; const lines = [];
+  for (const [dx, dz] of [[60, -20], [-50, 40], [30, 70]]) {
+    const x = P.x + dx, z = P.z + dz, y = await surfaceY(x, z);
+    const r = await order(`иди на ${x} ${y} ${z}`, `!goTo(${x}, ${y}, ${z})`, 120000);
+    const d = Math.hypot(me().x - x, me().z - z); if (d < 4) good++;
+    lines.push(`${dx},${dz}: ${d.toFixed(0)} бл. за ${r.s} с (${r.r.slice(0, 60)})`);
+  }
+  report('идти к точкам по природе (3 шт.)', good === 3, lines.join(' | '));
+};
+SC.logs = async () => {
+  await ground('TbAlex', P.x, P.z);
+  const log = A.bot.findBlock({ matching: (b) => /_log$/.test(b.name), maxDistance: 48 });
+  if (!log) return report('добыть брёвна', null, 'деревьев рядом нет');
+  const before = inv(/_log$/);
+  const r = await order('наруби брёвен 6 штук', `!collect(${log.name}, 6)`, 150000);
+  const got = inv(/_log$/) - before;
+  report('добыть 6 брёвен', got >= 6, `+${got} за ${r.s} с: ${r.r}`);
+};
+SC.craft = async () => {
+  if (inv(/_log$/) < 3) rcon('give TbAlex minecraft:oak_log 4');
+  await sleep(1000);
+  const r = await order('сделай деревянную кирку', '!craft(wooden_pickaxe, 1)', 120000);
+  report('скрафтить деревянную кирку из брёвен', inv(/^wooden_pickaxe$/) > 0, `за ${r.s} с: ${r.r}`);
+};
+SC.kit = async () => {
+  rcon('clear TbAlex'); await sleep(500);
+  const r = await order('сделай себе каменные инструменты', '!toolKit(stone)', 420000);
+  const have = ['stone_pickaxe', 'stone_axe', 'stone_sword', 'stone_shovel'].filter((n) => inv(new RegExp('^' + n + '$')) > 0);
+  report('каменный набор с нуля (дерево -> верстак -> камень)', have.length >= 3, `есть: ${have.join(', ') || 'ничего'} за ${r.s} с: ${r.r}`);
+};
+SC.pit = async () => {
+  await ground('TbOwner', P.x, P.z); await sleep(500);
+  const o = own().floored(); const x = o.x + 8, z = o.z;
+  const top = await surfaceY(x, z);
+  rcon(`fill ${x} ${top - 5} ${z} ${x} ${top} ${z} minecraft:air`); rcon(`clear TbAlex`); tp('TbAlex', x + 0.5, top - 5, z + 0.5); await sleep(2500);
+  const r = await order('иди ко мне', '!goToPlayer(TbOwner)', 90000);
+  report('из ямы 1x1 глубиной 5 (руки пустые) к хозяину', dist() < 5, `за ${r.s} с, в конце ${dist().toFixed(1)} бл.: ${r.r}`);
+};
+SC.box = async () => {
+  await ground('TbOwner', P.x, P.z);
+  const o = own().floored(); const x = o.x + 10, z = o.z, y = await surfaceY(x, z);
+  rcon(`fill ${x - 2} ${y} ${z - 2} ${x + 2} ${y + 4} ${z + 2} minecraft:cobblestone hollow`); tp('TbAlex', x + 0.5, y + 1, z + 0.5); await sleep(2500);
+  const r = await order('иди сюда', '!goToPlayer(TbOwner)', 90000);
+  report('заперт в коробке из булыжника 3x3 (без двери)', dist() < 5, `за ${r.s} с, в конце ${dist().toFixed(1)} бл.: ${r.r}`);
+  rcon(`fill ${x - 2} ${y} ${z - 2} ${x + 2} ${y + 4} ${z + 2} minecraft:air`);
+};
+SC.pillar = async () => {
+  await ground('TbAlex', P.x, P.z);
+  const a = me().floored(); const x = a.x + 6, z = a.z, y = await surfaceY(x, z);
+  rcon(`fill ${x} ${y} ${z} ${x} ${y + 5} ${z} minecraft:stone`); tp('TbOwner', x + 0.5, y + 6, z + 0.5); rcon('give TbAlex minecraft:dirt 32'); await sleep(2500);
+  const r = await order('залезай ко мне наверх', '!goToPlayer(TbOwner)', 90000);
+  report('хозяин на столбе 6 бл. (у бота 32 земли)', dist() < 4 && me().y > y + 4, `за ${r.s} с, бот на y ${me().y.toFixed(0)} (столб до ${y + 6}): ${r.r}`);
+  rcon(`fill ${x} ${y} ${z} ${x} ${y + 5} ${z} minecraft:air`);
+};
+SC.pool = async () => {
+  await ground('TbOwner', P.x, P.z);
+  const o = own().floored(); const x = o.x + 12, z = o.z, y = await surfaceY(x, z);
+  rcon(`fill ${x - 4} ${y - 5} ${z - 4} ${x + 4} ${y - 1} ${z + 4} minecraft:water`); tp('TbAlex', x + 0.5, y - 3, z + 0.5); await sleep(2000);
+  const r = await order('иди сюда', '!goToPlayer(TbOwner)', 90000);
+  report('на дне пруда 9x9 глубиной 5 к хозяину на берег', dist() < 5 && !A.bot.entity.isInWater, `за ${r.s} с, в конце ${dist().toFixed(1)} бл., здоровье ${A.bot.health}: ${r.r}`);
+  rcon(`fill ${x - 4} ${y - 5} ${z - 4} ${x + 4} ${y - 1} ${z + 4} minecraft:dirt`);
+};
+SC.chests = async () => {
+  await ground('TbOwner', P.x, P.z); await sleep(500);
+  const o = own().floored(); const y = await surfaceY(o.x + 3, o.z);
+  const spots = [[o.x + 3, o.z - 2], [o.x + 3, o.z], [o.x + 3, o.z + 2]];
+  const fill = [['iron_ingot 10', 'oak_log 20', 'dirt 30'], ['oak_log 40', 'cobblestone 64', 'raw_iron 7'], ['cobblestone 20', 'bread 5', 'oak_planks 16']];
+  spots.forEach(([x, z], i) => { rcon(`setblock ${x} ${y} ${z} minecraft:chest`); fill[i].forEach((it, j) => rcon(`minecraft:item replace block ${x} ${y} ${z} container.${j} with minecraft:${it}`)); });
+  rcon('clear TbAlex'); await ground('TbAlex', o.x, o.z + 1); await sleep(1500);
+  const r1 = await order('разложи вещи по сундукам', '!sortChests(по видам)', 150000);
+  // по факту, а не по словам бота: что лежит в каждом сундуке после раскладки
+  const raw = spots.map(([x, z]) => rcon(`minecraft:data get block ${x} ${y} ${z} Items`)); fs.appendFileSync(LOG, raw.join('\n') + '\n');
+  const inChest = raw.map((t) => [...t.matchAll(/id: "minecraft:(\w+)"/g)].map((m) => m[1]));
+  // список у сервера обрезается «...» - есть ли вид в сундуке, спрашивать по одному
+  const where = (n) => spots.map(([x, z], i) => (/passed/i.test(rcon(`minecraft:execute if data block ${x} ${y} ${z} Items[{id:"minecraft:${n}"}]`)) ? i : -1)).filter((i) => i >= 0);
+  const sorted = where('oak_log').length === 1 && where('cobblestone').length === 1 && where('iron_ingot').join() === where('raw_iron').join();
+  report('разложить 3 сундука по видам (сундуки у хозяина)', /разложила/.test(r1.r) && sorted, `за ${r1.s} с: ${r1.r.slice(0, 70)} | в сундуках: ${inChest.map((l) => '[' + l.join(' ') + ']').join(' ')}`);
+  const r2 = await order('собери вещи из сундуков', '!takeFromChest(всё)', 150000);
+  report('забрать всё из сундуков у хозяина', inv(/./) > 50, `в руках ${inv(/./)} шт. за ${r2.s} с: ${r2.r}`);
+  spots.forEach(([x, z]) => rcon(`setblock ${x} ${y} ${z} minecraft:air`));
+};
+SC.fight = async () => {
+  rcon('difficulty easy'); rcon('time set midnight');
+  await ground('TbOwner', P.x, P.z); await ground('TbAlex', P.x + 2, P.z);
+  rcon('give TbAlex minecraft:iron_sword 1'); rcon('give TbAlex minecraft:shield 1'); await sleep(1500);
+  const lines = [];
+  for (const mob of ['zombie', 'skeleton', 'spider']) {
+    const a = me().floored();
+    rcon(`execute in minecraft:overworld run summon minecraft:${mob} ${a.x + 7} ${a.y} ${a.z} {Tags:["pt"]}`); await sleep(800);
+    const h0 = A.bot.health;
+    const r = await order('убей его', `!attack(${mob})`, 60000);
+    const alive = /passed/i.test(rcon(`execute if entity @e[tag=pt,type=minecraft:${mob}]`));
+    lines.push(`${mob}: ${alive ? 'ЖИВ' : 'убит'}, здоровье ${h0}->${A.bot.health} за ${r.s} с`);
+    rcon('kill @e[tag=pt]'); rcon('effect give TbAlex minecraft:instant_health 1 3 true'); await sleep(1500);
+  }
+  report('бой с зомби, скелетом, пауком (железный меч)', !lines.some((l) => /ЖИВ/.test(l)), lines.join(' | '));
+  rcon('time set day'); rcon('difficulty peaceful');
+};
+
+async function surfaceY(x, z) { return topY(A, x, z) ?? Math.floor(me().y); }
+
+let P;
+(async () => {
+  const want = (process.argv[2] || 'follow,come,goto,logs,craft,pit,box,pillar,pool,chests,fight,kit').split(',');
+  rcon('difficulty peaceful'); rcon('time set day'); rcon('gamerule doDaylightCycle false'); rcon('weather clear 99999');
+  let [px, pz] = (process.env.PLAY_AT || '-1000 1000').split(' ').map(Number); P = { x: px, z: pz };
+  rcon(`forceload add ${px - 96} ${pz - 96} ${px + 96} ${pz + 96}`);
+  O = await join('TbOwner', { combat: 'off' }); O.mode = 'hold';
+  rcon('gamemode creative TbOwner'); rcon('effect give TbOwner minecraft:invisibility 99999 0 true');
+  // хозяин - манекен: не гуляет сам (иначе «иди сюда» меряет его прогулку) и не ловит античит от телепортов прогона
+  rcon('effect give TbOwner minecraft:slowness 99999 255 true'); rcon('lp user TbOwner permission set vulcan.bypass true');
+  A = await join('TbAlex', { masters: ['TbOwner'] });
+  rcon('gamemode survival TbAlex'); rcon('effect give TbAlex minecraft:resistance 99999 2 true'); rcon('effect give TbAlex minecraft:saturation 99999 0 true');
+  // ровное место: хозяин и точки сценариев (до 12 бл. вокруг) на одной высоте +-3, иначе «иди сюда» проверяет скалу, а не бота
+  // (первый прогон 05.12: хозяин стоял на пике y 100, ямы и коробки были на y 67)
+  for (let k = 0; k < 16; k++) {
+    try {
+      await ground('TbOwner', px, pz);
+      const ys = [[0, 0], [12, 0], [-12, 0], [0, 12], [0, -12], [8, 0], [3, 0]].map(([dx, dz]) => topY(O, px + dx, pz + dz));
+      if (ys.every((y) => y !== null && Math.abs(y - ys[0]) <= 3)) break;
+      throw new Error('неровно');
+    } catch { px += 48; P.x = px; rcon(`forceload add ${px - 96} ${pz - 96} ${px + 96} ${pz + 96}`); }
+  }
+  // зависание процесса (05.12 первый прогон: оба бота отвалились по таймауту) - записать, когда и на чём
+  let lagAt = Date.now(); setInterval(() => { const d = Date.now() - lagAt - 200; if (d > 700) fs.appendFileSync(LOG, `${ts().padStart(7)} [ПАУЗА] процесс стоял ${d} мс; бот: ${A && A.status} ${A && A.bot && A.bot.entity ? A.bot.entity.position.floored() : ''}
+`); lagAt = Date.now(); }, 200);
+  await ground('TbAlex', px + 3, pz); await sleep(3000);
+  console.log(`место ${px} ${pz}, бот ${me().floored()}, хозяин ${own().floored()}, журнал ${LOG}`);
+  for (const n of want) { if (!SC[n]) continue; const s = Date.now();
+    // тестового хозяина кикает античит за телепорты прогона - дождаться, пока оба снова в игре
+    for (let i = 0; i < 120 && !(A.bot && A.bot.entity && O.bot && O.bot.entity); i++) await sleep(500); await sleep(1000); try { await SC[n](); } catch (e) { report(n, false, 'упал сценарий: ' + e.message.slice(0, 120)); await stop(); } fs.appendFileSync(LOG, `--- ${n} ${((Date.now() - s) / 1000).toFixed(0)} с\n`); }
+  console.log('\nИТОГ\n' + out.join('\n'));
+  try { A.stop(); O.stop(); } catch {}
+  process.exit(0);
+})();

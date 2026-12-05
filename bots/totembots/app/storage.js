@@ -131,12 +131,17 @@ class Storage {
             let full = false;
             for (const [n] of rest) {
               // несите стопками, пока есть что нести: взятое из разных сундуков лежит в руках несколькими стопками
+              // пока сундук открыт, свои ячейки - в окне сундука (w.items()), а bot.inventory обновится только после
+              // закрытия: по нему «ничего не убыло» = «сундук полон», и следующая стопка шла в соседний сундук, а итог
+              // говорил «перенесла 0 шт.» (playtest 05.12 на стенде)
+              const mine = () => (w.items ? w.items() : b.inventory.items()).filter((i) => i.name === n);
+              const left = () => Math.max(0, mine().reduce((s, i) => s + i.count, 0) - (own0[n] || 0));
               for (let g = 0; g < 12 && !full; g++) {
-                const k2 = (carried().find(([m]) => m === n) || [])[1] || 0, it = b.inventory.items().find((i) => i.name === n);
+                const k2 = left(), it = mine()[0];
                 if (!k2 || !it) break;
                 const was = k2;
                 try { await w.deposit(it.type, null, Math.min(k2, it.count)); } catch { full = true; }   // сундук полон
-                const now = (carried().find(([m]) => m === n) || [])[1] || 0; moved += was - now;
+                const now = left(); moved += was - now;
                 if (now >= was) full = true;
                 await sleep(120 + Math.random() * 150);
               }
@@ -146,6 +151,7 @@ class Storage {
           } finally { try { w.close(); } catch {} }
         }
       }
+      await sleep(400);   // после закрытия окна инвентарь приходит с сервера не сразу
       stuck = carried();
     };
     for (let pass = 0; pass < 8; pass++) {

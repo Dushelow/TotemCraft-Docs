@@ -94,8 +94,16 @@ class Skills {
     if (!ids.length) throw new Error(`не знаю блок «${q}»`);
     const radius = Math.min(48, +a.radius || 32);
     let got = 0, skipped = new Set(), lastWhy = '';
-    for (let round = 0; got < want && round < want * 3; round++) {
+    // счёт по тому, что в руках, а не по сломанным блокам: брёвна с верхушки падают мимо подбора (playtest 05.12: «добыл 6»,
+    // в инвентаре +4). Сломал нужное, а в руках меньше - подобрать шире; не хватает - рубить дальше
+    const invN = () => b.inventory.items().filter((it) => ids.some((id) => b.registry.blocks[id].name === it.name || (b.registry.blocks[id].drops || []).includes(it.type))).reduce((s, it) => s + it.count, 0);
+    const base = invN(), gain = () => invN() - base;
+    for (let round = 0; gain() < want && round < want * 3; round++) {
       tb.check(tok);
+      if (got >= want) {
+        await tb.pickup({ radius: 10 }, tok).catch((e) => { if (tb.isCancel(e)) throw e; });
+        if (gain() >= want || gain() === 0) break;   // ничего не выпадает (нет нужного инструмента) - не ломать зря
+      }
       const me = b.entity.position;
       const cands = b.findBlocks({ matching: ids, maxDistance: radius, count: 60 })
         .filter((p) => !skipped.has(p.toString()))
@@ -113,13 +121,13 @@ class Skills {
         if (why) { skipped.add(p.toString()); lastWhy = why; continue; }
         target = k; break;
       }
-      if (!target) break;
+      if (!target) { if (got && gain() < got) await tb.pickup({ radius: 10 }, tok).catch((e) => { if (tb.isCancel(e)) throw e; }); break; }
       try { await this.digOne(target, tok); got++; }
       catch (e) { if (tb.isCancel(e)) throw e; skipped.add(target.position.toString()); lastWhy = e.message; }
     }
-    const have = b.inventory.items().filter((it) => ids.some((id) => b.registry.blocks[id].name === it.name || (b.registry.blocks[id].drops || []).includes(it.type))).reduce((s, it) => s + it.count, 0);
     if (!got) throw new Error(`не добыл ${q}${lastWhy ? ': ' + lastWhy : ' - рядом нет'}${/log|wood/.test(q) ? '. Рядом только брёвна построек - уйди от построек (!wander) и найди дерево с листвой (!find(oak_log))' : ''}`);
-    return `добыл ${q}: ${got}${got < want ? ' из ' + want + (lastWhy ? ' (дальше: ' + lastWhy + ')' : '') : ''}${have ? '' : ''}`;
+    const g = gain();
+    return `добыл ${q}: ${g}${g < want ? ' из ' + want + (lastWhy ? ' (дальше: ' + lastWhy + ')' : '') : ''}${g < got ? ` (сломал ${got}, не всё подобрал)` : ''}`;
   }
 
   /** Скрафтить: сам найдёт верстак рядом или поставит свой, если он в инвентаре. */
@@ -151,7 +159,22 @@ class Skills {
       }
       // верстак рядом (до 4 бл. от глаз) - никуда не идти; иначе подойти (поиск «чтобы видеть блок» бывал по 15+ с даже
       // в двух шагах - «Took too long», стенд 23.11)
-      if (table.position.offset(0.5, 0.5, 0.5).distanceTo(b.entity.position.offset(0, 1.62, 0)) > 4.2) await tb.goto(new goals.GoalNear(table.position.x, table.position.y, table.position.z, 2), tok, 30000);
+      if (table.position.offset(0.5, 0.5, 0.5).distanceTo(b.entity.position.offset(0, 1.62, 0)) > 4.2) {
+        // к верстаку не подойти (стоит на дереве, за стеной) - поставить свой рядом: из инвентаря или скрафтить из 4 досок
+        // (playtest 05.12: «скрафтить кирку» сорвалось на «путь не строится, до цели 1 бл.» у своего же верстака)
+        try { await tb.goto(new goals.GoalNear(table.position.x, table.position.y, table.position.z, 2), tok, 30000); }
+        catch (e) {
+          if (tb.isCancel(e)) throw e;
+          const tid = b.registry.itemsByName.crafting_table.id;
+          if (!b.inventory.items().some((it) => it.name === 'crafting_table')) { const rt = b.recipesFor(tid, null, 1, null)[0]; if (!rt) throw e; await b.craft(rt, 1, null); }
+          await this.place({ block: 'crafting_table' }, tok);
+          table = b.findBlock({ matching: b.registry.blocksByName.crafting_table.id, maxDistance: 5 });
+          if (!table) throw e;
+          recipes = b.recipesFor(item.id, null, 1, table);
+          if (!recipes.length) throw e;
+          tb.log('к верстаку не подойти - поставила свой рядом');
+        }
+      }
     }
     const r = recipes[0];
     const before0 = tb.invCounts()[name] || 0;

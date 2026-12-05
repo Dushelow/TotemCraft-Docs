@@ -1931,7 +1931,42 @@ class TotemBot extends EventEmitter {
     return `нажал ${bl.name} у ${p.x} ${p.y} ${p.z}`;
   }
 
+  /**
+   * Путь к цели, а пути нет - второй заход «как игрок, которому надо»: копать природное дёшево (камень и голыми руками),
+   * чужие постройки не ломать по-прежнему. Одно общее правило вместо сценария на каждую ловушку: яма 1x1 в камне без кирки,
+   * завал, пещера без выхода (playtest 05.12: в земле путь наверх строился, в камне - нет: копать рукой «дороже 100», и
+   * модуль пути считал это стеной). Не вышло - честная причина: что вокруг, а не «No path to the goal!».
+   */
   async goto(goal, tok, timeoutMs = 120000) {
+    const until = Date.now() + timeoutMs;
+    try { return await this._goto(goal, tok, timeoutMs); }
+    catch (e) {
+      const mv = this.bot && this.bot.pathfinder && this.bot.pathfinder.movements;
+      if (!mv || this._digEscape || e instanceof Cancelled || !/no path|too? long to decide|путь не строится|без продвижения/i.test(e.message) || Date.now() > until - 3000 || !mv.canDig) throw this.explainStuck(e);
+      this.check(tok);
+      const prev = mv.digCost; this._digEscape = true; mv.digCost = Math.min(prev, 0.3);
+      this.log(`пути нет (${e.message.slice(0, 60)}) - пробую прокопаться`);
+      try { const r = await this._goto(goal, tok, Math.max(5000, until - Date.now())); this.log('прокопался, иду дальше'); return r; }
+      catch (e2) { throw this.explainStuck(e2); }
+      finally { mv.digCost = prev; this._digEscape = false; }
+    }
+  }
+  /** «No path» -> что мешает: рядом постройка (её не ломаю), под водой, нет кирки для камня. */
+  explainStuck(e) {
+    if (!(e instanceof Error) || e instanceof Cancelled || !/no path|too? long to decide/i.test(e.message) || !this.bot || !this.bot.entity) return e;
+    const p = this.bot.entity.position.floored(), mv = this.bot.pathfinder && this.bot.pathfinder.movements;
+    const around = [];
+    for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [1, 1, 0], [-1, 1, 0], [0, 1, 1], [0, 1, -1], [0, 2, 0]]) {
+      const k = this.bot.blockAt(p.offset(dx, dy, dz)); if (k && k.boundingBox === 'block') around.push(k);
+    }
+    const built = around.filter((k) => mv && mv.blocksCantBreak && mv.blocksCantBreak.has(k.type)).map((k) => k.name);
+    const msg = built.length >= 3 ? `не выбраться: вокруг постройка (${[...new Set(built)].slice(0, 3).join(', ')}), чужое не ломаю - откройте проход или скажите, что можно сломать`
+      : around.length >= 7 ? 'не выбраться: закрыт со всех сторон, прокопаться не вышло (нужна кирка или блоки, чтобы подняться)'
+      : `пути туда нет (${/long/i.test(e.message) ? 'слишком долгий обход' : 'проход закрыт'})`;
+    const out = new Error(msg); out.cause = e; return out;
+  }
+
+  async _goto(goal, tok, timeoutMs = 120000) {
     const b = this.bot;
     const until = Date.now() + timeoutMs;
     // цель в запретной зоне - не идти вовсе (22.11: шла к жителям в Главный замок и гибла от блейзов)
@@ -1974,7 +2009,10 @@ class TotemBot extends EventEmitter {
             if (!this._lastWatchPos || Date.now() - this._lastWatchPos.at > 10000) this._lastWatchPos = { p: me.clone(), at: Date.now() };
             const ahead = gx !== null && gx !== undefined ? me.offset((gx - me.x) / (d || 1) * Math.min(d, 24), 0, (gz - me.z) / (d || 1) * Math.min(d, 24)) : null;
             const unloaded = ahead && !b.blockAt(ahead);
-            if (d < bestD - 1 || (moved && b.pathfinder.isMoving()) || unloaded) { bestD = Math.min(bestD, d); bestAt = Date.now(); }
+            // копает по пути - тоже продвижение: камень рукой ломается 7,5 с, и сторож бросал выход из ямы
+            // ступеньками на втором блоке (playtest 05.12)
+            const working = !!b.targetDigBlock;
+            if (d < bestD - 1 || (moved && b.pathfinder.isMoving()) || unloaded || working) { bestD = Math.min(bestD, d); bestAt = Date.now(); }
             else if (Date.now() - bestAt > 20000) rej(new Error(`отсюда не подойти: 20 с без продвижения, осталось ${Math.round(d)} бл. (путь закрыт - выбери другое)`));
           }, 1000); }),
           new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('не дошёл за отведённое время')), Math.max(1000, until - Date.now())); }),
@@ -2788,7 +2826,16 @@ class TotemBot extends EventEmitter {
             // спиной и упёрся в берег)
             const nx = plain.slice(plain.indexOf(a) + 1).find((q) => q && (q.act === 'drive' || q.act === 'goto') && q.x !== undefined);
             this._boatToward = nx ? { x: +nx.x, z: +nx.z } : null;
-            try { r = await this.mount(a, tok); } finally { this._boatToward = null; }
+            try { r = await this.mount(a, tok); }
+            catch (e) {
+              // «залезай ко мне (наверх)» - хозяин ни в чём не сидит: значит, просто подойти к нему (playtest 05.12: бот
+              // стоял внизу у столба с ответом «ни на чём не сидит»). Общее правило: нет того, во что садиться, -
+              // делаем ближайшее осмысленное, а не отказ
+              const who = a.who && this.player(a.who);
+              if (!who || !/ни на чём не сидит/.test(e.message)) throw e;
+              await this.goto(new goals.GoalNear(who.position.x, who.position.y, who.position.z, 2), tok, 300000);
+              r = `${a.who} ни в чём не сидит - подошёл к нему`;
+            } finally { this._boatToward = null; }
             break;
           }
           case 'dismount': r = await this.dismount(); break;
@@ -2797,7 +2844,16 @@ class TotemBot extends EventEmitter {
           case 'drive': r = await this.drive(a, tok); break;
           case 'discardAll': r = await this.discardAll(a); break;
           case 'duel': r = await this.duel(a, tok); break;
-          case 'craft': r = await this.skills.craft(a, tok); break;
+          case 'craft':
+            // не хватает того, что тоже крафтится или добывается (кирка из брёвен: доски, палки, верстак) - не отказ мозгу,
+            // а цель «добыть себе» с деревом задач goals.js: сундуки, добыча, плавка, крафт по цепочке (playtest 05.12)
+            try { r = await this.skills.craft(a, tok); }
+            catch (e) {
+              if (!/не хватает|нужен верстак/.test(e.message) || this.isCancel(e)) throw e;
+              r = this.startGoal({ kind: 'need', item: a.item, count: (this.invCounts()[String(a.item).replace(/^minecraft:/, '')] || 0) + (+a.count || 1), who: this.opts.name, from: a.from || this.runFrom });
+              return done.concat(`${e.message}; ${r}`).join('; ');
+            }
+            break;
           case 'place': r = await this.skills.place(a, tok); break;
           case 'break': r = await this.skills.breakAt(a, tok); break;
           case 'mine': r = await this.skills.mineOre(a, tok); break;

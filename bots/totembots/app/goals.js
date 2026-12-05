@@ -21,7 +21,7 @@ const RAW = [
   [/^(dirt|sand|red_sand|gravel|clay_ball|snowball|netherrack|soul_sand|blackstone|basalt|end_stone|moss_block)$/, 'gather', (n) => (n === 'clay_ball' ? 'clay' : n === 'snowball' ? 'snow_block' : n), -1],
   [/^coal$/, 'mine', () => 'coal', 0], [/^raw_copper$/, 'mine', () => 'copper', 1], [/^raw_iron$/, 'mine', () => 'iron', 1], [/^lapis_lazuli$/, 'mine', () => 'lapis', 1],
   [/^raw_gold$/, 'mine', () => 'gold', 2], [/^redstone$/, 'mine', () => 'redstone', 2], [/^diamond$/, 'mine', () => 'diamond', 2], [/^emerald$/, 'trade', () => null, -1],
-  [/^ancient_debris$/, 'mine', () => 'debris', 3], [/^(wheat|carrot|potato|beetroot)$/, 'harvest', (n) => n, -1], [/^(oak_sapling|apple|stick)$/, 'gather', () => 'oak_log', -1],
+  [/^ancient_debris$/, 'mine', () => 'debris', 3], [/^(wheat|carrot|potato|beetroot)$/, 'harvest', (n) => n, -1], [/^(oak_sapling|apple)$/, 'gather', () => 'oak_log', -1],
   [/^(stone|deepslate|andesite|diorite|granite|tuff|calcite)$/, 'gather', (n) => n, 0],
   // с мобов (29.11: «добудь стержни, жемчуг, порох» - раньше цель застревала на «купить у жителей»)
   [/^blaze_rod$/, 'hunt', () => 'blaze', -1], [/^ender_pearl$/, 'hunt', () => 'enderman', -1], [/^gunpowder$/, 'hunt', () => 'creeper', -1],
@@ -327,6 +327,18 @@ class Goals {
    * (с нужной киркой: нет - сначала кирку) -> переплавить -> скрафтить (сначала ингредиенты) -> купить у жителей.
    * Негодный способ (2 неудачи) пропускается; кончились способы - вопрос хозяину.
    */
+  /** Порода дерева для досок и брёвен: что в руках (брёвна и доски), иначе ближнее дерево, иначе дуб. */
+  woodKind() {
+    const b = this.bot, reg = b.registry, cnt = {};
+    const kind = (n) => { const m = /^(?:stripped_)?(.+?)_(log|wood|stem|hyphae|planks)$/.exec(n); return m && reg.itemsByName[m[1] + '_planks'] ? m[1] : null; };
+    for (const i of b.inventory.items()) { const k = kind(i.name); if (k) cnt[k] = (cnt[k] || 0) + i.count * (/_planks$/.test(i.name) ? 1 : 4); }
+    const best = Object.entries(cnt).sort((x, y) => y[1] - x[1])[0];
+    if (best) return best[0];
+    try { const t = b.findBlock({ matching: (bl) => /_log$|_stem$/.test(bl.name) && !/^stripped_/.test(bl.name), maxDistance: 48 }); const k = t && kind(t.name); if (k) return k; } catch {}
+    return 'oak';
+  }
+  woodLog(k) { return this.bot.registry.itemsByName[k + '_log'] ? k + '_log' : k + '_stem'; }
+
   needStep(g, item, count, depth) {
     if (depth > 6) return { stuck: `слишком длинная цепочка, чтобы получить ${item}` };
     const have = this.goalHave(item);
@@ -337,7 +349,7 @@ class Goals {
     const C = (this.memory && this.memory.data.chests) || {};
     const inChests = Object.values(C).some((c) => c.dim === this.dimName() && Object.keys(c.items || {}).some((n) => fitsItem(n, item)));
     if (inChests && !bad(chestKey)) return { key: chestKey, title: `взять ${item} из своих сундуков`, acts: [{ act: 'obtain', item, count: want, noTrade: true }] };
-    const real = GROUP[item] ? (item === 'planks' || item === 'wood' ? 'oak_planks' : item === 'wool' ? 'white_wool' : item === 'food' ? 'bread' : 'oak_log') : item;
+    const real = GROUP[item] ? (item === 'planks' || item === 'wood' ? this.woodKind() + '_planks' : item === 'wool' ? 'white_wool' : item === 'food' ? 'bread' : this.woodLog(this.woodKind())) : item;
     // сырьё: добыча
     const raw = RAW.find(([re]) => re.test(real));
     if (raw && raw[1] !== 'trade') {
@@ -383,7 +395,13 @@ class Goals {
           const name = reg.items[d.id].name, need = -d.count * times;
           // доски и палки - из любого дерева
           const alias = /_planks$/.test(name) ? 'planks' : name;
-          const s = this.needStep(g, alias === 'planks' && this.goalHave('planks') >= need ? name : (alias === 'planks' ? 'oak_planks' : name), need, depth + 1);
+          // любая порода: есть доски - любые, нет - той породы, что в руках или растёт рядом (playtest 05.12: ели вокруг и
+          // 4 еловых бревна, а цель искала дуб - «oak_log рядом нет»)
+          // камень для инструментов - любой из трёх: что есть в руках, иначе булыжник (в Незере - чернокамень); рецепт
+          // первым отдаёт сланцевый булыжник, и цель шла копать глубинный сланец у поверхности (playtest 05.12, «каменный набор»)
+          const STONE = ['cobblestone', 'cobbled_deepslate', 'blackstone'];
+          const stone = STONE.includes(name) ? (STONE.find((n) => this.goalHave(n) >= need) || (/nether|незер/i.test(String(this.dimName())) ? 'blackstone' : 'cobblestone')) : null;
+          const s = this.needStep(g, alias === 'planks' ? (this.goalHave('planks') >= need ? 'planks' : this.woodKind() + '_planks') : stone || name, need, depth + 1);
           if (s) return s;
         }
         if (r.requiresTable && this.goalHave('crafting_table') < 1 && !b.findBlock({ matching: reg.blocksByName.crafting_table.id, maxDistance: 32 })) { const s = this.needStep(g, 'crafting_table', 1, depth + 1); if (s) return s; }
