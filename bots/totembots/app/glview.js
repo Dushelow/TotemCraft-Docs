@@ -24,7 +24,7 @@
   // ---------- камера бота: отсчёты 20 раз в секунду, показ с задержкой 100 мс, между соседними - по прямой
   class Track {
     constructor() { this.s = []; }
-    push(c) { if (!c) return; const last = this.s[this.s.length - 1]; if (last && last.t === c.t) return; c.rt = performance.now(); this.s.push(c); if (this.s.length > 12) this.s.shift(); }
+    push(c) { if (!c) return; const last = this.s[this.s.length - 1]; if (last && c.t <= last.t) return; const pn = performance.now(); c.rt = Math.min(pn, c.t - (Date.now() - pn)); this.s.push(c); if (this.s.length > 12) this.s.shift(); }   // rt - когда тело правда сдвинулось (время такта), а не когда дошёл ответ
     at(now = performance.now()) {
       const s = this.s; if (!s.length) return null;
       const t = now - 100;
@@ -400,8 +400,10 @@
     push(cam) { this.track.push(cam); }
     set(sph) {
       if (!sph || !sph.grid) { this.data = null; return; }
-      if (this.data && this.data.at === sph.at) return;
+      if (this.data && sph.at <= this.data.at) return;   // ответ раз в секунду со страницы не затирает свежий (5 раз в с)
+      const same = this.data && this.blocks && this.data.grid === sph.grid && String(this.data.pos) === String(sph.pos);
       this.data = sph;
+      if (same) return;   // блоки те же - только лучи и движущееся
       const g = sph.grid, at = (x, y, z) => (x < OX || x > OX + SX - 1 || y < OY || y > OY + SY - 1 || z < OZ || z > OZ + SZ - 1) ? '?' : g[((y - OY) * SZ + (z - OZ)) * SX + (x - OX)] || '?';
       const solid = (ch) => !!BASE[ch];
       const [px, py, pz] = sph.pos, A = new Buf(8192), O = new Buf(2048), E = new Buf(8192);

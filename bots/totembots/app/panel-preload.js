@@ -96,6 +96,7 @@ contextBridge.exposeInMainWorld('totem', {
   itemIcons: call('item-icons'),
   botEye: call('bot-eye'),
   botCam: call('bot-cam'),
+  botSphere: call('bot-sphere'),
   botRegion: call('bot-region'),
   blockTex: call('block-tex'),
   schemList: call('schem-list'),

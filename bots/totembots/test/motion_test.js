@@ -1,0 +1,117 @@
+// Плавность тела (app/motion.js, 05.12): модель такта mineflayer без сервера. Поворот головы с разгоном и мягким
+// концом, «принудительный» взгляд ждёт поворота, удар и копание уходят, только когда голова смотрит туда же,
+// на бегу голова не отстаёт, «идти следом» не дёргается от шага хозяина, окно «Жизнь» берёт видимую голову.
+// node test/motion_test.js
+const { EventEmitter } = require('events');
+const { Vec3 } = require('vec3');
+const motion = require('../app/motion');
+const { GlFeed } = (() => { try { return require('../app/glfeed'); } catch (e) { return {}; } })();
+
+const res = []; const ok = (n, c, i) => res.push([n, !!c, i]);
+const DT = 0.05, D = 180 / Math.PI;
+
+// тело как в mineflayer: look меняет направление сразу, такт двигает отправленную голову не больше yawSpeed*DT
+function fakeBot() {
+  const b = new EventEmitter();
+  b.entity = { yaw: 0, pitch: 0, position: new Vec3(0, 64, 0), velocity: new Vec3(0, 0, 0) };
+  b.physics = { yawSpeed: 3, pitchSpeed: 3 };
+  b.sent = []; b.ctrl = {};
+  b._client = { state: 'play', write: (n, p) => { b.sent.push([n, p, b.tick]); } };
+  b.getControlState = (k) => !!b.ctrl[k]; b.setControlState = (k, v) => { b.ctrl[k] = v; };
+  b.last = { yaw: 0, pitch: 0 }; b.tick = 0;
+  b.look = (yaw, pitch, force) => { b.entity.yaw = yaw; b.entity.pitch = pitch; if (force) { b.last.yaw = yaw; b.last.pitch = pitch; } return Promise.resolve(); };
+  b.step = () => {
+    b.tick++;
+    b.emit('physicsTick');
+    const dy = motion.wrap(b.entity.yaw - b.last.yaw), my = b.physics.yawSpeed * DT, dp = b.entity.pitch - b.last.pitch, mp = b.physics.pitchSpeed * DT;
+    b.last.yaw += Math.max(-my, Math.min(my, dy)); b.last.pitch += Math.max(-mp, Math.min(mp, dp));
+    b._client.write('look', { yaw: (Math.PI - b.last.yaw) * D, pitch: -b.last.pitch * D, flags: 1 });
+  };
+  return b;
+}
+const heads = (b) => b.sent.filter((s) => s[0] === 'look').map((s) => Math.PI - s[1].yaw / D);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function main() {
+  // 1. обычный поворот на 90°: разгон, мягкий конец, без прыжка
+  {
+    const b = fakeBot(); motion.install(b, null); b.step();
+    b.look(Math.PI / 2, 0, false);
+    for (let i = 0; i < 30; i++) b.step();
+    const h = heads(b), st = h.slice(1).map((y, i) => Math.abs(y - h[i]) * D);
+    const firstMove = st.find((s) => s > 0.01), maxStep = Math.max(...st), done = h.findIndex((y) => Math.abs(y - Math.PI / 2) * D < 2);
+    ok('90°: первый шаг небольшой (разгон)', firstMove < 20, firstMove && firstMove.toFixed(1));
+    ok('90°: шаг за такт не больше 43° (~860°/с)', maxStep <= 43.1, maxStep.toFixed(1));
+    ok('90°: довернулась за 0,6 с', done > 0 && done <= 12, done);
+    const tail = st.slice(done - 3, done).filter((s) => s > 0.01);
+    ok('90°: в конце шаги мелкие (торможение)', tail.length && tail[tail.length - 1] < 15, tail.map((s) => s.toFixed(1)).join(','));
+    ok('90°: голова пришла точно', Math.abs(h[h.length - 1] - Math.PI / 2) * D < 0.5, (h[h.length - 1] * D).toFixed(2));
+  }
+  // 2. «принудительный» взгляд и удар сразу после него: пакет удара ждёт, пока голова довернётся
+  {
+    const b = fakeBot(); motion.install(b, null); b.step();
+    let resolved = -1;
+    b.look(2, -0.3, true).then(() => { resolved = b.tick; });
+    b._client.write('use_entity', { target: 5, mouse: 1 });
+    const t0 = b.tick;
+    ok('удар сразу после взгляда не ушёл сразу', !b.sent.some((s) => s[0] === 'use_entity'));
+    for (let i = 0; i < 12; i++) { b.step(); await sleep(0); }
+    const hit = b.sent.findIndex((s) => s[0] === 'use_entity'), lastLook = b.sent.slice(0, hit).filter((s) => s[0] === 'look').pop();
+    const yawAtHit = lastLook ? Math.PI - lastLook[1].yaw / D : NaN;
+    ok('удар ушёл, когда голова смотрит на цель (меньше 2°)', hit > 0 && Math.abs(motion.wrap(yawAtHit - 2)) * D < 2.5, `${hit} ${(yawAtHit * D).toFixed(1)}°`);
+    ok('удар ушёл за 1-2 такта (снап до цели)', hit > 0 && b.sent[hit][2] - t0 <= 2, b.sent[hit] && b.sent[hit][2] - t0);
+    ok('взгляд дождался головы', resolved > 0, resolved);
+  }
+  // 3. копание без поворота: не держится
+  {
+    const b = fakeBot(); motion.install(b, null); b.step();
+    b._client.write('block_dig', { status: 0 });
+    ok('копание в ту же сторону уходит сразу', b.sent.some((s) => s[0] === 'block_dig'));
+    b._client.write('chat', { m: 1 });
+    ok('прочие пакеты не держатся', b.sent.some((s) => s[0] === 'chat'));
+  }
+  // 4. на бегу резкий разворот на 150°: голова не отстаёт от хода больше чем на ~60°
+  {
+    const b = fakeBot(); motion.install(b, null); b.step(); b.ctrl.sprint = true;
+    b.look(150 / D, 0, false);
+    let worst = 0;
+    for (let i = 0; i < 10; i++) { b.step(); const h = heads(b).pop(); worst = Math.max(worst, i ? Math.abs(motion.wrap(b.entity.yaw - h)) * D : 0); }
+    ok('бег: отставание головы после первого такта меньше 60°', worst < 60.5, worst.toFixed(1));
+  }
+  // 5. «идти следом»: стоит рядом - не трогается от шага хозяина, далеко - идёт
+  {
+    const owner = { position: new Vec3(4, 64, 0) };
+    const b = { entity: { position: new Vec3(0.5, 64, 0.5) }, pathfinder: { isMoving: () => false } };
+    const g = new motion.GoalFollowCalm(owner, 3, b);
+    const node = { x: 0, y: 64, z: 0 };
+    ok('стоит, хозяин в 4 бл. (дальше 3) - всё равно на месте', g.isEnd(node));
+    owner.position = new Vec3(7, 64, 0); const g2 = new motion.GoalFollowCalm(owner, 3, b);
+    ok('стоит, хозяин в 7 бл. - пошёл', !g2.isEnd(node));
+    b.pathfinder.isMoving = () => true; const g3 = new motion.GoalFollowCalm({ position: new Vec3(4, 64, 0) }, 3, b);
+    ok('идёт - подходит на 3 бл., а не на 5,5', !g3.isEnd({ x: 0, y: 64, z: 0 }) && g3.isEnd({ x: 2, y: 64, z: 0 }));
+  }
+  // 6. рядом с хозяином - шагом, отстал - бегом
+  {
+    const b = fakeBot(); const owner = { position: new Vec3(3, 64, 0), velocity: new Vec3(0, 0, 0) };
+    const tb = { mode: 'follow', followName: 'Odin', opts: { followDist: 3 }, player: () => owner };
+    motion.install(b, tb); b.step(); b.ctrl.sprint = true; b.step();
+    ok('хозяин стоит в 3 бл. - бег снят', !b.ctrl.sprint);
+    owner.position = new Vec3(20, 64, 0); b.ctrl.sprint = true; b.step();
+    ok('хозяин в 20 бл. - бег остаётся', b.ctrl.sprint);
+  }
+  // 7. окно «Жизнь»: камера - видимая голова и время такта
+  if (GlFeed) {
+    const b = fakeBot(); motion.install(b, null); b.step();
+    b.entities = {}; b.time = { timeOfDay: 1000 }; b.game = { dimension: 'minecraft:overworld' }; b.registry = { entitiesByName: {} };
+    b.look(Math.PI / 2, 0, false); b.step();
+    const c = new GlFeed().cam({ bot: b });
+    ok('камера смотрит туда же, куда видимая голова, а не куда тело', c && Math.abs(c.yaw - b.last.yaw) < 1e-3 && Math.abs(c.yaw - Math.PI / 2) > 0.1, c && c.yaw);
+    ok('время камеры - такт тела', c && c.t === b._motion.tickAt);
+  } else ok('glfeed подключается', false);
+}
+
+main().then(() => {
+  let bad = 0; for (const [n, c, i] of res) { console.log(`${c ? 'да ' : 'НЕТ'} ${n}${!c && i !== undefined ? ' - ' + i : ''}`); if (!c) bad++; }
+  console.log(`--- плавность: ${res.length - bad} из ${res.length}`);
+  process.exitCode = bad ? 1 : 0;
+});

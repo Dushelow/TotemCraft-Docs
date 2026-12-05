@@ -12,14 +12,16 @@ b.findBlocks = ({ point, matching, maxDistance }) => { const out = []; for (let 
 let goal = null, ctl = {}; b.pathfinder = { setGoal: (g) => { goal = g; } }; b.setControlState = (k, v) => { ctl[k] = (ctl[k] || []).concat(v); }; b.swingArm = () => {}; b.time = { timeOfDay: 6000 }; b.game.dimension = 'overworld'; b.health = 20;
 const owner = { username: 'V', position: new Vec3(2.5, 65, 0.5), height: 1.8, yaw: 0, pitch: 0 };
 const t = Object.create(Companion.prototype); for (const k of Object.getOwnPropertyNames(Steer.prototype)) if (k !== 'constructor') t[k] = Steer.prototype[k];
-Object.assign(t, { bot: b, status: 'online', mode: 'follow', followName: 'V', token: 1, player: () => owner, followDist: () => 3, log: () => {}, say: () => {}, threat: () => ({ level: 'спокойно' }), gestures: new Map([['V', { crouch: [] }]]) });
+const { GoalFollowCalm } = require('../app/motion'); const { goals } = require(R + '/mineflayer-pathfinder');
+Object.assign(t, { bot: b, status: 'online', mode: 'follow', followName: 'V', token: 1, player: () => owner, followDist: () => 3, followGoal: (e) => new GoalFollowCalm(e, 3, b),   // как TotemBot.followGoal (05.12)
+  log: () => {}, say: () => {}, threat: () => ({ level: 'спокойно' }), gestures: new Map([['V', { crouch: [] }]]) });
 const realNow = Date.now; let now = realNow(); Date.now = () => now;
 const rnd = Math.random; Math.random = () => 0.1;
 for (let i = 0; i < 10; i++) { now += 1000; t.companionTick(); }
 ok('хозяин стоит - занятие', t.sandbox && /верстак|костр/.test(t.sandbox.what), t.sandbox && t.sandbox.what);
 ok('пошла к месту', goal && goal.constructor.name === 'GoalNear', goal && goal.constructor.name);
 owner.position = new Vec3(8.5, 65, 0.5); now += 1000; t.companionTick();
-ok('хозяин пошёл - снова следом', !t.sandbox && goal && goal.constructor.name === 'GoalFollow', goal && goal.constructor.name);
+ok('хозяин пошёл - снова следом', !t.sandbox && goal instanceof goals.GoalFollow, goal && goal.constructor.name);
 t.mode = 'task'; owner.position = new Vec3(8.5, 65, 0.5); for (let i = 0; i < 10; i++) { now += 1000; t.companionTick(); }
 ok('занята делом - песочницы нет', !t.sandbox);
 t.mode = 'follow'; t.gestures.get('V').crouch.push(now - 500, now - 200); now += 100; t.companionTick();

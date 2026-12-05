@@ -60,7 +60,7 @@ class Companion {
     }
     if (this.seat) {
       const up = !owner || now - C.stillSince < 1500 || owner.position.distanceTo(b.entity.position) > 8 || this.mode !== 'follow';
-      if (up || !b.vehicle) { this.standUp().then(() => { if (this.mode === 'follow' && owner) try { b.pathfinder.setGoal(new goals.GoalFollow(owner, this.followDist()), true); } catch {} }).catch(() => {}); }
+      if (up || !b.vehicle) { this.standUp().then(() => { if (this.mode === 'follow' && owner) try { b.pathfinder.setGoal(this.followGoal(owner), true); } catch {} }).catch(() => {}); }
       return;
     }
     // хозяин сидит (на ступеньке, подушке, у костра) - сесть рядом скоро, без жеребьёвки; жест «сел» мог не
@@ -203,7 +203,7 @@ class Companion {
     if (why) this.log(`закончено: ${sb.what} (${why})`);
     if (sb.token !== this.token) return;   // пришло новое дело - его цель не трогать
     try {
-      if (this.mode === 'follow' && this.followName) { const e = this.player(this.followName); if (e) b.pathfinder.setGoal(new goals.GoalFollow(e, this.followDist()), true); }
+      if (this.mode === 'follow' && this.followName) { const e = this.player(this.followName); if (e) b.pathfinder.setGoal(this.followGoal(e), true); }
       else if (this.mode === 'idle') b.pathfinder.setGoal(null);
     } catch {}
   }

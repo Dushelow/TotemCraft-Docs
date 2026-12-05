@@ -7,6 +7,7 @@ const { Skills, NATURAL, BUILT } = require('./skills');
 const { Vec3 } = require('vec3');
 const { EventEmitter } = require('events');
 const { Guard } = require('./guard');
+const { GoalFollowCalm } = require('./motion');
 
 const VERSION = process.env.TB_VERSION || '26.1';   // основная с 23.11 (стенд: все проверки, кроме элитр); стабильная прежняя - version: '1.21.11' у бота
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -159,6 +160,9 @@ class TotemBot extends EventEmitter {
       // диагонали - геометрией, как в игре. Заменила заплатки 15-21.11 (ковёр выше ног, диагонали, house-moves).
       bot._tb = this;   // для nav.js: сбои навигации - в здоровье тела
       if (this.partOn('nav')) require('./nav').install(mv, bot);
+      // плавность (motion.js): голова поворачивается как у игрока, прицел честный, за хозяином без рывков. После nav:
+      // его тик должен идти последним (бег рядом с хозяином снимает после модуля пути)
+      try { require('./motion').install(bot, this); } catch (e) { this.log('плавность не включилась: ' + e.message); }
       // кэш проходимости (passcache.js): путь и через выгруженные чанки, которые бот видел раньше
       if (this.partOn('passcache') && this.passCacheShared && !bot._passAttached) { bot._passAttached = true; this.passCacheShared.attach(this); }
       mv.passCache = this.partOn('passcache') ? this.passCacheShared || null : null;
@@ -268,14 +272,14 @@ class TotemBot extends EventEmitter {
         // (23.11 у друга: «за мной» через секретный вход - шёл следом руками и всплывал, плиту не нажал)
         if (!this._mechBusy && Date.now() - (this._followMechAt || 0) > 15000) {
           this._followMechAt = Date.now(); this._mechBusy = true;
-          this.useMechanism(own, this.token).then((m) => { if (m) { this.log(m + ' - за хозяином'); try { bot.pathfinder.setGoal(new goals.GoalFollow(this._followEnt, this.followDist()), true); } catch {} } }).catch(() => {}).finally(() => { this._mechBusy = false; });
+          this.useMechanism(own, this.token).then((m) => { if (m) { this.log(m + ' - за хозяином'); try { bot.pathfinder.setGoal(this.followGoal(this._followEnt), true); } catch {} } }).catch(() => {}).finally(() => { this._mechBusy = false; });
           return;
         }
         if (!this._trailBusy && this.walkTrail) { this._trailBusy = true; this.walkTrail(this.followName).then((m) => { if (m) this.log(m); }).catch(() => {}).finally(() => { this._trailBusy = false; }); return; }
         if (!this._waitWallSaid || Date.now() - this._waitWallSaid > 60000) { this._waitWallSaid = Date.now(); this.log(`к ${this.followName} прохода не вижу - жду здесь, не ухожу`); }
         if (!this._mechBusy) { this._mechBusy = true; this.useMechanism(own, this.token).then((m) => { if (m) this.log(m + ' - бегом к хозяину'); }).catch(() => {}).finally(() => { this._mechBusy = false; }); }
         clearTimeout(this._followRetry);
-        this._followRetry = setTimeout(() => { try { if (this.mode === 'follow' && this._followEnt && this._followEnt.isValid !== false) bot.pathfinder.setGoal(new goals.GoalFollow(this._followEnt, this.followDist()), true); } catch {} }, 3000);
+        this._followRetry = setTimeout(() => { try { if (this.mode === 'follow' && this._followEnt && this._followEnt.isValid !== false) bot.pathfinder.setGoal(this.followGoal(this._followEnt), true); } catch {} }, 3000);
       } catch {}
     });
     bot.on('messagestr', (msg, pos, json, sender) => {
@@ -693,7 +697,7 @@ class TotemBot extends EventEmitter {
     if (this.mode === 'follow') {
       if (owner) {
         this.lastSeen = { name: this.followName, pos: owner.position.clone(), at: Date.now(), dim: b.game.dimension };
-        if (this.lostReported || this._followEnt !== owner) { this.lostReported = false; this._seekLast = false; this._followEnt = owner; b.pathfinder.setGoal(new goals.GoalFollow(owner, this.followDist()), true); }
+        if (this.lostReported || this._followEnt !== owner) { this.lostReported = false; this._seekLast = false; this._followEnt = owner; b.pathfinder.setGoal(this.followGoal(owner), true); }
       } else {
         const L = this.lastSeen;
         // исчез у портала - ушёл в портал: за ним, в тот же портал (24.11: «я в портал зашёл, ты не видел?» - бот бежал
@@ -1408,7 +1412,7 @@ class TotemBot extends EventEmitter {
         const own = this.player(who); if (own && own.position.distanceTo(b.entity.position) < 3) break;
       }
     } finally { ctl('forward', false); ctl('sprint', false); ctl('jump', false); ctl('sneak', false); }
-    try { const e = this.player(who); if (this.mode === 'follow' && e) b.pathfinder.setGoal(new goals.GoalFollow(e, this.followDist()), true); } catch {}
+    try { const e = this.player(who); if (this.mode === 'follow' && e) b.pathfinder.setGoal(this.followGoal(e), true); } catch {}
     return `прошёл следом за ${who}`;
   }
 
@@ -2060,7 +2064,7 @@ class TotemBot extends EventEmitter {
     this.followName = name;
     this.lostReported = false;
     this._followEnt = e; this._seekLast = !e;
-    if (e) this.bot.pathfinder.setGoal(new goals.GoalFollow(e, this.followDist()), true);
+    if (e) this.bot.pathfinder.setGoal(this.followGoal(e), true);
     else { this.bot.pathfinder.setGoal(new goals.GoalNear(L.pos.x, L.pos.y, L.pos.z, 1.5)); return `${name} не видно - иду, где был последний раз`; }
     return `иду за ${name}`;
   }
@@ -2079,10 +2083,12 @@ class TotemBot extends EventEmitter {
 
   /** Как близко идти следом (блоков): настройка бота «Поведение», меняется и словами («ближе», «подальше»). */
   // удобная дистанция (presence.js): теснее в доме, пещере и опасности, свободнее на просторе и когда хозяин бежит; не ближе 1,6
+  // цель «за хозяином» с гистерезисом (motion.js): стоит рядом - не трогается от каждого его шага (05.12: «дёргается как робот»)
+  followGoal(e) { return new GoalFollowCalm(e, this.followDist(), this.bot); }
   followDist() { const d = +this.opts.followDist || 3; const k = this.comfortShift ? this.comfortShift() : 0; return Math.max(1.6, d + k + rnd(-0.3, 0.3)); }
   setFollowDist(d) {
     this.opts.followDist = Math.max(1.5, Math.min(12, +d || 3));
-    if (this.mode === 'follow' && this.followName) { const e = this.player(this.followName); if (e) this.bot.pathfinder.setGoal(new goals.GoalFollow(e, this.followDist()), true); }
+    if (this.mode === 'follow' && this.followName) { const e = this.player(this.followName); if (e) this.bot.pathfinder.setGoal(this.followGoal(e), true); }
     return this.opts.followDist;
   }
 

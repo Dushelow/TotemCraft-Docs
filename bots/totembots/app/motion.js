@@ -1,0 +1,113 @@
+// Плавность тела, как у игрока (05.12, владелец: «дёргается как робот, пусть как игрок плавно поворачивает голову
+// и двигается»). Три правила для всех навыков сразу, без правки каждого места:
+// 1) Голова. mineflayer показывает поворот головы с постоянной скоростью 172°/с, а «принудительный» взгляд
+//    (lookAt(..., true) - его зовут 50+ мест: бой, механизмы, осмотр) - мгновенно. Теперь направление тела меняется
+//    сразу (физика, лучи, выбор блока - как раньше), а голова, которую видят сервер и игроки, догоняет его плавно:
+//    быстро в начале большого поворота и мягко в конце (разгон и торможение, как рука с мышью).
+// 2) Честный прицел. Удар, копание, установка блока, использование предмета уходят на сервер, только когда видимая
+//    голова смотрит туда же: иначе пакет ждёт ближайший поворот (до одного такта), а голова доворачивается. Античит
+//    видит то же, что и раньше (взгляд и действие совпадают).
+// 3) Следом за хозяином. Рядом с ним - шагом (бегом только отстав или когда он сам бежит); остановился рядом - не
+//    срываться от каждого его шага: снова идти, только когда он отошёл заметно дальше (гистерезис), а не
+//    «бег - встал - бег» (журнал 29.11 20:36: полный бег 5,6 бл/с и остановка за такт по несколько раз в минуту).
+const { goals } = require('mineflayer-pathfinder');
+
+const TAU = Math.PI * 2;
+const wrap = (a) => { a %= TAU; if (a > Math.PI) a -= TAU; if (a < -Math.PI) a += TAU; return a; };
+const DT = 0.05;              // такт физики, с
+const K = 9;                  // доля оставшегося поворота за секунду (мягкое торможение в конце)
+const MAX = 15;               // предел скорости головы, рад/с (~860°/с - быстрый поворот игрока)
+const MIN = 0.9;              // нижний предел: последние градусы доходят, а не ползут
+const ACC = 110;              // разгон, рад/с² (до полной скорости ~0,14 с)
+const SETTLED = 2 * Math.PI / 180;   // «смотрит туда же» - расхождение меньше 2°
+const AIM = /^(block_dig|block_place|use_item|use_entity)$/;    // пакеты, где важно, куда смотрит голова
+const MOVE = /^(position|position_look|look|flying)$/;
+
+/** Подключить к боту после входа (bot.look есть только после загрузки модулей mineflayer). tb - тело (TotemBot). */
+function install(bot, tb) {
+  if (bot._motion) return bot._motion;
+  const st = bot._motion = { yaw: null, pitch: null, vy: 0, vp: 0, queue: null, holdT: null, waiters: [], snap: false };
+  const fromYaw = (deg) => Math.PI - deg * Math.PI / 180;
+  const fromPitch = (deg) => -deg * Math.PI / 180;
+  const raw = bot._client.write.bind(bot._client);
+  const off = () => (st.yaw === null || !bot.entity ? 0 : Math.max(Math.abs(wrap(bot.entity.yaw - st.yaw)), Math.abs((bot.entity.pitch || 0) - st.pitch)));
+  const flush = () => { clearTimeout(st.holdT); st.holdT = null; const q = st.queue; st.queue = null; if (q) for (const [n, p] of q) raw(n, p); };
+  bot._client.write = (name, params) => {
+    if (MOVE.test(name)) {
+      if (params && typeof params.yaw === 'number') { st.yaw = fromYaw(params.yaw); st.pitch = fromPitch(params.pitch); }
+      const r = raw(name, params);
+      if (st.queue && off() < SETTLED) flush();
+      return r;
+    }
+    if (st.queue) { st.queue.push([name, params]); return; }   // ждём поворота - порядок пакетов сохраняется
+    if (AIM.test(name) && bot.entity && bot._client.state === 'play' && off() >= SETTLED) {
+      // действие раньше, чем голова довернулась: довернуть в ближайшем такте и только потом отправить
+      st.queue = [[name, params]];
+      st.snap = true;   // в ближайшем такте голова доворачивается целиком (look(..., true) к той же точке mineflayer пропускает)
+      st.holdT = setTimeout(flush, 150);   // физика стоит (смерть, выгруженный чанк) - не держать дольше
+      return;
+    }
+    return raw(name, params);
+  };
+
+  // любой взгляд - плавно; «принудительный» ждёт, пока голова почти довернётся (не дольше ~0,35 с), чтобы следующее
+  // действие шло уже в нужную сторону
+  const look0 = bot.look.bind(bot);
+  bot.look = (yaw, pitch, force) => {
+    const p = look0(yaw, pitch, false); p.catch(() => {});
+    if (!force) return p;
+    const deg = off() * 180 / Math.PI;
+    if (deg < 2) return Promise.resolve();
+    const ms = Math.min(350, 60 + deg * 2.5);
+    return new Promise((res) => { st.waiters.push({ res, until: Date.now() + ms }); setTimeout(res, ms + 60); });   // физика встала - не ждать вечно
+  };
+
+  // скорость головы на этот такт (тик тела идёт раньше отправки положения в том же такте)
+  bot.on('physicsTick', () => {
+    st.tickAt = Date.now();   // когда тело сдвинулось - окно «Жизнь» сглаживает по этому времени, а не по времени запроса
+    const e = bot.entity; if (!e || st.yaw === null) return;
+    const dy = Math.abs(wrap(e.yaw - st.yaw)), dp = Math.abs((e.pitch || 0) - st.pitch);
+    const ease = (d, v) => Math.min(MAX, Math.max(MIN, d * K), v + ACC * DT);
+    st.vy = dy < 1e-3 ? 0 : ease(dy, st.vy);
+    st.vp = dp < 1e-3 ? 0 : ease(dp, st.vp);
+    // на бегу голова не отстаёт от хода больше чем на ~60°: бег боком или спиной вперёд античит считает нечестным
+    if (bot.getControlState('sprint') && dy > 1) st.vy = Math.max(st.vy, dy * 0.6 / DT);
+    if (st.snap) { st.snap = false; st.vy = st.vp = 1e4; }
+    bot.physics.yawSpeed = Math.max(MIN, st.vy);   // mineflayer: шаг за такт = DT * скорость
+    bot.physics.pitchSpeed = Math.max(MIN, st.vp);
+    if (st.waiters.length) {
+      const ok = off() < SETTLED, now = Date.now();
+      st.waiters = st.waiters.filter((w) => { if (ok || now > w.until) { w.res(); return false; } return true; });
+    }
+    smoothFollow(bot, tb);
+  });
+  return st;
+}
+
+/** Следом за хозяином: рядом - шагом, а бегом - только отстав или когда хозяин сам бежит. */
+function smoothFollow(bot, tb) {
+  if (!tb || tb.mode !== 'follow' || !tb.followName || !bot.getControlState('sprint')) return;
+  const o = tb.player && tb.player(tb.followName); if (!o) return;
+  const d = o.position.distanceTo(bot.entity.position);
+  const ov = o.velocity ? Math.hypot(o.velocity.x, o.velocity.z) : 0;
+  const near = (+(tb.opts && tb.opts.followDist) || 3) + 5;
+  if (d < near && ov < 0.25 && !bot.entity.isInWater) bot.setControlState('sprint', false);   // 0,25 бл/такт - бег игрока
+}
+
+/**
+ * Цель «идти следом» с гистерезисом: пока бот идёт - подойти на range; стоит рядом - не трогаться, пока хозяин не
+ * отошёл дальше range + band. Хозяин переминается или делает пару шагов - бот стоит, а не дёргается.
+ */
+class GoalFollowCalm extends goals.GoalFollow {
+  constructor(entity, range, bot, band = 2.5) { super(entity, range); this.bot = bot; this.calmSq = (range + band) * (range + band); }
+  isEnd(node) {
+    const b = this.bot, e = b && b.entity;
+    if (e && !b.pathfinder.isMoving() && Math.abs(node.x - Math.floor(e.position.x)) <= 1 && Math.abs(node.z - Math.floor(e.position.z)) <= 1 && Math.abs(node.y - Math.floor(e.position.y)) <= 1) {
+      const dx = this.x - node.x, dy = this.y - node.y, dz = this.z - node.z;
+      return dx * dx + dy * dy + dz * dz <= this.calmSq;
+    }
+    return super.isEnd(node);
+  }
+}
+
+module.exports = { install, GoalFollowCalm, wrap };

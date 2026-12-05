@@ -75,7 +75,10 @@ class GlFeed {
       ents.push({ id: x.id, p: x.type === 'player' ? 1 : 0, n: x.type === 'player' ? x.username || '' : String(x.name || ''), x: +x.position.x.toFixed(2), y: +x.position.y.toFixed(2), z: +x.position.z.toFixed(2),
         yaw: +(x.yaw || 0).toFixed(2), hp: +(x.pitch || 0).toFixed(2), h: x.height || 1.8, w: x.width || 0.6, ps: pose || (x.vehicle ? 'sit' : ''), baby: meta(x, 'baby') === true ? 1 : 0 });
     }
-    return { t: Date.now(), x: +e.position.x.toFixed(3), y: +e.position.y.toFixed(3), z: +e.position.z.toFixed(3), yaw: +e.yaw.toFixed(4), pitch: +e.pitch.toFixed(4), tod: t, dim: String(b.game.dimension || ''), ents };
+    // взгляд - видимая голова (motion.js: она догоняет направление тела плавно, как у игрока), время - такт физики:
+    // запрос раз в 50 мс то ловит один такт дважды, то пропускает, и по времени запроса картинка шла рывками
+    const m = b._motion, head = m && m.yaw !== null;
+    return { t: m && m.tickAt && Date.now() - m.tickAt < 200 ? m.tickAt : Date.now(), x: +e.position.x.toFixed(3), y: +e.position.y.toFixed(3), z: +e.position.z.toFixed(3), yaw: +(head ? m.yaw : e.yaw).toFixed(4), pitch: +(head ? m.pitch : e.pitch).toFixed(4), tod: t, dim: String(b.game.dimension || ''), ents };
   }
 
   /** Блоки вокруг бота. Промис: { ox, oy, oz, sx, sy, sz, ids (base64 Uint16), light (base64 Uint8, 0..15 - небо, 16.. - свой свет), pal } */

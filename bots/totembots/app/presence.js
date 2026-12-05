@@ -73,10 +73,10 @@ class Presence {
     const b = this.bot;
     if (!owner || this.mode !== 'follow' || this.sandbox || this.seat || now - (this.formAt || 0) < 700) return;
     const v = owner.velocity || { x: 0, z: 0 }, sp = Math.hypot(v.x, v.z);
-    if (sp < 0.08) { if (this.post) { this.post = null; try { b.pathfinder.setGoal(new goals.GoalFollow(owner, this.followDist()), true); } catch {} } return; }   // хозяин стоит - обычное следование и занятия
+    if (sp < 0.08) { if (this.post) { this.post = null; try { b.pathfinder.setGoal(this.followGoal(owner), true); } catch {} } return; }   // хозяин стоит - обычное следование и занятия
     this.formAt = now;
     const post = this.pickPost(owner, v, sp);
-    if (!post) { if (this.post) { this.post = null; try { b.pathfinder.setGoal(new goals.GoalFollow(owner, this.followDist()), true); } catch {} } return; }   // поста нет (тесно) - просто следом
+    if (!post) { if (this.post) { this.post = null; try { b.pathfinder.setGoal(this.followGoal(owner), true); } catch {} } return; }   // поста нет (тесно) - просто следом
     // гистерезис: менять пост, только если новый заметно лучше или старый стал плох (иначе бот мечется)
     if (this.post && this.post.ok && post.score < this.post.score + 1.5 && now - this.post.at < 4000) {
       const P = this.post; P.x += post.dx; P.z += post.dz;   // пост едет вместе с хозяином
@@ -185,7 +185,7 @@ class Presence {
     if (this.comfK === undefined || Math.abs(k - this.comfK) >= 0.5) {
       this.comfK = k; this.comfAt = now;
       const g = b.pathfinder.goal;
-      if (g && g.constructor && g.constructor.name === 'GoalFollow') try { b.pathfinder.setGoal(new goals.GoalFollow(owner, this.followDist()), true); } catch {}
+      if (g && g.constructor && g instanceof goals.GoalFollow) try { b.pathfinder.setGoal(this.followGoal(owner), true); } catch {}
     }
   }
 
@@ -240,7 +240,7 @@ class Presence {
     const fx = -Math.sin(owner.yaw), fz = -Math.cos(owner.yaw), me = b.entity.position;
     for (const s of [1, -1]) {
       const x = Math.floor(me.x + -fz * s * 2), z = Math.floor(me.z + fx * s * 2);
-      for (const dy of [0, 1, -1]) if (this.standOk && this.standOk(x, Math.floor(me.y) + dy, z)) { try { b.pathfinder.setGoal(new goals.GoalBlock(x, Math.floor(me.y) + dy, z)); } catch {} setTimeout(() => { try { if (this.mode === 'follow' && owner.isValid !== false) b.pathfinder.setGoal(new goals.GoalFollow(owner, this.followDist()), true); } catch {} }, 1500); return; }
+      for (const dy of [0, 1, -1]) if (this.standOk && this.standOk(x, Math.floor(me.y) + dy, z)) { try { b.pathfinder.setGoal(new goals.GoalBlock(x, Math.floor(me.y) + dy, z)); } catch {} setTimeout(() => { try { if (this.mode === 'follow' && owner.isValid !== false) b.pathfinder.setGoal(this.followGoal(owner), true); } catch {} }, 1500); return; }
     }
   }
 

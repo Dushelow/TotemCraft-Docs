@@ -200,9 +200,9 @@ function paintAccPill() {
   const a = accById(cur.acc), logged = (cur.accs || []).includes(cur.acc);
   const chev = `<span class="chev">${icon('chevron-down', 13)}</span>`;
   // имя профиля прячется в компактном виде и плавно выезжает при наведении и пока открыто меню (как профиль в Chrome)
-  const html = (logged ? accAv(a) : `<span class="av" style="background:var(--surface-2)">${icon('user-plus', 13)}</span>`) + `<span class="pnm">${esc(logged ? a.label : 'Войти')}</span>${chev}`;
+  const html = (logged ? accAv(a) : `<span class="av" style="background:var(--surface-2)">${icon('user-plus', 13)}</span>`) + `<span class="pnm">${esc(logged ? a.label : 'Профили')}</span>${chev}`;   // не вошли - «Профили»: в меню выбрать или добавить профиль (владелец 05.12: «Войти» сбивало)
   if (pill.dataset.h !== html) { pill.dataset.h = html; pill.innerHTML = html; }
-  pill.title = logged ? `${cur.name}: профиль ${a.label}. Сменить или войти другим` : `${cur.name}: войти профилем`;
+  pill.title = logged ? `${cur.name}: профиль ${a.label}. Сменить или войти другим` : `${cur.name}: профили - выбрать, каким войти, или добавить новый`;
 }
 $('accPill').onclick = async () => {
   const v = st.view || {}, cur = (st.siteList || []).find((s) => s.id === v.site); if (!cur) return;
@@ -1408,6 +1408,7 @@ async function mapFetch() {
     MAP.slices = new Map(v.slice.map((s) => [s[0] + ',' + s[1], mapTile(v.colors, [s[0], s[1], 0, 'g', 0, s[2], s[3], '', s[4]])]));
     if (!MAP.data) { MAP.x = v.me[0]; MAP.z = v.me[2]; }
     MAP.data = v; MAP.dirty = true;
+    { const lv = LIFE.open && LIFE.gl ? LIFE.gl.sph.track.at() : null; MAP.camDim = lv ? lv.dim : null; }
   } catch {} finally { MAP.busy = false; }
 }
 function mapLater() { setTimeout(() => { MAP.busy = false; mapFetch(); }, 50); }
@@ -1415,8 +1416,14 @@ function mapFrame() {
   requestAnimationFrame(mapFrame);
   const cv = MAP.cv, v = MAP.data;
   if (!cv || !cv.isConnected || !v) return;
+  // в «Жизни» - бот по живому положению камеры (20 раз в секунду, сглажено), а не по ответу карты раз в 2 с; то же
+  // измерение - сверка с тем, что было при последнем ответе карты (в портале координаты другие)
+  const lv = LIFE.open && LIFE.gl ? LIFE.gl.sph.track.at() : null;
+  const me = lv && lv.fresh && lv.dim === MAP.camDim ? [lv.x, lv.y, lv.z, lv.yaw] : v.me;
+  if (me !== v.me && (!MAP.me || Math.abs(me[0] - MAP.me[0]) + Math.abs(me[2] - MAP.me[2]) + Math.abs(me[3] - MAP.me[3]) > 0.01)) MAP.dirty = true;
+  MAP.me = me;
   // плавно за ботом: центр подтягивается к нему, без скачков
-  if (MAP.follow) { const dx = v.me[0] - MAP.x, dz = v.me[2] - MAP.z; if (Math.abs(dx) + Math.abs(dz) > 0.05) { MAP.x += dx * 0.2; MAP.z += dz * 0.2; MAP.dirty = true; } }
+  if (MAP.follow) { const dx = me[0] - MAP.x, dz = me[2] - MAP.z; if (Math.abs(dx) + Math.abs(dz) > 0.05) { MAP.x += dx * 0.2; MAP.z += dz * 0.2; MAP.dirty = true; } }
   if (!MAP.dirty) return;
   MAP.dirty = false;
   const dpr = window.devicePixelRatio || 1, Wc = cv.clientWidth, Hc = cv.clientHeight;
@@ -1463,7 +1470,7 @@ function mapFrame() {
   for (const [x, z, k] of v.ents) { const s = Math.max(4, Z); g.fillStyle = ENT_COL[k] || '#ccc'; g.strokeStyle = '#000'; g.lineWidth = 1; g.fillRect(sx(x + 0.5) - s / 2, sz(z + 0.5) - s / 2, s, s); g.strokeRect(sx(x + 0.5) - s / 2, sz(z + 0.5) - s / 2, s, s); }
   // подписи мест: без наложения (ближние к боту - первыми), мелким шрифтом
   g.font = '600 12px Segoe UI, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'bottom';
-  const boxes = [], me = v.me;
+  const boxes = [];
   for (const [x, z, name] of [...v.labels].sort((a, c) => Math.hypot(a[0] - me[0], a[1] - me[2]) - Math.hypot(c[0] - me[0], c[1] - me[2]))) {
     const X = sx(x + 0.5), Y = sz(z + 0.5);
     if (X < -40 || Y < -20 || X > Wc + 40 || Y > Hc + 20) continue;
@@ -1654,11 +1661,13 @@ function glTags(tags) {
     s.style.left = '0'; s.style.top = '0'; s.style.transform = `translate(${Math.round(t.x * w)}px, ${Math.round(t.y * h)}px) translate(-50%, -100%)`;
   });
 }
-// камера 20 раз в секунду, блоки вокруг - когда бот ушёл или прошло 5 с (glfeed.js)
+// камера 20 раз в секунду, «Восприятие» 5 раз (было раз в секунду со всей страницей - блоки и лучи шли слайдами),
+// блоки вокруг для «Глазами» - когда бот ушёл или прошло 5 с (glfeed.js)
 setInterval(() => {
   if (!LIFE.open || !LIFE.gl || !selected) return;
   const G = LIFE.gl, name = selected;
   T.botCam(name).then((c) => { if (c && name === selected) { G.eye.push(c); G.sph.push(c); } }).catch(() => {});
+  if (LIFE.vm !== 'eye' && !G.sphBusy && Date.now() - (G.sphAt || 0) >= 200) { G.sphBusy = true; G.sphAt = Date.now(); T.botSphere(name).then((sp) => { if (sp && name === selected) G.sph.set(sp); }).catch(() => {}).finally(() => { G.sphBusy = false; }); }
   if (!G.busy && G.eye.wantRegion()) { G.busy = true; T.botRegion(name).then((r) => (r && name === selected ? G.eye.setRegion(r) : null)).catch(() => {}).finally(() => { G.busy = false; }); }
 }, 50);
 function lifeClose() {

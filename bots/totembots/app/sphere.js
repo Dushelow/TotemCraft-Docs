@@ -228,8 +228,8 @@ class Sphere {
   }
 
   /** Для окна «Жизнь» (state.life.sphere): формат - в docs/STATUS.md §Сферическое восприятие. */
-  sphereView() {
-    const S = this.sphereNow(); if (!S) return null;
+  sphereView(fresh) {
+    const S = fresh && this._sph && Date.now() - this._sph.at > fresh ? this.sphereNow(true) : this.sphereNow(); if (!S) return null;
     let g = '';
     for (let i = 0; i < S.grid.length; i++) g += CH[S.grid[i]];
     return {

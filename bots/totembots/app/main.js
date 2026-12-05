@@ -922,6 +922,7 @@ ipcMain.handle('schem-build', schemTry(async (a) => {
   return body.run([{ act: 'goalFile', file: schem().safe(a.rel), x: num(a.x, Math.floor(p.x) + 2), y: num(a.y, Math.floor(p.y)), z: num(a.z, Math.floor(p.z) + 2), rot: +a.rot || 0, mirror: !!a.mirror, confirmed: true }], 'вкладка «Схемы»: стройка после сводки', 'master');
 }));
 ipcMain.handle('bot-cam', (_e, name) => { const l = live.get(name); return l && l.body ? glFeed.cam(l.body) : null; });
+ipcMain.handle('bot-sphere', (_e, name) => { const l = live.get(name); try { return l && l.body && l.body.sphereView ? l.body.sphereView(150) : null; } catch { return null; } });   // «Восприятие» 5 раз в секунду
 ipcMain.handle('bot-region', (_e, name) => { const l = live.get(name); return l && l.body ? glFeed.region(name, l.body) : null; });
 ipcMain.handle('block-tex', (_e, keys) => { if (!mcTex.ready) mcTex.ensure(cfg.mcJar); return glFeed.texs(keys); });
 ipcMain.handle('panel-full', (_e, on) => { panelFull = !!on; layout(); updateStart(); updateOverlay(); return panelFull; });
