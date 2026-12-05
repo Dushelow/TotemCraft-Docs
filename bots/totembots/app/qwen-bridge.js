@@ -303,8 +303,10 @@ class QwenBridge {
     if (this.captchaTimer) return;
     this.captchaTimer = setInterval(async () => {
       const on = await this.wc.executeJavaScript(`(() => { const t = (document.body && document.body.innerText || '').slice(0, 20000);
-        return /slide to verify|drag the slider|complete the verification|security verification|请完成|滑动验证|拖动滑块/i.test(t)
-          || [...document.querySelectorAll('#aliyunCaptcha-window-popup, .aliyunCaptcha-mask, [id^="nc_"][id$="_wrapper"], iframe[src*="captcha"]')]
+        // 05.12: новое окно Aliyun («Access Verification», «verify that you are a real person», «Drag to complete the
+        // puzzle») не узнавалось - замок оставался, и ползунок нельзя было двинуть; бот жал дальше и получал вторую проверку
+        return /slide to verify|drag the slider|complete the verification|security verification|access verification|verify that you are a real person|real person|complete the puzzle|slide to complete|请完成|滑动验证|拖动滑块|安全验证/i.test(t)
+          || [...document.querySelectorAll('#aliyunCaptcha-window-popup, .aliyunCaptcha-mask, [id*="aliyunCaptcha"], [class*="aliyunCaptcha"], [class*="captcha" i], [id^="nc_"][id$="_wrapper"], iframe[src*="captcha"]')]
             .some((el) => { const r = el.getBoundingClientRect(); const st = getComputedStyle(el); return r.width > 40 && r.height > 40 && st.display !== 'none' && st.visibility !== 'hidden' && st.opacity !== '0'; }); })()`).catch(() => false);
       if (!on && !this.busyDialog) {
         await this.wc.executeJavaScript(`(() => {
