@@ -226,6 +226,17 @@ const UNSAFE = /тайван|крым|украин|росси[яиюей]|пут
 function unsafeSay(t) { return UNSAFE.test(String(t || '')); }   // не используется: владелец 16.11 - без ограничений в промпте и фильтрах
 
 // Простые приказы хозяина рядом: телу сразу, без нейросети. Только короткие однозначные фразы.
+/**
+ * Ответ с делом не устарел от новых слов хозяина: в них нет «стой/не надо» и нет другого приказа (быстрые слова
+ * quickOrder дают только те же действия, что в ответе). said - [[слова, кто], ...], actions - действия ответа.
+ */
+const STOP_WORDS = /(стой|стоп|не надо|не иди|не ходи|подожди|жди|отмена|отбой|не то|передумал|другое|не бей|не трогай|хватит|брось)/;
+function sameWayOk(said, actions) {
+  const acts = (actions || []).map((a) => a && a.act).filter(Boolean);
+  if (!acts.length) return false;
+  return said.every(([w, from]) => !STOP_WORDS.test(w) && (quickOrder(w, from) || []).every((a) => acts.includes(a.act)));
+}
+
 function quickOrder(text, from) {
   const t = String(text || '').toLowerCase().replace(/^(alex|алекс|алекса|бот)[,!:\s]+/i, '').replace(/[.!?)]+$/g, '').replace(/[,\s]+(alex|алекс|алекса|бот)$/i, '').trim();   // и «стой алекс» - имя в конце
   // «выйди в воду, поплавай и вернись» - навык воды целиком (23.11: с корабля ушёл в корму)
@@ -755,7 +766,11 @@ class Brain {
       // 29.11 23:19-23:48: из 41 слова хозяина 12 ответов выброшено - чем чаще он торопил, тем дольше бот стоял
       const words = (x) => { const l = String(x.line || ''); const i = l.lastIndexOf('): '); return (i >= 0 ? l.slice(i + 3) : l).toLowerCase(); };
       const hurry = freshOwner.length && freshOwner.every((x) => { const w = words(x); return w.length <= 80 && /(^|\s)(че|чё|чего|чо|что|ало|алло|эй|ау|ну|игнор\S*|стоишь|встал|где ты|куда|иди|сюда|ко мне|за мной|давай|быстр\S*|бля\S*|нах\S*|понял\??|слышишь|ответь)(\s|$|[?!.,])|\?/.test(w) && !/(стой|стоп|не надо|не иди|не ходи|подожди|жди|отмена|отбой|не то|передумал|другое|не бей|не трогай)/.test(w); });
-      if (r.say && freshOwner.length && hurry) { this._staleDrop = false; this.log('(хозяин торопит - ответ не устарел, выполняю) ' + r.say); }
+      // хозяин дописал про то же («в доме сундуки» -> «иди собери вещи» -> «вот сундуки перед тобой»): ответ с делом не
+      // устарел, если в новых словах нет другого приказа и нет «стой/не надо». 05.12 akirei: два верных
+      // !takeFromChest выброшены, бот минуту ходил кругами, пока хозяин повторял одно и то же
+      const sameWay = freshOwner.length && sameWayOk(freshOwner.map((x) => [words(x), x.from]), r.actions);
+      if (r.say && freshOwner.length && (hurry || sameWay)) { this._staleDrop = false; this.log(`(${hurry ? 'хозяин торопит' : 'хозяин дописал про то же'} - ответ не устарел, выполняю) ` + r.say); }
       else if (r.say && freshOwner.length) {
         if (!this._staleDrop) { this._staleDrop = true; this.log('(устарело: хозяин уже написал новое, ответ и действия отброшены) ' + r.say); r.say = ''; r.actions = []; }
         else { this._staleDrop = false; this.log('(устарело, но уже второй раз подряд - выполняю) ' + r.say); }
@@ -1121,4 +1136,4 @@ class Brain {
   }
 }
 
-module.exports = { Brain, parseAnswer, DEFAULT_PERSONA, quickOrder, unsafeSay, warmText, personaGender };
+module.exports = { Brain, parseAnswer, DEFAULT_PERSONA, quickOrder, sameWayOk, unsafeSay, warmText, personaGender };

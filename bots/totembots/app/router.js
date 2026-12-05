@@ -154,8 +154,9 @@ class Router {
           ch.qwenBusy = /CHAT_IN_PROGRESS/i.test(e.message) ? (ch.qwenBusy || 0) + 1 : 0;
           if (/PARENT_NOT_FOUND/i.test(e.message) || ch.qwenBusy >= 2) { this.setQid(ch, b, ''); ch.qwenBusy = 0; }
         }
-        // отдых: настоящий лимит - 10 мин; нужен вход - 3 мин; обычный сбой - 20 с (не полчаса, как раньше)
-        if (!b.qwen) this.rest[b.id] = Date.now() + (/слишком частые/.test(e.message) ? 60000 : LIMITED.test(e.message) ? 10 * 60000 : /нужен вход|нет поля/.test(e.message) ? 3 * 60000 : 20000);
+        // отдых: настоящий лимит - 10 мин; нужен вход - 30 мин (вход в панели снимает отдых сразу, main.js; 05.12 у друга
+        // DeepSeek без входа каждые 3 мин отнимал по 17 с у ответа хозяину); обычный сбой - 20 с
+        if (!b.qwen) this.rest[b.id] = Date.now() + (/слишком частые/.test(e.message) ? 60000 : LIMITED.test(e.message) ? 10 * 60000 : /нужен вход/.test(e.message) ? 30 * 60000 : /нет поля/.test(e.message) ? 3 * 60000 : 20000);
         if (b.web && /вход|не робот|нет поля/.test(e.message)) this.onAttention(e.message);
         if (b.web && ch.webIds && BROKEN_CHAT.test(e.message)) delete ch.webIds[b.id];
         this.log(`мозг ${b.name}: ${e.message.slice(0, 120)} - пробую следующий`);

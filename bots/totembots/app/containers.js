@@ -26,10 +26,31 @@ class Containers {
     return hit.name === block.name && hit.position.distanceTo(block.position) <= 1;   // вторая половина двойного сундука
   }
 
+  /**
+   * К сундуку есть подход: хоть с одной из 6 сторон пустая клетка. Сундук в глубине ряда (за другими сундуками) ни
+   * увидеть, ни открыть нельзя - путь «встать и видеть» к нему ищется до упора (05.12 akirei: 15 с стояла, «Took to
+   * long to decide path», а сундук -3888 был за рядом сундуков -3887; координату дала сводка [карта] по куче сундуков).
+   */
+  chestOpenSide(p) {
+    const b = this.bot; if (!b || typeof b.blockAt !== 'function') return true;
+    for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]]) { const n = b.blockAt(p.offset(dx, dy, dz)); if (!n || n.boundingBox === 'empty') return true; }   // не прогружено - не исключать
+    return false;
+  }
+
+  /** Названный сундук закрыт соседними - ближайший открытый из той же кучи (до 3 бл.), иначе null. */
+  reachableChest(p) {
+    if (this.chestOpenSide(p)) return p;
+    const lk = this.lockedChests || new Set(), me = this.bot.entity.position;
+    return this.bot.findBlocks({ point: p, matching: (bl) => /^(chest|trapped_chest|barrel)$|shulker_box$/.test(bl.name), maxDistance: 3, count: 30 })
+      .filter((v) => !lk.has(`${v.x},${v.y},${v.z}`) && this.chestOpenSide(v))
+      .sort((u, v) => u.distanceTo(p) - v.distanceTo(p) || u.distanceTo(me) - v.distanceTo(me))[0] || null;
+  }
+
   async openAt(x, y, z, tok) {
     const b = this.bot;
     const block = b.blockAt(new Vec3(x, y, z));
     if (!block) throw new Error(`блок ${x} ${y} ${z} не загружен (далеко)`);
+    if (/chest|barrel|shulker_box/.test(block.name) && !this.chestOpenSide(block.position)) throw new Error(`сундук ${x} ${y} ${z} закрыт другими блоками со всех сторон - открыть нельзя`);
     await this.goto(new goals.GoalLookAtBlock(block.position, b.world, { reach: 4 }), tok);   // видеть сундук, а не открывать сквозь стену (16.11)
     // проверить своими глазами: модуль пути считает «видно» от клетки, а тело встаёт чуть иначе - и открывало сквозь
     // стену или стекло (22.11). Не видно - подойти вплотную; всё равно не видно - не открывать.
@@ -79,10 +100,14 @@ class Containers {
     if (a.x === undefined || a.x === null || a.x === '') {
       const want = String(a.item || '').toLowerCase().replace(/^minecraft:/, '').trim();
       const r = await this.storageTake(want, a.count ? +a.count : Infinity, tok, { byOwner: true });
-      if (!r.got) throw new Error(r.opened ? `в своих сундуках рядом нет ${want || 'ничего'} (открыла ${r.opened})` : 'своих сундуков рядом нет (16 бл.): нужны координаты - !takeFromChest(x, y, z, предмет, сколько)');
+      if (!r.got) throw new Error(r.opened ? `в сундуках рядом нет ${want || 'ничего'} (открыла ${r.opened}${r.locked ? `, под замком ${r.locked}` : ''})` : this._runSource === 'master' ? 'ни своих сундуков, ни открытых сундуков рядом с хозяином (10 бл.) нет - нужны координаты: !takeFromChest(x, y, z, предмет, сколько)' : 'своих сундуков рядом нет (16 бл.): нужны координаты - !takeFromChest(x, y, z, предмет, сколько)');
       return `взяла из ${r.opened} сундуков ${r.got} шт.: ${Object.entries(r.kinds).slice(0, 6).map(([n, k]) => n + ' x' + k).join(', ')}${r.full ? ' (инвентарь полон)' : ''}`;
     }
     a = this.nearestChest(a);
+    // названный сундук в глубине ряда - соседний открытый из той же кучи
+    { const p = new Vec3(+a.x, +a.y, +a.z), r = this.bot.blockAt(p) ? this.reachableChest(p) : p;
+      if (!r) throw new Error(`сундук ${a.x} ${a.y} ${a.z} закрыт другими блоками, а открытых рядом нет`);
+      if (!r.equals(p)) { this.log(`сундук ${a.x} ${a.y} ${a.z} в глубине ряда - беру из соседнего ${r.x} ${r.y} ${r.z}`); a = { ...a, x: r.x, y: r.y, z: r.z }; } }
     // свой - брать можно всегда; чужой - только когда это дело хозяина (раньше правило было лишь в описании команды)
     if (this.ownChest && !this.ownChest({ x: +a.x, y: +a.y, z: +a.z }) && this._runSource !== 'master') throw new Error(`сундук ${a.x} ${a.y} ${a.z} не мой - брать из чужого только по просьбе хозяина`);
     const c = await this.openAt(+a.x, +a.y, +a.z, tok);

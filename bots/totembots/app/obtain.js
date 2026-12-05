@@ -49,18 +49,31 @@ class Obtain {
     const add = (v) => { if (v && !lk.has(`${v.x},${v.y},${v.z}`) && !list.some((q) => q.x === v.x && q.y === v.y && q.z === v.z)) list.push(v); };
     if (opts.byOwner) for (const n of this.opts.masters || []) { const gs = this.gestures && this.gestures.get(n); if (gs && gs.poke && Date.now() - gs.poke.at < 120000 && CHEST.test(gs.poke.name || '')) add(new (require('vec3').Vec3)(gs.poke.x, gs.poke.y, gs.poke.z)); }
     const score = (v) => { const e = known(v); return !e ? 0 : Object.keys(e.items).some((n) => fits(n, want)) ? 1 : -1; };
+    // просит хозяин - и сундуки рядом с ним (10 бл.): «по сундукам разбросаны вещи, собери», «вот сундуки перед тобой»
+    // (05.12 akirei: 18 сундуков в доме хозяина, а тело искало только «свои» и дважды отвечало «своих сундуков нет»;
+    // по сундуку хозяин ударил уже после просьбы). Под замком сервер не откроет - такие запоминаются и не выбираются
+    if (opts.byOwner && this._runSource === 'master') {
+      const near = [];
+      for (const n of this.opts.masters || []) {
+        const o = this.player && this.player(n); if (!o || o.position.distanceTo(me) > 16) continue;
+        for (const v of b.findBlocks({ point: o.position, matching: (bl) => CHEST.test(bl.name), maxDistance: 10, count: 60 })) if (v.distanceTo(me) <= 20) near.push(v);
+      }
+      near.sort((p, q) => score(q) - score(p) || p.distanceTo(me) - q.distanceTo(me)).forEach(add);
+    }
     b.findBlocks({ matching: (bl) => CHEST.test(bl.name), maxDistance: 16, count: 40 }).filter((v) => this.ownChest(v))
       .sort((p, q) => score(q) - score(p) || p.distanceTo(me) - q.distanceTo(me)).forEach(add);
     const free = () => (b.inventory.emptySlotCount ? b.inventory.emptySlotCount() : 36 - b.inventory.items().length);
     let got = 0, opened = 0;
     const kinds = {};
-    for (const v of list.slice(0, 24)) {
+    let locked = 0;
+    for (const v of list.filter((q) => !this.chestOpenSide || this.chestOpenSide(q)).slice(0, 24)) {   // в глубине ряда - не подойти
       if (got >= need || free() <= 0) break;
       this.check(tok);
       const e = known(v);
       if (e && Date.now() - e.at < 3600000 && !Object.keys(e.items).some((n) => fits(n, want))) continue;   // точно нет
       let c;
-      try { c = await this.openLocked(v.x, v.y, v.z, tok); } catch (er) { if (this.isCancel(er)) throw er; continue; }
+      const own = this.ownChest(v);
+      try { c = await this.openLocked(v.x, v.y, v.z, tok); } catch (er) { if (this.isCancel(er)) throw er; if (/под замком/.test(er.message)) locked++; continue; }
       opened++;
       try {
         for (const it of c.containerItems().filter((i) => fits(i.name, want))) {
@@ -70,10 +83,10 @@ class Obtain {
           got += n; kinds[it.name] = (kinds[it.name] || 0) + n;
           await new Promise((r) => setTimeout(r, 120 + Math.random() * 180));
         }
-        this.noteChest(v.x, v.y, v.z, c.containerItems());
+        if (own) this.noteChest(v.x, v.y, v.z, c.containerItems());   // чужой (хозяина) не запоминать: память сундуков = «свои»
       } finally { try { c.close(); } catch {} }
     }
-    return { got, kinds, opened, full: free() <= 0 };
+    return { got, kinds, opened, locked, full: free() <= 0 };
   }
 
   /** Из своих сундуков рядом - сколько взяла (для obtain). */

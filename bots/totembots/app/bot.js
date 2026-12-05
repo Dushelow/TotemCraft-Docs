@@ -2634,7 +2634,8 @@ class TotemBot extends EventEmitter {
     // Идёт за кем-то, а дело лёгкое (посмотреть, поесть, надеть, план, подождать...) - после него снова идти следом.
     // Раньше любое такое действие обрывало слежку навсегда: бот отвечал в чат и вставал (16.11).
     // бой тоже: «атакуй» посреди похода - убить и снова за хозяином (29.11 23:38: убил скелета и встал, «иди сюда, че встал»)
-    const LIGHT = new Set(['combat', 'attack', 'come', 'signs', 'followDist', 'look', 'plan', 'craftable', 'lesson', 'remember', 'forget', 'equip', 'eat', 'cmd', 'wait', 'toss', 'discardAll', 'findSpot', 'craft', 'pickup', 'sleep', 'mount', 'dismount', 'give']);
+    // сундуки рядом тоже (05.12 akirei: «возьми из сундуков» не вышло - бот бросил слежку, гулял и убегал от зомби в 13 бл.)
+    const LIGHT = new Set(['combat', 'attack', 'come', 'signs', 'followDist', 'look', 'plan', 'craftable', 'lesson', 'remember', 'forget', 'equip', 'eat', 'cmd', 'wait', 'toss', 'discardAll', 'findSpot', 'craft', 'pickup', 'sleep', 'mount', 'dismount', 'give', 'take', 'put', 'undoPut', 'use']);
     const resume = this.mode === 'follow' && plain.every((a) => LIGHT.has(a.act)) ? this.followName : '';
     // то же дело уже идёт (мозг на каждый итог и реплику отвечает той же цепочкой) - не начинать заново
     // (22.11: «собери урожай и поторгуйся» - каждый новый ответ отменял прежний, «задание отменено» снова будило
