@@ -31,7 +31,7 @@ Docker-сервер Purpur 26.3 с плагинами боевого (Vulcan, Au
   запустить. Мод может сохранить отдельные блоки не так, как в игре — сверять с владельцем.
 - Сломал блок на стенде своей проверкой — вернуть файл региона из копии, а не `setblock` наугад.
 
-Игровой прогон: `node test/playtest.js` (все сценарии ~10 мин) или `node test/playtest.js pit,chests` - на природе у
+Игровой прогон: `node test/playtest.js` (все сценарии ~12 мин, чистое место `PLAY_AT="-500 1400"`) или `node test/playtest.js pit,chests` - на природе у
 -808 1000 (ищет ровное место сам), журнал `PLAY_LOG`. Сундуки заполнять `minecraft:item` (просто `item` - команда
 Essentials), смотреть `minecraft:execute if data block` (список `data get` сервер обрезает).
 

@@ -136,13 +136,19 @@ class TotemBot extends EventEmitter {
       for (const bl of Object.values(bot.registry.blocksByName)) if (!NATURAL.test(bl.name) || /_log$|_stem$/.test(bl.name)) mv.blocksCantBreak.add(bl.id);
       // лианы, лестницы, светящийся лишайник - по ним лазают и их растят нарочно: не ломать по дороге (22.11: ломал «наши лианы»)
       for (const n of ['vine', 'ladder', 'glow_lichen', 'cave_vines', 'cave_vines_plant', 'weeping_vines', 'weeping_vines_plant', 'twisting_vines', 'twisting_vines_plant', 'scaffolding', 'sugar_cane', 'bamboo', 'sweet_berry_bush', 'kelp', 'kelp_plant']) { const r = bot.registry.blocksByName[n]; if (r) mv.blocksCantBreak.add(r.id); }
+      // Осмотр «постройка в 3 бл.» - раз на участок 8x8x8 (с полями 3 бл.), а не 343 блока на каждую клетку поиска: на
+      // природе так проверялся почти каждый шаг, поиск у дома не укладывался в 15 с («Took too long»), процесс замирал на
+      // 1-7 с (playtest 05.12)
       const nearBuilt = (pos) => {
-        const k = pos.x + ',' + pos.y + ',' + pos.z, c = (this._builtCache = this._builtCache || new Map()), hit = c.get(k);
-        if (hit && Date.now() - hit.at < 30000) return hit.v;
-        if (c.size > 20000) c.clear();
-        const v = this.skills.builtChunk(pos) || !!this.skills.builtNear(pos, 3);
-        c.set(k, { v, at: Date.now() });
-        return v;
+        const cx = Math.floor(pos.x / 8), cy = Math.floor(pos.y / 8), cz = Math.floor(pos.z / 8), k = cx + ',' + cy + ',' + cz;
+        const c = (this._builtCells = this._builtCells || new Map());
+        let hit = c.get(k);
+        if (!hit || Date.now() - hit.at > 30000) {
+          if (c.size > 3000) c.clear();
+          hit = { at: Date.now(), chunk: this.skills.builtChunk(pos), list: this.skills.builtIn(new Vec3(cx * 8 - 3, cy * 8 - 3, cz * 8 - 3), 14) };
+          c.set(k, hit);
+        }
+        return hit.chunk || hit.list.some((p) => Math.abs(p.x - pos.x) <= 3 && Math.abs(p.y - pos.y) <= 3 && Math.abs(p.z - pos.z) <= 3);
       };
       mv.exclusionAreasBreak = [(block) => (block.position && !this.skills.mine(block.position) && nearBuilt(block.position) ? 100 : 0)];
       mv.exclusionAreasPlace = [(block) => (block.position && nearBuilt(block.position) ? 100 : 0)];
@@ -571,6 +577,12 @@ class TotemBot extends EventEmitter {
     b.on('physicsTick', () => {
       try { if (this._interactQ) this.interactTick(); } catch {}   // клик по существу - в тике, как клиент (vehicles.js)
       try { b._client.write('tick_end', {}); } catch {}
+      // свой след «как сюда пришёл» (точки через 0,7 бл., последние 600): куда вошёл, оттуда и выйду - через дверь, люк,
+      // плиту, лаз, как вошёл. Скачок больше 6 бл. (телепорт, смерть, портал) - след с начала
+      try {
+        const q = b.entity.position, S = (this._steps = this._steps || []), l = S[S.length - 1];
+        if (!l || q.distanceTo(l) >= 0.7) { if (l && q.distanceTo(l) > 6) S.length = 0; S.push(q.clone()); if (S.length > 700) S.splice(0, 100); }
+      } catch {}
       this.lookTick();
       if (this.guard) this.guard.combatTick();
       // своё плавание (swim.js); не взялось (суша впереди, нет пути) - старая логика воды и выхода на берег
@@ -1802,13 +1814,13 @@ class TotemBot extends EventEmitter {
   async walkBackRun() { const tok = ++this.token; this.mode = 'task'; try { return await this.walkBack(this._lastExit.pts, tok); } finally { this.mode = 'idle'; } }
 
   /** Назад своим следом (обратный порядок), руками: лицом к точке, вперёд, прыжок вверх / по лестнице, вниз - сползти. */
-  async walkBack(pts, tok) {
+  async walkBack(pts, tok, opts = {}) {
     const b = this.bot, P = pts.slice().reverse();
     const ctl = (k, v) => { try { b.setControlState(k, v); } catch {} };
     // начать с ближайшей точки следа
     let i0 = 0, bd = Infinity; P.forEach((q, i) => { const d = q.distanceTo(b.entity.position); if (d < bd) { bd = d; i0 = i; } });
     if (bd > 6) { try { await this.goto(new goals.GoalNear(P[i0].x, P[i0].y, P[i0].z, 1), tok, 30000); } catch (e) { if (this.isCancel(e)) throw e; } }
-    this.log(`назад своим путём: ${P.length - i0} точек`);
+    if (!opts.quiet) this.log(`назад своим путём: ${P.length - i0} точек`);
     this._platesDone = new Set();
     try {
       for (let i = i0; i < P.length; i++) {
@@ -1928,8 +1940,22 @@ class TotemBot extends EventEmitter {
     if (b.entity.position.distanceTo(p.offset(0.5, 0.5, 0.5)) > 4.5) return '';
     await b.lookAt(p.offset(0.5, 0.5, 0.5), true);
     const snap = this.solidAround(8);
+    // двери и калитки рядом: открытая дверь - тоже «блок», по пустым клеткам её не заметить (железная дверь с кнопкой:
+    // открыта 1 с, а бот заново искал путь и упирался в закрытую, playtest 05.12)
+    const isOpen = (v) => { try { const pr = b.blockAt(v).getProperties(); return pr.open === true || pr.open === 'true'; } catch { return false; } };
+    const doors = b.findBlocks({ matching: (k) => /_door$|_fence_gate$/.test(k.name) && (!k.getProperties || k.getProperties().half !== 'upper'), maxDistance: 6, count: 12 }).map((v) => ({ v, was: isOpen(v) }));
     await b.activateBlock(b.blockAt(p));
     this.dashAfterMech();
+    let opened = null;
+    for (let w = 0; w < 10 && !opened; w++) { await sleep(50); opened = doors.find((d) => !d.was && isOpen(d.v)); }
+    if (opened) {
+      // сразу сквозь неё: клетка по ту сторону двери (по её оси), дальняя от меня; короткий путь считается мгновенно
+      const f = String((b.blockAt(opened.v).getProperties() || {}).facing || 'east'), ax = /east|west/.test(f) ? [1, 0] : [0, 1];
+      const sides = [opened.v.offset(ax[0], 0, ax[1]), opened.v.offset(-ax[0], 0, -ax[1])].sort((u, v) => v.distanceTo(b.entity.position) - u.distanceTo(b.entity.position));
+      try { await this._goto(new goals.GoalBlock(sides[0].x, sides[0].y, sides[0].z), tok, 5000); this.log(`открылась ${b.blockAt(opened.v).name} - прошёл сквозь`); }
+      catch (e) { if (e instanceof Cancelled) throw e; }
+      return `нажал ${bl.name} у ${p.x} ${p.y} ${p.z}, прошёл в дверь`;
+    }
     // ждать, пока откроется (до 0,8 с, проверка каждые 0,05): поршни срабатывают через 0,1-0,5 с, а стена открыта ~1,4 с
     let cellsOpen = [];
     for (let w = 0; w < 16 && !cellsOpen.length; w++) { await sleep(50); cellsOpen = snap.filter((v) => { const k = b.blockAt(v); return k && k.boundingBox === 'empty'; }); }
@@ -1949,8 +1975,17 @@ class TotemBot extends EventEmitter {
     try { return await this._goto(goal, tok, timeoutMs); }
     catch (e) {
       const mv = this.bot && this.bot.pathfinder && this.bot.pathfinder.movements;
-      if (!mv || this._digEscape || goal.noDigEscape || e instanceof Cancelled || !/no path|too? long to decide|путь не строится|без продвижения/i.test(e.message) || !mv.canDig) throw this.explainStuck(e);
+      if (!mv || this._digEscape || this._backOut || goal.noDigEscape || e instanceof Cancelled || !/no path|too? long to decide|путь не строится|без продвижения/i.test(e.message) || !mv.canDig) throw this.explainStuck(e);
       this.check(tok);
+      // 1) как вошёл, так и выйду: назад своим следом, пока отсюда не найдётся путь к цели (в постройку бот попал через
+      // дверь, люк, лаз - тем же путём и обратно; ломать стену - не выход, владелец 05.12: «как-то же он туда попадает»)
+      if (!goal.noDigEscape && !this._backOut) {
+        this._backOut = true;
+        try { const m = await this.backOut(goal, tok, Math.max(30000, until - Date.now())); if (m) { this.log(m); return; } }
+        catch (e3) { if (e3 instanceof Cancelled) throw e3; }
+        finally { this._backOut = false; }
+      }
+      // 2) прокопать природное (камень, земля); постройки - никогда
       const prev = mv.digCost; this._digEscape = true; mv.digCost = Math.min(prev, 0.3);
       this.log(`пути нет (${e.message.slice(0, 60)}) - пробую прокопаться`);
       // свои 20+ с: первый заход съедает почти всё время сторожем (из шахты к верстаку - «пути нет» без попытки, 05.12)
@@ -1959,9 +1994,37 @@ class TotemBot extends EventEmitter {
       finally { mv.digCost = prev; this._digEscape = false; }
     }
   }
+  /**
+   * Назад своим следом кусками по 12 точек; после каждого куска - есть ли отсюда путь к цели. Есть - идти к ней.
+   * Возвращает итог или '' (следа нет, путь так и не появился).
+   */
+  /** Поиск пути до конца за ms (getPathTo думает 40 мс и отвечает «partial» - это «не додумал», а не «нет»). */
+  pathNow(goal, ms = 400, from) {
+    const b = this.bot;
+    try { const g = b.pathfinder.getPathFromTo(b.pathfinder.movements, from || b.entity.position, goal, { timeout: ms, tickTimeout: ms }); return g.next().value.result; }
+    catch (e) { return { status: 'error', path: [], error: e.message }; }
+  }
+  async backOut(goal, tok, ms) {
+    const b = this.bot, until = Date.now() + ms;
+    const S = (this._steps || []).slice(0, -1);
+    if (S.length < 6) return '';
+    const me = b.entity.position;
+    let i = S.length; while (i > 0 && S[i - 1].distanceTo(me) < 1.5) i--;   // не «назад» на месте
+    this.log('пути отсюда нет - иду назад своим следом, как пришёл');
+    for (let chunk = 0; i > 0 && Date.now() < until && chunk < 50; chunk++) {
+      this.check(tok);
+      const from = Math.max(0, i - 12);
+      await this.walkBack(S.slice(from, i), tok, { quiet: true });
+      i = from;
+      const st = this.pathNow(goal, 400).status;
+      if (st === 'success') { await this._goto(goal, tok, Math.max(20000, until - Date.now())); return 'вышел своим следом и дошёл'; }
+    }
+    return '';
+  }
+
   /** «No path» -> что мешает: рядом постройка (её не ломаю), под водой, нет кирки для камня. */
   explainStuck(e) {
-    if (!(e instanceof Error) || e instanceof Cancelled || !/no path|too? long to decide/i.test(e.message) || !this.bot || !this.bot.entity) return e;
+    if (!(e instanceof Error) || e instanceof Cancelled || !/no path|too? long to decide|путь не строится/i.test(e.message) || !this.bot || !this.bot.entity) return e;
     const p = this.bot.entity.position.floored(), mv = this.bot.pathfinder && this.bot.pathfinder.movements;
     const around = [];
     for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [1, 1, 0], [-1, 1, 0], [0, 1, 1], [0, 1, -1], [0, 2, 0]]) {

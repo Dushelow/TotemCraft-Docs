@@ -79,7 +79,7 @@ function watch(should) {
 
 const SC = {};
 SC.follow = async () => {
-  rcon('effect clear TbOwner minecraft:slowness');
+  O._walk = true; O.bot.physicsEnabled = true;
   await ground('TbAlex', P.x + 3, P.z); await ground('TbOwner', P.x, P.z);
   const r0 = await order('иди за мной', '!follow(TbOwner)', 5000);
   const w = watch(() => dist() > 6);
@@ -91,7 +91,7 @@ SC.follow = async () => {
     await sleep(3000);
   }
   await sleep(4000); w.end();
-  rcon('effect give TbOwner minecraft:slowness 99999 255 true');
+  O._walk = false; O.bot.physicsEnabled = false;
   report('за мной: 4 перехода по природе', w.st.max < 16 && dist() < 7, `хозяин прошёл ${ok}/4, отставание макс ${w.st.max.toFixed(1)} бл., в конце ${dist().toFixed(1)}, застревал ${w.st.stuck} раз (${r0.r})`);
   await stop();
 };
@@ -192,6 +192,45 @@ SC.leaves = async () => {
   const r = await order('иди сюда', '!goToPlayer(TbOwner)', 90000);
   report('с верхушки дерева (листва y ' + lv.y + ') к хозяину', dist() < 5, `за ${r.s} с, в конце ${dist().toFixed(1)} бл.: ${r.r}`);
 };
+// бот сам заходит внутрь (дверь, калитка), за ним закрывают, хозяин снаружи зовёт: выйти тем же входом, ничего не ломая
+SC.house = async () => {
+  await ground('TbOwner', P.x, P.z); await ground('TbAlex', P.x + 2, P.z + 3);
+  const o = own().floored(), x0 = o.x + 8, z = o.z, y = await surfaceY(x0 - 1, z);   // вровень с землёй у входа
+  const lines = []; let good = 0;
+  for (const kind of ['дверь', 'железная дверь и кнопка', 'калитка']) {
+    const wall = kind === 'калитка' ? 'oak_fence' : 'oak_planks', door = kind === 'калитка' ? 'oak_fence_gate' : kind === 'дверь' ? 'oak_door' : 'iron_door';
+    rcon(`fill ${x0 - 3} ${y - 1} ${z - 3} ${x0 + 6} ${y - 1} ${z + 3} minecraft:stone`);
+    rcon(`fill ${x0 - 3} ${y} ${z - 3} ${x0 + 6} ${y + 4} ${z + 3} minecraft:air`);
+    if (kind === 'калитка') rcon(`fill ${x0} ${y} ${z - 3} ${x0 + 6} ${y} ${z + 3} minecraft:${wall} hollow`);
+    else rcon(`fill ${x0} ${y} ${z - 3} ${x0 + 6} ${y + 4} ${z + 3} minecraft:${wall} hollow`);
+    rcon(`fill ${x0 + 1} ${y} ${z - 2} ${x0 + 5} ${y} ${z + 2} minecraft:air`);   // «hollow» кладёт и пол: внутри - вровень с порогом
+    const st = (open) => (door === 'oak_fence_gate' ? `[facing=east,open=${open}]` : `[facing=east,open=${open},half=lower]`);
+    rcon(`setblock ${x0} ${y} ${z} minecraft:air`); if (door !== 'oak_fence_gate') rcon(`setblock ${x0} ${y + 1} ${z} minecraft:air`);
+    rcon(`setblock ${x0} ${y} ${z} minecraft:${door}${st(true)}`);
+    if (door !== 'oak_fence_gate') rcon(`setblock ${x0} ${y + 1} ${z} minecraft:${door}[facing=east,open=true,half=upper]`);
+    if (door === 'iron_door') rcon(`setblock ${x0 + 1} ${y + 1} ${z + 1} minecraft:stone_button[face=wall,facing=east]`);
+    await sleep(800);
+    if (process.env.PT_DEBUG) {
+      const mv = A.bot.pathfinder.movements, gl = new (require(path.resolve(__dirname, '../node_modules/mineflayer-pathfinder')).goals.GoalNear)(x0 + 4, y, z, 1);
+      for (const dig of [true, false]) { const was = mv.canDig; mv.canDig = dig; const t = Date.now(); const pr = A.pathNow(gl, 8000); mv.canDig = was;
+        fs.appendFileSync(LOG, `ОТЛАДКА ${kind} копать=${dig}: ${pr.status} узлов ${pr.visitedNodes} за ${Date.now() - t} мс путь ${pr.path.map((m) => m.x + ',' + m.y + ',' + m.z).join(' ')}
+`); }
+      const d = A.bot.blockAt(new Vec3(x0, y, z)); fs.appendFileSync(LOG, `ОТЛАДКА дверь ${d.name} ${JSON.stringify(d.getProperties())} bb ${d.boundingBox} shapes ${JSON.stringify(d.shapes)} state ${d.stateId}
+`);
+    }
+    const r0 = await order(`иди на ${x0 + 4} ${y} ${z}`, `!goTo(${x0 + 4}, ${y}, ${z})`, 60000);
+    const inside = me().x > x0 + 1 && me().x < x0 + 6 && Math.abs(me().z - z) < 3;
+    rcon(`setblock ${x0} ${y} ${z} minecraft:${door}${st(false)}`);
+    if (door !== 'oak_fence_gate') rcon(`setblock ${x0} ${y + 1} ${z} minecraft:${door}[facing=east,open=false,half=upper]`);
+    await sleep(800);
+    const r = await order('иди сюда', '!goToPlayer(TbOwner)', 90000);
+    const broke = /air/.test(rcon(`minecraft:execute if block ${x0} ${y + 2} ${z} minecraft:${wall}`)) ;
+    const ok = inside && dist() < 5; if (ok) good++;
+    lines.push(`${kind}: ${inside ? 'зашёл' : 'не зашёл (' + r0.r.slice(0, 40) + ')'}, вышел ${ok ? 'да' : 'нет'} за ${r.s} с (${r.r.slice(0, 70)})`);
+    rcon(`fill ${x0} ${y} ${z - 3} ${x0 + 6} ${y + 4} ${z + 3} minecraft:air`);
+  }
+  report('из дома: дверь, железная дверь с кнопкой, калитка', good === 3, lines.join(' | '));
+};
 SC.fight = async () => {
   rcon('difficulty easy'); rcon('time set midnight');
   await ground('TbOwner', P.x, P.z); await ground('TbAlex', P.x + 2, P.z);
@@ -220,8 +259,9 @@ let P;
   rcon(`forceload add ${px - 96} ${pz - 96} ${px + 96} ${pz + 96}`);
   O = await join('TbOwner', { combat: 'off' }); O.mode = 'hold';
   rcon('gamemode creative TbOwner'); rcon('effect give TbOwner minecraft:invisibility 99999 0 true');
-  // хозяин - манекен: не гуляет сам (иначе «иди сюда» меряет его прогулку) и не ловит античит от телепортов прогона
-  rcon('effect give TbOwner minecraft:slowness 99999 255 true'); rcon('lp user TbOwner permission set vulcan.bypass true');
+  // хозяин - манекен: физика выключена - стоит, где поставили (не гуляет сам, иначе «иди сюда» меряет его прогулку), и
+  // Vulcan не к чему придраться (кикал за телепорты и за замедление 255); для «за мной» физику включаем
+  O.bot.physicsEnabled = false;
   A = await join('TbAlex', { masters: ['TbOwner'] });
   rcon('gamemode survival TbAlex'); rcon('effect give TbAlex minecraft:resistance 99999 2 true'); rcon('effect give TbAlex minecraft:saturation 99999 0 true');
   // ровное место: хозяин и точки сценариев (до 12 бл. вокруг) на одной высоте +-3, иначе «иди сюда» проверяет скалу, а не бота
@@ -241,7 +281,9 @@ let P;
   console.log(`место ${px} ${pz}, бот ${me().floored()}, хозяин ${own().floored()}, журнал ${LOG}`);
   for (const n of want) { if (!SC[n]) continue; const s = Date.now();
     // тестового хозяина кикает античит за телепорты прогона - дождаться, пока оба снова в игре
-    for (let i = 0; i < 120 && !(A.bot && A.bot.entity && O.bot && O.bot.entity); i++) await sleep(500); await sleep(1000); try { await SC[n](); } catch (e) { report(n, false, 'упал сценарий: ' + e.message.slice(0, 120)); await stop(); } fs.appendFileSync(LOG, `--- ${n} ${((Date.now() - s) / 1000).toFixed(0)} с\n`); }
+    for (let i = 0; i < 120 && !(A.bot && A.bot.entity && O.bot && O.bot.entity); i++) await sleep(500); await sleep(1000);
+    O.bot.physicsEnabled = false;   // после переподключения - снова манекен
+    try { await SC[n](); } catch (e) { report(n, false, 'упал сценарий: ' + e.message.slice(0, 120)); await stop(); } fs.appendFileSync(LOG, `--- ${n} ${((Date.now() - s) / 1000).toFixed(0)} с\n`); }
   console.log('\nИТОГ\n' + out.join('\n'));
   try { A.stop(); O.stop(); } catch {}
   process.exit(0);

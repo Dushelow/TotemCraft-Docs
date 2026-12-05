@@ -25,6 +25,15 @@ class Skills {
   mine(pos) { return this.placedList().some((p) => p.x === pos.x && p.y === pos.y && p.z === pos.z); }
 
   /** Есть ли рядом рукотворное (кроме своего): r блоков вокруг. */
+  /** Все чужие постройки в кубе size от min (для кэша «рядом постройка» в bot.js). */
+  builtIn(min, size) {
+    const b = this.b, out = [];
+    for (let dx = 0; dx < size; dx++) for (let dy = 0; dy < size; dy++) for (let dz = 0; dz < size; dz++) {
+      const p = min.offset(dx, dy, dz), k = b.blockAt(p, false);
+      if (k && BUILT.test(k.name) && !this.mine(p)) out.push(p);
+    }
+    return out;
+  }
   builtNear(pos, r = 6) {
     const b = this.b;
     for (let dx = -r; dx <= r; dx++) for (let dy = -r; dy <= r; dy++) for (let dz = -r; dz <= r; dz++) {
