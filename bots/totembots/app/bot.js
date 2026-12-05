@@ -15,6 +15,13 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 const FAR_PLAN = 200;   // дальше - путь строит план (travel.js: пешком или через Незер), ближе - обычная ходьба
 
 class Cancelled extends Error {}
+// зона подбора вещи (игра: рамка игрока 0,6x1,8, расширенная на 1 по сторонам и 0,5 по высоте); клетка ног - узел пути
+class GoalPickup extends goals.Goal {
+  constructor(p) { super(); this.x = Math.floor(p.x); this.y = Math.floor(p.y); this.z = Math.floor(p.z); this.p = p; this.noDigEscape = true; }
+  heuristic(n) { return Math.hypot(this.p.x - n.x - 0.5, this.p.z - n.z - 0.5) + Math.abs(this.p.y - n.y); }
+  isEnd(n) { return Math.abs(n.x + 0.5 - this.p.x) <= 1.25 && Math.abs(n.z + 0.5 - this.p.z) <= 1.25 && n.y <= this.p.y + 0.5 && n.y + 2.3 >= this.p.y; }
+}
+const pickReach = (p) => new GoalPickup(p);
 
 // Пакет custom_click_action (этап настройки, id 0x08) вручную: в minecraft-data у него нет длины перед NBT,
 // а сервер (ServerboundCustomClickActionPacket) читает NBT с префиксом длины - пакет от библиотеки сервер не разбирает.
@@ -1942,11 +1949,12 @@ class TotemBot extends EventEmitter {
     try { return await this._goto(goal, tok, timeoutMs); }
     catch (e) {
       const mv = this.bot && this.bot.pathfinder && this.bot.pathfinder.movements;
-      if (!mv || this._digEscape || e instanceof Cancelled || !/no path|too? long to decide|путь не строится|без продвижения/i.test(e.message) || Date.now() > until - 3000 || !mv.canDig) throw this.explainStuck(e);
+      if (!mv || this._digEscape || goal.noDigEscape || e instanceof Cancelled || !/no path|too? long to decide|путь не строится|без продвижения/i.test(e.message) || !mv.canDig) throw this.explainStuck(e);
       this.check(tok);
       const prev = mv.digCost; this._digEscape = true; mv.digCost = Math.min(prev, 0.3);
       this.log(`пути нет (${e.message.slice(0, 60)}) - пробую прокопаться`);
-      try { const r = await this._goto(goal, tok, Math.max(5000, until - Date.now())); this.log('прокопался, иду дальше'); return r; }
+      // свои 20+ с: первый заход съедает почти всё время сторожем (из шахты к верстаку - «пути нет» без попытки, 05.12)
+      try { const r = await this._goto(goal, tok, Math.max(20000, until - Date.now())); this.log('прокопался, иду дальше'); return r; }
       catch (e2) { throw this.explainStuck(e2); }
       finally { mv.digCost = prev; this._digEscape = false; }
     }
@@ -2027,7 +2035,7 @@ class TotemBot extends EventEmitter {
           if (Date.now() - (this._emptyDiagAt || 0) > 30000 && this.movements && this.movements._nav) {
             this._emptyDiagAt = Date.now();
             const f = b.entity.position.floored(), fb = this.movements._navFallback;
-            try { this.log(`путь пустой - разбор: ${this.movements._nav.explain(f.x, f.y, f.z)}${fb && Date.now() - fb.at < 5000 ? '; запасная ходьба: ' + fb.why + ' у ' + fb.node : ''}`); } catch (e) { this.log('путь пустой - разбор не вышел: ' + e.message); }
+            try { this.log(`путь пустой - разбор: цель ${goal.constructor.name} ${goal.x},${goal.y},${goal.z}${goal.rangeSq !== undefined ? ' r' + Math.sqrt(goal.rangeSq).toFixed(2) : ''}${process.env.TB_DEBUG_STACK ? ' ' + new Error().stack.split('\n').slice(2, 7).map((s) => s.trim().replace(/^at /, '').replace(/\(.*[\\/]/, '(')).join(' < ') : ''}; ${this.movements._nav.explain(f.x, f.y, f.z)}${fb && Date.now() - fb.at < 5000 ? '; запасная ходьба: ' + fb.why + ' у ' + fb.node : ''}`); } catch (e) { this.log('путь пустой - разбор не вышел: ' + e.message); }
           }
           if (attempt < 1 && left > 2) { this.log(`путь пустой, до цели ${left} бл. - пробую ещё раз`); await sleep(400); continue; }
           // путь не строится, а рядом механизм (железная дверь, поршни, скрытый проход): нажать кнопку, рычаг, встать
@@ -2199,6 +2207,11 @@ class TotemBot extends EventEmitter {
 
   // --- навыки: подобрать вещи, вернуть свои после смерти, урожай
   // Вещи на земле рядом (как pickup в Baritone). Свои после смерти, чужие брошенные, дроп с урожая.
+  /**
+   * Подобрать вещи рядом. Цель - не «встать в клетку с вещью», а «вещь в зоне подбора тела», как в игре (тело плюс
+   * блок по сторонам, полблока по высоте): вещь на листве, у ствола, в углу - подойти вплотную, а не искать путь в
+   * клетку, куда шагнуть нельзя (playtest 05.12: десятки «путь пустой, до цели 1 бл.» при рубке и наборе, все - здесь).
+   */
   async pickup(a, tok) {
     const b = this.bot;
     const r = Math.min(24, +a.radius || 8);
@@ -2211,7 +2224,7 @@ class TotemBot extends EventEmitter {
       if (!items.length) break;
       const it = items[0];
       try {
-        await this.goto(new goals.GoalNear(it.position.x, it.position.y, it.position.z, 0.8), tok, 20000);
+        if (!pickReach(it.position).isEnd(b.entity.position.floored())) await this.goto(pickReach(it.position), tok, 12000);
       } catch (e) { if (e instanceof Cancelled) throw e; }
       for (let i = 0; i < 10 && it.isValid; i++) await sleep(150);
       if (!it.isValid) got++;
@@ -2901,4 +2914,4 @@ for (const M of [require('./scene').Scene, require('./sphere').Sphere, require('
   for (const k of Object.getOwnPropertyNames(M.prototype)) if (k !== 'constructor') Object.defineProperty(TotemBot.prototype, k, Object.getOwnPropertyDescriptor(M.prototype, k));
 }
 
-module.exports = { TotemBot, clickActionPacket, Cancelled };
+module.exports = { TotemBot, clickActionPacket, Cancelled, GoalPickup };

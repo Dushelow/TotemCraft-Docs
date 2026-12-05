@@ -183,6 +183,15 @@ SC.chests = async () => {
   report('забрать всё из сундуков у хозяина', inv(/./) > 50, `в руках ${inv(/./)} шт. за ${r2.s} с: ${r2.r}`);
   spots.forEach(([x, z]) => rcon(`setblock ${x} ${y} ${z} minecraft:air`));
 };
+SC.leaves = async () => {
+  // бот на верхушке дерева (журналы 05.12: «путь пустой, до цели 1-2 бл.», стоя на листве после рубки)
+  await ground('TbOwner', P.x, P.z);
+  const lv = A.bot.findBlocks({ matching: (b) => /_leaves$/.test(b.name), maxDistance: 40, count: 400 }).filter((p) => A.bot.blockAt(p.offset(0, 1, 0)).name === 'air' && A.bot.blockAt(p.offset(0, 2, 0)).name === 'air' && p.y > own().y + 3).sort((a, b) => b.y - a.y)[0];
+  if (!lv) return report('с верхушки дерева к хозяину', null, 'высокой листвы рядом нет');
+  tp('TbAlex', lv.x + 0.5, lv.y + 1, lv.z + 0.5); await sleep(2500);
+  const r = await order('иди сюда', '!goToPlayer(TbOwner)', 90000);
+  report('с верхушки дерева (листва y ' + lv.y + ') к хозяину', dist() < 5, `за ${r.s} с, в конце ${dist().toFixed(1)} бл.: ${r.r}`);
+};
 SC.fight = async () => {
   rcon('difficulty easy'); rcon('time set midnight');
   await ground('TbOwner', P.x, P.z); await ground('TbAlex', P.x + 2, P.z);

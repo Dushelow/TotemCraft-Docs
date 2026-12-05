@@ -11,7 +11,7 @@ const Move = require(R + '/mineflayer-pathfinder/lib/move');
 const { world } = require('./navlib');
 const { install } = require('../app/nav');
 const { Goals } = require('../app/goals');
-const { TotemBot } = require('../app/bot');
+const { TotemBot, GoalPickup } = require('../app/bot');
 
 const res = []; const ok = (n, c, i) => res.push([n, !!c, i]);
 
@@ -74,6 +74,15 @@ ok('яма в камне без кирки: «прокопаться» (копа
   t.bot.pathfinder.movements.blocksCantBreak = new Set();
   ok('в камне со всех сторон: «закрыт, нужна кирка или блоки»', /закрыт со всех сторон/.test(t.explainStuck(new Error('No path to the goal!')).message));
   ok('прочие ошибки - как есть', t.explainStuck(new Error('не вижу Vi1oR')).message === 'не вижу Vi1oR');
+}
+
+// 4. подбор вещи: зона подбора тела, а не клетка с вещью (вещь на листве, у ствола)
+{
+  const g = new GoalPickup(new Vec3(5.5, 67.2, 0.5));   // вещь на листве (лист - 66), бот внизу у дерева
+  ok('подбор: соседняя клетка на той же высоте - достаёт', g.isEnd(new Vec3(4, 67, 0)) && g.isEnd(new Vec3(6, 67, 1)));
+  ok('подбор: стоя на блок ниже - достаёт (тело 1,8 + 0,5)', g.isEnd(new Vec3(4, 66, 0)));
+  ok('подбор: через блок или на 3 ниже - нет', !g.isEnd(new Vec3(3, 67, 0)) && !g.isEnd(new Vec3(5, 64, 0)));
+  ok('подбор: копать ради вещи не будет', g.noDigEscape === true);
 }
 
 let bad = 0; for (const [n, c, i] of res) { console.log(`${c ? 'да ' : 'НЕТ'} ${n}${!c && i !== undefined ? ' - ' + i : ''}`); if (!c) bad++; }
