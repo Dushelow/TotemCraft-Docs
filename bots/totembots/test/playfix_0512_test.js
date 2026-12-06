@@ -81,6 +81,7 @@ ok('яма в камне без кирки: «прокопаться» (копа
 {
   const tr = (fill, at) => { const b = world(fill); const t = Object.create(TotemBot.prototype); t.bot = { ...b, entity: { position: at } }; return t.trapped(); };
   ok('яма 1x1 в камне - замурован, копать можно', tr((set) => { for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) for (let y = 58; y <= 64; y++) set(x, y, z, 'stone'); for (let y = 60; y <= 64; y++) set(0, y, 0, 'air'); }, new Vec3(0.5, 60, 0.5)));
+  ok('яма 1x1, а на стенке лестница (чей-то лаз) - не копать', !tr((set) => { for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) for (let y = 58; y <= 64; y++) set(x, y, z, 'stone'); for (let y = 60; y <= 64; y++) set(0, y, 0, 'air'); set(0, 61, 0, 'ladder'); }, new Vec3(0.5, 60, 0.5)));
   ok('ровное поле - не замурован (пути нет - значит проход закрыт, не копать)', !tr(() => {}, new Vec3(0.5, 65, 0.5)));
   ok('комната 3x3 за закрытой дверью - не замурован', !tr((set) => { for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) for (let y = 65; y <= 67; y++) if (Math.abs(x) === 2 || Math.abs(z) === 2) set(x, y, z, 'cobblestone'); }, new Vec3(0.5, 65, 0.5)));
 }
