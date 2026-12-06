@@ -27,7 +27,7 @@ const OUT_Y = 75;   // выше - снаружи (стена с поршнями
   const tb = new TotemBot({ name: 'TbAlex', password: 'Tb12345x', host: '127.0.0.1', port: 25566, combat: 'off', version: '26.1' });
   { const { Memory } = require('../app/memory'); const d = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'tbmem-')); tb.memory = new Memory(d); }
   let t0 = Date.now(); const LOG = [];
-  tb.on('log', (t) => /^(в проём|назад: встал)/.test(t) || LOG.push(((Date.now() - t0) / 1000).toFixed(1).padStart(6) + ' ' + t.slice(0, 220)));
+  tb.on('log', (t) => { if (process.env.LIVE) console.log('  live ' + ((Date.now() - t0) / 1000).toFixed(1) + ' ' + t.slice(0, 220)); /^(в проём|назад: встал)/.test(t) || LOG.push(((Date.now() - t0) / 1000).toFixed(1).padStart(6) + ' ' + t.slice(0, 220)); });
   tb.start();
   for (let i = 0; i < 160 && !(tb.bot && tb.bot.entity && tb.bot.player); i++) await sleep(250);
   await sleep(2000);

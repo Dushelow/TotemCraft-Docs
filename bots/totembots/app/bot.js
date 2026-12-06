@@ -1892,21 +1892,24 @@ class TotemBot extends EventEmitter {
   async useMechanism(goal, tok) {
     const b = this.bot, me = b.entity.position;
     // только что сработал механизм - проход открыт: не бежать к другому, а идти (23.11 стенд: после кнопки ушёл к плите в канале)
-    if (Date.now() - (this._mechAt || 0) < 3000) return '';
+    const dbg = (w) => { if (process.env.TB_DEBUG_BACK) this.log('механизм: не жму - ' + w); return ''; };
+    if (Date.now() - (this._mechAt || 0) < 3000) return dbg('только что жал');
     // наверх ведёт лестница - не ловушка, кнопки не жать (23.11). Только лестница выше ног: та, по которой уже вылез, вверх
     // не ведёт (у секретной стены стоял на верху лестницы и не жал кнопку, испытание с помехами 06.12)
-    if (goal && goal.y !== undefined && goal.y > me.y + 1.5 && b.findBlocks({ matching: (bl) => /^(ladder|vine|scaffolding)$/.test(bl.name), maxDistance: 8, count: 60 }).some((q) => q.y >= Math.floor(me.y + 0.01))) return '';
+    if (goal && goal.y !== undefined && goal.y > me.y + 1.5 && b.findBlocks({ matching: (bl) => /^(ladder|vine|scaffolding)$/.test(bl.name), maxDistance: 8, count: 60 }).some((q) => q.y >= Math.floor(me.y + 0.01))) return dbg('наверх ведёт лестница');
     // на лестнице, в лиане или в прыжке - кнопки не жать: сначала встать на пол (23.11: жал кнопку, вися на лестнице, и
     // стена закрывалась раньше, чем он вылез)
     // на самом верху лестницы (под ногами лестница, в ногах уже нет) - можно: выше лезть некуда, а проход рядом (у секретной
     // стены висел на верху лестницы и не жал, испытание с помехами 06.12)
     { const fk = b.blockAt(me), top = /ladder|vine|scaffolding/.test((b.blockAt(me.offset(0, -1, 0)) || {}).name || '');
-      if (/ladder|vine|scaffolding/.test((fk || {}).name || '') || (!b.entity.onGround && !b.entity.isInWater && !top)) return ''; }
+      if (/ladder|vine|scaffolding/.test((fk || {}).name || '') || (!b.entity.onGround && !b.entity.isInWater && !top)) return dbg('не на полу'); }
     const CTRL = /(_button|^lever|_pressure_plate)$/, GATE = /(_door|^piston|^sticky_piston|piston_head|^iron_bars)$/;   // люки и калитки кнопками почти не открывают - кнопки у них не жать (23.11: жал кнопки на корабле)
-    const tried = (this._mechTried = this._mechTried && Date.now() - this._mechTried.at < 60000 ? this._mechTried : { at: Date.now(), set: new Set() });
     const gp = goal.x !== undefined ? new Vec3(goal.x, goal.y ?? me.y, goal.z) : me;
+    // «нажал - не помогла» помнить минуту и только для этой же цели: плита в канале впустила в комнату, а следующий вход
+    // через минуту её уже не рассматривал - и шёл в тупик (испытание входа 06.12: провал через раз после удачи)
+    const tried = (this._mechTried = this._mechTried && Date.now() - this._mechTried.at < 60000 && this._mechTried.goal && this._mechTried.goal.distanceTo(gp) < 4 ? this._mechTried : { at: Date.now(), set: new Set(), goal: gp });
     const near = (p) => { for (let dx = -4; dx <= 4; dx++) for (let dy = -3; dy <= 3; dy++) for (let dz = -4; dz <= 4; dz++) { const k = b.blockAt(p.offset(dx, dy, dz)); if (k && GATE.test(k.name)) return true; } return false; };
-    if ((this._mechBudget = (this._mechBudget && Date.now() - this._mechBudget.at < 60000 ? this._mechBudget : { at: Date.now(), n: 0 })).n >= 4) return '';   // не больше 4 механизмов в минуту (23.11: жал кнопки по всему городу)
+    if ((this._mechBudget = (this._mechBudget && Date.now() - this._mechBudget.at < 60000 ? this._mechBudget : { at: Date.now(), n: 0 })).n >= 4) return dbg('4 в минуту');   // не больше 4 механизмов в минуту (23.11: жал кнопки по всему городу)
     // сначала то, до чего достаю рукой с места (кнопка, рычаг до 4,3 бл. от глаз): идти не надо, а проход после нажатия
     // открыт секунду. Стоя у самой секретной стены, выбирал плиту за ней (не дойти) вместо кнопки рядом (стенд 05.12)
     const far = (this._mechFar = this._mechFar || new Map());   // не дошёл до механизма - 20 с его не выбирать (а не «не помог»)
@@ -1928,6 +1931,7 @@ class TotemBot extends EventEmitter {
       far.set(q.toString(), Date.now());
     }
     const p = own[0] || pick;
+    if (!p && process.env.TB_DEBUG_BACK) { const all = b.findBlocks({ matching: (bl) => CTRL.test(bl.name), maxDistance: 10, count: 40 }); this.log(`механизм: не выбран; рядом ${all.map((q) => `${b.blockAt(q).name.replace(/_.*/, '')} ${q}${tried.set.has(q.toString()) ? ' жал' : ''}${Date.now() - (far.get(q.toString()) || 0) < 20000 ? ' далеко' : ''}${near(q) ? '' : ' без двери'}`).join(', ')}; бюджет ${this._mechBudget.n}`); }
     if (!p) return '';
     this._mechBudget.n++;
     if (process.env.TB_DEBUG_BACK) this.log(`механизм: выбран ${b.blockAt(p).name} у ${p.x} ${p.y} ${p.z}; кандидаты ${cands.map((q) => b.blockAt(q).name.replace(/_.*/, '') + ' ' + q + ' r' + reach(q)).join(', ')}; хозяина ${own.length}; не помогли ${[...tried.set].join(' ')}`);
@@ -1940,6 +1944,19 @@ class TotemBot extends EventEmitter {
       if (wetPlate) {
         const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => p.offset(dx, 0, dz)).filter((q) => { const fl = b.blockAt(q.offset(0, -1, 0)), at = b.blockAt(q); return fl && fl.boundingBox === 'block' && at && at.boundingBox === 'empty'; })
           .sort((u, v) => u.distanceTo(me) - v.distanceTo(me));
+        // сухой клетки вплотную нет (рядом с плитой яма с падающей водой) - сначала путём к ближайшему месту, где можно
+        // стоять, до 3 бл. от плиты, а руками только последние шаги: шёл к плите по прямой от старта и упирался в стены
+        // (испытание входа 06.12, плита в канале у секретной стены)
+        if (!nb[0]) {
+          const st = [];
+          for (let dx = -3; dx <= 3; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -3; dz <= 3; dz++) {
+            const q = p.offset(dx, dy, dz); if (Math.hypot(dx, dz) > 3.2 || (dx === 0 && dz === 0)) continue;
+            const fl = b.blockAt(q.offset(0, -1, 0)), at = b.blockAt(q), hd = b.blockAt(q.offset(0, 1, 0));
+            if (fl && fl.boundingBox === 'block' && at && at.boundingBox === 'empty' && hd && hd.boundingBox === 'empty') st.push(q);
+          }
+          st.sort((u, v) => u.distanceTo(p) - v.distanceTo(p));
+          for (const q of st.slice(0, 6)) if (this.pathNow(new goals.GoalBlock(q.x, q.y, q.z), 300).status === 'success') { nb.push(q); break; }
+        }
         if (nb[0]) { try { await this.goto(new goals.GoalBlock(nb[0].x, nb[0].y, nb[0].z), tok, 15000); } catch (e) { if (e instanceof Cancelled) throw e; } }
       } else await this.goto(new goals.GoalBlock(p.x, p.y, p.z), tok, 20000).catch((e) => { if (e instanceof Cancelled) throw e; });
       // не встал (вода над плитой, течение, низкий потолок) - руками: лицом к плите, вперёд, ниже - присесть (опуститься в
@@ -2212,6 +2229,9 @@ class TotemBot extends EventEmitter {
           }
           throw new Error(`не дошёл: путь не строится, до цели ${left} бл.`);
         }
+        // дошёл - всё нажатое по дороге помогло: не считать «не помогло» (вошёл через плиту, вышел, через минуту снова
+        // внутрь - и плиту уже не рассматривал, испытание входа 06.12)
+        if (this._mechTried && goal.x !== undefined && this._mechTried.goal && this._mechTried.goal.distanceTo(new Vec3(goal.x, goal.y ?? b.entity.position.y, goal.z)) < 4) this._mechTried = null;
         break;
       } catch (e) {
         this.check(tok);
