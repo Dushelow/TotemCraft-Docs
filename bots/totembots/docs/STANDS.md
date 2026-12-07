@@ -27,7 +27,8 @@ Docker-сервер Purpur 26.3 с плагинами боевого (Vulcan, Au
 - Копия мира: мод simple-world-downloader у владельца пишет в папку
   `%APPDATA%\.tlauncher\legacy\Minecraft\game\saves\redstone_test` (не в «play.totemcraft.net»!).
   Перенести: остановить `tc-up`, скопировать `dimensions/minecraft/overworld/{region,entities,poi}/r.*.mca`
-  в `testbed/upgrade/mc/2025/dimensions/minecraft/overworld/...` (старые — в `testbed/upgrade/save/`),
+  в `testbed/upgrade/replica/mc/2025/dimensions/minecraft/overworld/...` (контейнер берёт мир оттуда; старые — в
+  `testbed/upgrade/save/`),
   запустить. Мод может сохранить отдельные блоки не так, как в игре — сверять с владельцем.
 - Сломал блок на стенде своей проверкой — вернуть файл региона из копии, а не `setblock` наугад.
 
@@ -56,7 +57,8 @@ Essentials), смотреть `minecraft:execute if data block` (список `d
 ```bash
 node test/secret_room_test.js 204 50 -579                                   # выход из секретной комнаты
 ACT='[{"act":"goto","x":204,"y":50,"z":-579}]' node test/secret_room_test.js 216 71 -577   # вход снаружи
-ACT='[{"act":"swim","seconds":3},{"act":"back"}]' node test/secret_room_test.js 339 67 -772  # корабль: в воду и назад
+ACT='[{"act":"swim","seconds":3},{"act":"back"}]' node test/secret_room_test.js 331 67 -778  # корабль: в воду и назад (07.12: 0 из 2, лианы из воды)
+ACT='[{"act":"outside"}]' node test/secret_room_test.js 334 64 -778               # корабль: из трюма на палубу
 ACT='[{"act":"climb","dir":"up"}]' node test/secret_room_test.js 342 63 -781            # корабль: лианы у кормы на палубу
 BOAT=1 ACT='[{"act":"drive","x":360,"z":-850}]' node test/secret_room_test.js 360 63 -790  # лодка: 60 бл. по воде
 ```

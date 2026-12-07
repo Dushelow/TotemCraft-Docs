@@ -12,6 +12,9 @@ const NEAR_PORTALS = 400;    // порталы дальше от бота или
 const dkey = (dim) => (/nether|незер|ад/i.test(String(dim)) ? 'nether' : /the_end|^end$|энд|край/i.test(String(dim)) ? 'end' : 'overworld');
 const dimName = (k) => ({ nether: 'Незер', end: 'Энд', overworld: 'обычный мир' }[k]);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+/** Ярус Незера по высоте: 'крыша' над бедроком потолка или 'низ'; высота неизвестна - null (не мешает). */
+const ROOF_Y = 127;
+const layer = (p) => (p && typeof p.y === 'number' && isFinite(p.y) ? (p.y >= ROOF_Y ? 'крыша' : 'низ') : null);
 const conv = (p, from, to) => (from === to ? { x: Math.floor(p.x), y: p.y, z: Math.floor(p.z) }
   : from === 'overworld' && to === 'nether' ? { x: Math.floor(p.x / 8), y: p.y, z: Math.floor(p.z / 8) }
     : { x: Math.floor(p.x) * 8, y: p.y, z: Math.floor(p.z) * 8 });
@@ -94,6 +97,9 @@ class Travel {
 
   /** Длина пути в измерении: по тропам, если есть, иначе по прямой (с риском для Незера). */
   legLen(d, a, b) {
+    // крыша Незера (над бедроком, y 128+) и Незер под ней пешком не связаны: только порталом (25.11: вышел из портала
+    // на крышу, а план вёл к порталу хаба на 33 - не дошёл, сдался)
+    if (d === 'nether' && layer(a) && layer(b) && layer(a) !== layer(b)) return Infinity;
     const r = this.trails.route(d, a, b);
     if (r) return Math.hypot(r.points[0].x - a.x, r.points[0].z - a.z) + r.len + Math.hypot(r.points[r.points.length - 1].x - b.x, r.points[r.points.length - 1].z - b.z);
     return dist(a, b) * (d === 'nether' ? NETHER_RISK * 1.5 : 1.2);   // по незнакомому - дороже
@@ -150,6 +156,7 @@ class Travel {
     if (here === 'end' || there === 'end') return here === there ? this.direct(pos, dest, here) : { error: 'в Энд и из Энда пути не строю' };
     if (here === there) {
       const direct = this.direct(pos, dest, here);
+      if (here === 'nether' && layer(pos) && layer(dest) && layer(pos) !== layer(dest)) return { error: `ты ${layer(pos) === 'крыша' ? 'на крыше Незера, а цель под ней' : 'под крышей Незера, а цель на крыше'}: пешком туда не попасть, только через портал (выйти в обычный мир и зайти в другой портал)` };
       if (here === 'nether' || dist(pos, dest) < 200) return direct;
       // через Незер: портал рядом с ботом -> Незер -> портал рядом с целью
       let best = direct;
@@ -197,6 +204,7 @@ class Travel {
           text: `портал ${p.x} ${p.y} ${p.z} (${Math.round(dist(pos, p))} бл.) в ${dimName(there)}, оттуда ${Math.round(dist(e, dest))} бл. до цели` };
       }
     }
+    if (best && !isFinite(best.cost)) return { error: `${layer(pos) === 'крыша' ? 'я на крыше Незера' : 'я под крышей Незера'}, а знакомые порталы на другом ярусе - пешком к ним не попасть; покажите мне портал на моём ярусе` };
     return best || { error: `не знаю ни одного портала в ${dimName(here)} - покажите мне портал или проведите через него` };
   }
 
@@ -217,4 +225,4 @@ class Travel {
   }
 }
 
-module.exports = { Travel, Trails, dkey, conv };
+module.exports = { layer, Travel, Trails, dkey, conv };

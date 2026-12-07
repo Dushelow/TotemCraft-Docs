@@ -1187,10 +1187,23 @@ class TotemBot extends EventEmitter {
     this.log('путь: ' + plan.text);
     this.event('путь: ' + plan.text, false);
     const legTime = (d) => Math.max(120000, d / 3 * 1500);   // ~3 бл./с с запасом
-    for (const s of plan.steps) {
+    let steps = plan.steps.slice(), replans = 0;
+    while (steps.length) {
+      const s = steps.shift();
       this.check(tok);
       const d = Math.hypot(s.x - b.entity.position.x, s.z - b.entity.position.z);
-      if (s.do === 'portal') await this.portal(s, tok);
+      if (s.do === 'portal') {
+        await this.portal(s, tok);
+        // за порталом - заново от того места, куда вышла: выход бывает не там, где думала (крыша Незера вместо низа,
+        // другой портал рядом), а пара теперь запомнена (25.11: вышла на крышу и шла к порталу хаба внизу - не дойти)
+        if (steps.length && replans < 3) {
+          replans++;
+          const np = this.travel.plan(b.entity.position, b.game.dimension, dest);
+          if (np.error) throw new Error(np.error);
+          if (np.text !== plan.text) { this.log('путь заново за порталом: ' + np.text); plan = np; }
+          steps = np.steps.slice();
+        }
+      }
       else if (s.do === 'find_portal') {
         // Незер: метро сервера расходится от незерхаба (0 0) ветками по осям (23.11, владелец: «красная ветка до
         // -8125»). Знаю хаб и цель далеко почти по оси - через хаб и вдоль ветки, а не напрямик по незерраку
@@ -1453,12 +1466,26 @@ class TotemBot extends EventEmitter {
     const CL = /^(ladder|vine|scaffolding)$/;
     const me = b.entity.position.floored();
     // до 24 бл.: лестница бывает за дверью, в соседней комнате (23.11: «лестницы рядом не вижу», а она в 10 бл.)
-    const col = b.findBlocks({ matching: (bl) => CL.test(bl.name), maxDistance: 24, count: 400 })
+    const cols = b.findBlocks({ matching: (bl) => CL.test(bl.name), maxDistance: 24, count: 400 })
       .filter((p) => up ? Math.abs(p.y - me.y) <= 2 && p.y >= me.y - 1 && CL.test((b.blockAt(p.offset(0, 1, 0)) || {}).name || '') && CL.test((b.blockAt(p.offset(0, 2, 0)) || {}).name || '') : p.y < me.y && p.y >= me.y - 3)
       // есть цель - лестница, чей столб ближе к ней (23.11: полез по ближайшей - в автофермы, а в город вела другая)
-      .sort((u, v) => a.toward ? (Math.hypot(u.x - a.toward.x, u.z - a.toward.z) + u.distanceTo(me) * 0.5) - (Math.hypot(v.x - a.toward.x, v.z - a.toward.z) + v.distanceTo(me) * 0.5) : u.distanceTo(me) - v.distanceTo(me))[0];
+      .sort((u, v) => a.toward ? (Math.hypot(u.x - a.toward.x, u.z - a.toward.z) + u.distanceTo(me) * 0.5) - (Math.hypot(v.x - a.toward.x, v.z - a.toward.z) + v.distanceTo(me) * 0.5) : u.distanceTo(me) - v.distanceTo(me));
+    const goalOf = (c) => ({ isEnd: (n) => n.x === c.x && n.z === c.z && Math.abs(n.y - c.y) <= 2, heuristic: (n) => Math.abs(n.x - c.x) + Math.abs(n.z - c.z) + Math.abs(n.y - c.y) * 0.5, hasChanged: () => false, isValid: () => true });
+    // лучшая по направлению, но та, до которой есть путь: лианы снаружи корпуса ближе к цели, а из трюма к ним не
+    // пройти (07.12 корабль: «до лестницы не дошёл», рядом своя лестница). Стоит у столба - без проверки
+    let col = cols[0];
+    { const seen = new Set(); let n = 0;
+      for (const c of cols) {
+        const k = c.x + ',' + c.z; if (seen.has(k)) continue; seen.add(k);
+        if (Math.hypot(b.entity.position.x - c.x - 0.5, b.entity.position.z - c.z - 0.5) <= 1) { col = c; break; }
+        if (++n > 10) break;
+        const st = this.pathNow(goalOf(c), 200).status;
+        if (process.env.TB_DEBUG) this.log(`DBG столб ${c.x} ${c.y} ${c.z}: ${st}`);
+        if (st === 'success') { col = c; break; }
+      } }
     if (!col) return 'лестницы рядом не вижу (24 бл.)';
     const x = col.x, z = col.z;
+    if (process.env.TB_DEBUG) this.log(`DBG лестница ${col} я ${b.entity.position} к ${JSON.stringify(a.toward || null)}`);
     // встать в столб: снизу - в клетку лестницы на уровне ног, сверху - над ней
     // лестница рядом (до 4 бл.) - сразу напрямую бегом, без поиска пути: проход за плитой открыт на секунду (23.11:
     // постоял на плите полсекунды, пошёл искать путь - дверь закрылась перед носом)
@@ -1477,7 +1504,7 @@ class TotemBot extends EventEmitter {
     // цель - сам столб лестницы на любой высоте рядом (низ лестницы бывает над полом: стоять «внутри» на её высоте нельзя -
     // путь не строился, 23.11 стенд в копии мира)
     if (Math.hypot(b.entity.position.x - x - 0.5, b.entity.position.z - z - 0.5) > 0.6) {
-      const colGoal = { isEnd: (n) => n.x === x && n.z === z && Math.abs(n.y - col.y) <= 2, heuristic: (n) => Math.abs(n.x - x) + Math.abs(n.z - z) + Math.abs(n.y - col.y) * 0.5, hasChanged: () => false, isValid: () => true };
+      const colGoal = goalOf(col);
       try { await this.goto(colGoal, tok, 30000); } catch (e) { if (this.isCancel(e)) throw e; }
     }
     if (Math.hypot(b.entity.position.x - x - 0.5, b.entity.position.z - z - 0.5) > 1.5) { this.dumpArea('до лестницы не дошёл'); return `до лестницы у ${x} ${col.y} ${z} не дошёл`; }
@@ -1732,7 +1759,9 @@ class TotemBot extends EventEmitter {
         const k = b.blockAt(new Vec3(x, y, z)); if (!k) break;
         if (k.boundingBox === 'block' || /water|lava/.test(k.name)) {
           const s1 = b.blockAt(new Vec3(x, y + 1, z)), s2 = b.blockAt(new Vec3(x, y + 2, z));
-          if (k.boundingBox === 'block' && s1 && s2 && s1.boundingBox === 'empty' && s2.boundingBox === 'empty' && !/lava|fire|magma|cactus/.test(k.name)) cand.push(new Vec3(x, y + 1, z));
+          // открытый люк - стенка, а не пол (палуба корабля 07.12: «выход» над открытым люком в трюм)
+          const openTd = /_trapdoor$/.test(k.name) && String((k.getProperties() || {}).open) === 'true';
+          if (k.boundingBox === 'block' && !openTd && s1 && s2 && s1.boundingBox === 'empty' && s2.boundingBox === 'empty' && !/lava|fire|magma|cactus/.test(k.name)) cand.push(new Vec3(x, y + 1, z));
           break;
         }
       }
@@ -1754,6 +1783,9 @@ class TotemBot extends EventEmitter {
       if (sky(f0.x, f0.y, f0.z)) return `вышел наружу: ${f0.x} ${f0.y} ${f0.z}${done.length ? ' (' + done.join('; ') + ')' : ''}`;
       // к выходу: и частичный путь годится - ближе к поверхности
       const y0 = b.entity.position.y;
+      // ближние выходы - от того места, где стою сейчас (07.12 корабль: поднялся из трюма на палубу, а выходы считались
+      // от старта в трюме - полез по второй мачте до 94, хотя небо было в 2 бл.)
+      if (round) { const P = b.entity.position; cand.sort((u, v) => (Math.hypot(u.x + 0.5 - P.x, u.z + 0.5 - P.z) + Math.abs(u.y - P.y) * 0.5) - (Math.hypot(v.x + 0.5 - P.x, v.z + 0.5 - P.z) + Math.abs(v.y - P.y) * 0.5)); best = cand[0]; }
       // идти к месту, только если путь туда строится целиком (частичные пути к разным крышам давали рывки туда-сюда)
       let full = null;
       // путь назад через проход, который сейчас закроется (стена на поршнях), - не годится (23.11 игра: прошёл стену,
@@ -1765,13 +1797,18 @@ class TotemBot extends EventEmitter {
       // только что прошёл в проход (стена сзади закрылась) - к ближайшему выходу и по неполному пути: назад всё равно не
       // пустит, а стоять на месте - не выйти (23.11 стенд: прошёл стену и встал)
       if (!full && PS) full = cand.find((q) => q.distanceTo(b.entity.position) > 3) || null;
-      if (full) { try { await this.goto(new goals.GoalNear(full.x, full.y, full.z, 1), tok, 45000); } catch (e) { if (this.isCancel(e)) throw e; } }
+      if (process.env.TB_DEBUG) this.log(`DBG наружу: раунд ${round}, выход ${full || 'нет'}, первые ${cand.slice(0, 6).join(' ')}`);
+      if (full) { try { await this.goto(new goals.GoalNear(full.x, full.y, full.z, 1), tok, 45000); } catch (e) { if (this.isCancel(e)) throw e; if (process.env.TB_DEBUG) this.log('DBG наружу: ' + e.message); } }
       let f = b.entity.position.floored();
       if (sky(f.x, f.y, f.z)) return `вышел наружу: ${f.x} ${f.y} ${f.z}${done.length ? ' (' + done.join('; ') + ')' : ''}`;
       let moved = b.entity.position.y > y0 + 1.5;
       // выше по лестнице рядом
       if (!moved) {
-        try { const m = await this.climbLadder({ dir: 'up', toward: { x: best.x, z: best.z } }, tok); if (/поднялся/.test(m)) { done.push(m); moved = true; } } catch (e) { if (this.isCancel(e)) throw e; }
+        // небо рядом с лестницей выше - лезть только до него и сходить, а не до верха (07.12 корабль: из трюма по мачте
+        // до 86 под парусами, а в 2 бл. от лестницы на палубе небо открыто)
+        const near = cand.filter((q) => q.y > y0 + 1 && Math.hypot(q.x + 0.5 - b.entity.position.x, q.z + 0.5 - b.entity.position.z) <= 5);
+        const stopY = near.length ? Math.min(...near.map((q) => q.y)) : undefined;
+        try { const m = await this.climbLadder({ dir: 'up', toward: { x: best.x, z: best.z }, stopY }, tok); if (/поднялся/.test(m)) { done.push(m); moved = true; } } catch (e) { if (this.isCancel(e)) throw e; }
       }
       // кнопка, рычаг, плита у прохода
       if (!moved) {
