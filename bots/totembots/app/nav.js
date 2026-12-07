@@ -25,6 +25,67 @@ const BAD = /^(water|lava|fire|soul_fire|cobweb|bubble_column|sweet_berry_bush|p
 
 const { surfaceCost } = require('./surface');
 
+const CLIMBABLE = /^(ladder|vine|scaffolding|twisting_vines|twisting_vines_plant|weeping_vines|weeping_vines_plant|cave_vines|cave_vines_plant)$/;
+/**
+ * Свободное место в столбе (x, z) на высотах y0..y1 с учётом тонких стенок - лестница, створка открытого люка: середина
+ * и запас по каждой оси (сколько тело может отойти от середины и не задеть стенку). Открытый люк с одной стороны и
+ * лестница с другой оставляют 0,625 бл. при теле 0,6 - запас 1 см.
+ */
+function freeSpan(blockAt, x, z, y0, y1) {
+  let x0 = 0, x1 = 1, z0 = 0, z1 = 1;
+  for (let y = y0; y <= y1; y++) {
+    const b = blockAt(new Vec3(x, y, z));
+    if (!b || b.boundingBox !== 'block' || !b.shapes) continue;
+    for (const sh of b.shapes) {
+      if (sh[4] - sh[1] < 0.5) continue;   // плоское (закрытый люк, плита) - пол или потолок, не стенка
+      const w = sh[3] - sh[0], d = sh[5] - sh[2];
+      if (w <= 0.5 && d >= 0.99) { if (sh[0] <= 0.001) x0 = Math.max(x0, sh[3]); else if (sh[3] >= 0.999) x1 = Math.min(x1, sh[0]); }
+      else if (d <= 0.5 && w >= 0.99) { if (sh[2] <= 0.001) z0 = Math.max(z0, sh[5]); else if (sh[5] >= 0.999) z1 = Math.min(z1, sh[2]); }
+    }
+  }
+  return { cx: x + (x0 + x1) / 2, cz: z + (z0 + z1) / 2, sx: (x1 - x0 - 2 * HALF) / 2, sz: (z1 - z0 - 2 * HALF) / 2 };
+}
+/**
+ * Помощь в узком лазе по вертикали - одно правило для тела (nav-вниз) и для модели проверки (test/navlib.js):
+ * - вниз или вверх в тесном столбе: держать тело в середине свободного места (поправка скоростью до 0,06, как игрок
+ *   подруливает), иначе тело встаёт на ребро створки открытого люка (shaft_test «два люка», 06.12);
+ * - вверх, а клетка у ног не лестница (люк, повёрнутый не как лестница под ним, - по нему не лезут), под ногами
+ *   лестница: как игрок - прижаться к стене с лестницей, встать на её верх и прыгнуть до следующей.
+ * e - тело (position, velocity, onGround), m - клетка цели шага. Возвращает клавиши { forward, jump } или null.
+ */
+function shaftAssist(blockAt, e, m) {
+  const p = e.position, fy = Math.floor(p.y + EPS);
+  if (Math.abs(m.x + 0.5 - p.x) > 0.45 || Math.abs(m.z + 0.5 - p.z) > 0.45) return null;   // не над столбом цели
+  const up = m.y > p.y + 0.3, down = m.y < p.y - 0.3;
+  if (!up && !down) return null;
+  const nameAt = (y) => ((blockAt(new Vec3(m.x, y, m.z)) || {}).name || '');
+  // только лаз: не в воде (там гребок и нырок, 07.12: в канале у плиты секретной комнаты подруливание мешало нырнуть,
+  // вход 2 из 6) и в столбе есть лестница или люк
+  if (e.isInWater) return null;
+  let shaft = false; for (let y = Math.min(fy, m.y) - 1; y <= Math.max(fy, m.y) + 1 && !shaft; y++) { const n = nameAt(y); if (CLIMBABLE.test(n) || /_trapdoor$/.test(n)) shaft = true; }
+  if (!shaft) return null;
+  const ladderBelow = blockAt(new Vec3(m.x, fy - 1, m.z));
+  // только когда выше в этом столбе снова лестница (лезем к ней через люк), а не обычный шаг вверх с верха лестницы
+  let ladAbove = false; for (let y = fy + 1; y <= m.y; y++) if (CLIMBABLE.test(nameAt(y))) ladAbove = true;
+  if (up && ladAbove && !CLIMBABLE.test(nameAt(fy)) && ladderBelow && ladderBelow.name === 'ladder') {
+    const W = { north: [0, 1], south: [0, -1], east: [-1, 0], west: [1, 0] }[ladderBelow.getProperties().facing];
+    if (W) {
+      // к стене с лестницей: ступенька лестницы - 0,19 бл. у стены, тело должно её задеть, чтобы на неё встать
+      const tx = m.x + 0.5 + W[0] * 0.33, tz = m.z + 0.5 + W[1] * 0.33;
+      e.velocity.x = Math.max(-0.06, Math.min(0.06, (tx - p.x) * 0.6)); e.velocity.z = Math.max(-0.06, Math.min(0.06, (tz - p.z) * 0.6));
+      return { forward: false, jump: true };
+    }
+  }
+  const sp = freeSpan(blockAt, m.x, m.z, Math.min(fy, m.y) - 1, Math.max(fy, m.y) + 1);
+  // не тесно - как раньше. В пустом столбе запас 0,2 (1 - 0,6 тела, пополам); тесно - стенка забрала больше 0,1
+  // (07.12: порог стоял 0,25 - выше любого запаса, подруливание включалось на каждом шаге вверх-вниз)
+  if (sp.sx >= 0.1 && sp.sz >= 0.1) return null;
+  const ax = Math.max(0, sp.sx - 0.005), az = Math.max(0, sp.sz - 0.005);
+  if (Math.abs(p.x - sp.cx) > ax) e.velocity.x = Math.max(-0.06, Math.min(0.06, (sp.cx - p.x) * 0.6));
+  if (Math.abs(p.z - sp.cz) > az) e.velocity.z = Math.max(-0.06, Math.min(0.06, (sp.cz - p.z) * 0.6));
+  return { forward: false, jump: up };
+}
+
 function install(mv, bot) {
   // лианы - лестница, как в игре (в модуле пути строка с лианами закомментирована: по лианам на корабль не лез, 22.11)
   for (const n of ['vine', 'weeping_vines', 'weeping_vines_plant', 'twisting_vines', 'twisting_vines_plant', 'cave_vines', 'cave_vines_plant']) { const r = mv.bot.registry.blocksByName[n]; if (r) mv.climbables.add(r.id); }
@@ -617,7 +678,9 @@ function install(mv, bot) {
         break;
       }
       const landOk = (yy) => passable(cell(x, yy, z)) || (isHatch(cell(x, yy, z)) && cell(x, yy, z).b.getProperties().half === 'bottom');
-      if (land !== null && (ladder || y - land <= 3) && landOk(land) && passable(cell(x, land + 1, z))) {
+      // и правда вниз (land < y): иначе это «шаг вбок» в клетку с люком, а створка открытого люка стоит стеной - шёл в
+      // стену амбара из люков (house_test, 06.12)
+      if (land !== null && land < y && (ladder || y - land <= 3) && landOk(land) && passable(cell(x, land + 1, z))) {
         const m = new Move(x, land, z, node.remainingBlocks, 6 + (y - land) * 0.3, [], []);   // через люк - дороже лестниц и лиан: люки не теребить без нужды (23.11)
         m.opens = [{ x, y: ty, z, want: true }]; m.feet = land; m.cell = [x, z]; m.hatch = 'down';
         out.push(m);
@@ -632,10 +695,14 @@ function install(mv, bot) {
         const c = cell(x, y + h, z);
         if (isHatch(c)) {
           const yt = y + h;
-          if (openHatch(c)) continue;   // открытый - не преграда, лезть дальше
+          const isOpen = openHatch(c);
+          // открытый люк: лаз выше продолжается (лестница) - не преграда, лезть дальше; наверху лаза (над ним пусто) - выход
+          // вбок на пол, как у закрытого, только открывать нечего (shaft_test «открытый люк в лазе» вверх: путь до 62 и
+          // «пути нет», 06.12)
+          if (isOpen && ((cell(x, yt + 1, z).b && CLIMB.test(cell(x, yt + 1, z).b.name)) || (cell(x, yt + 2, z).b && CLIMB.test(cell(x, yt + 2, z).b.name)) || !passable(cell(x, yt + 1, z)))) continue;
           // над люком лаз продолжается (лестница или пусто в столбе) - открыть и лезть в него (23.11: три люка на разной
           // высоте - наверх «путь есть, а стою»)
-          if (passable(cell(x, yt + 1, z)) && ((cell(x, yt + 1, z).b && CLIMB.test(cell(x, yt + 1, z).b.name)) || (cell(x, yt + 2, z).b && CLIMB.test(cell(x, yt + 2, z).b.name)))) {
+          if (!isOpen && passable(cell(x, yt + 1, z)) && ((cell(x, yt + 1, z).b && CLIMB.test(cell(x, yt + 1, z).b.name)) || (cell(x, yt + 2, z).b && CLIMB.test(cell(x, yt + 2, z).b.name)))) {
             const m = new Move(x, yt + 1, z, node.remainingBlocks, 6 + h * 0.4, [], []);
             m.opens = [{ x, y: yt, z, want: true }]; m.feet = yt + 1; m.cell = [x, z]; m.hatch = 'up';
             out.push(m);
@@ -647,7 +714,7 @@ function install(mv, bot) {
             if (!fl.b || fl.b.boundingBox !== 'block' || isHatch(fl)) continue;
             if (!passable(cell(x + dx, yt + 1, z + dz)) || !passable(cell(x + dx, yt + 2, z + dz))) continue;
             const m = new Move(x + dx, yt + 1, z + dz, node.remainingBlocks, 6 + h * 0.4, [], []);
-            m.opens = [{ x, y: yt, z, want: true }]; m.feet = yt + 1; m.cell = [x + dx, z + dz]; m.hatch = 'up';
+            m.opens = isOpen ? [] : [{ x, y: yt, z, want: true }]; m.feet = yt + 1; m.cell = [x + dx, z + dz]; m.hatch = 'up';
             out.push(m);
           }
           break;
@@ -836,6 +903,8 @@ function install(mv, bot) {
       const path = bot._navPath, e = bot.entity;
       if (!path || !path.length || !e) return;
       const m = path[0], p = e.position;
+      // тесный лаз и люк поперёк лестницы - общее правило (shaftAssist выше)
+      { const a = shaftAssist((v) => bot.blockAt(v), e, m); if (a) { bot.setControlState('forward', a.forward); bot.setControlState('sprint', false); bot.setControlState('jump', a.jump); return; } }
       const fb = bot.blockAt(p), fbn = (fb || {}).name || '';
       // открытый люк над лестницей - в игре тоже лестница (по нему лезут дальше вверх)
       const onLadder = /^(ladder|vine|scaffolding)$/.test(fbn);
@@ -874,4 +943,4 @@ function install(mv, bot) {
   }
 }
 
-module.exports = { install };
+module.exports = { install, freeSpan, shaftAssist };

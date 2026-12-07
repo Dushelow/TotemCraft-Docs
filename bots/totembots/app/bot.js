@@ -799,7 +799,7 @@ class TotemBot extends EventEmitter {
       const gp = g && (g.entity ? g.entity.position : (g.x !== undefined ? new Vec3(g.x, g.y !== undefined ? g.y : p.y, g.z) : null));
       const fl = p.floored(), around = [];
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) around.push(`${dx},${dz}:${(b.blockAt(fl.offset(dx, 0, dz)) || {}).name}/${(b.blockAt(fl.offset(dx, 1, dz)) || {}).name}`);
-      this.log(`застрял: я ${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)}, цель ${g ? g.constructor.name : 'нет'}${gp ? ' до неё ' + gp.distanceTo(p).toFixed(1) : ''}, путь ${lp.status || '?'} ${(lp.path || []).slice(0, 3).map((n) => `${Math.floor(n.x)},${Math.floor(n.y)},${Math.floor(n.z)}`).join(' ')}, под ногами ${(b.blockAt(fl.offset(0, -1, 0)) || {}).name}, вокруг ${around.join(' ')}, земля ${b.entity.onGround}`);
+      this.log(`застрял: я ${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)}, цель ${g ? g.constructor.name : 'нет'}${gp ? ` ${Math.floor(gp.x)},${Math.floor(gp.y)},${Math.floor(gp.z)} до неё ` + gp.distanceTo(p).toFixed(1) : ''}, путь ${lp.status || '?'} ${(lp.path || []).slice(0, 3).map((n) => `${Math.floor(n.x)},${Math.floor(n.y)},${Math.floor(n.z)}`).join(' ')}, под ногами ${(b.blockAt(fl.offset(0, -1, 0)) || {}).name}, вокруг ${around.join(' ')}, земля ${b.entity.onGround}`);
     }
     this.log('застрял, пробую выбраться (' + this.stuck.tries + ')');
     if (this.stuck.tries >= 2) this.dumpArea('застрял');
@@ -1490,7 +1490,7 @@ class TotemBot extends EventEmitter {
       }
       return false;
     };
-    const t0 = Date.now(); let lastY = b.entity.position.y, bestY = lastY, still = Date.now(), opened = 0;
+    const t0 = Date.now(), yStart = b.entity.position.y; let lastY = b.entity.position.y, bestY = lastY, still = Date.now(), opened = 0;
     this._sideTried = false; this._sideAtY = null; this._hatchFlips = 0; this._ladPress = false;
     this.busyLook = true;
     try {
@@ -1624,7 +1624,34 @@ class TotemBot extends EventEmitter {
           }
           still = Date.now();
         }
-        else if (Date.now() - still > 4000) { this.dumpArea('застрял на лестнице'); return `застрял на лестнице на ${fy} (дальше не лезется: ${(b.blockAt(new Vec3(x, fy + (up ? 2 : -1), z)) || {}).name})`; }
+        else if (Date.now() - still > 4000) {
+          // Наверху этого столба выхода нет (корабль: лианы у борта упираются в перила из кафедр и люков) - обычной ходьбой
+          // к ближайшему полу выше: модуль пути видит соседние лианы и лестницы (обычная ходьба проходила, навык - нет)
+          if (up && !this._climbFallback && !b.entity.isInWater && bestY > yStart + 2) {
+            this._climbFallback = true;
+            try {
+              ctl('jump', false); ctl('forward', false);
+              const f0 = b.entity.position.floored(), C = [];
+              // уже стоит на полу выше начала (сошёл с верха лиан на палубу сам) - это и есть «наверху»
+              const onTop = () => b.entity.onGround && b.entity.position.y > yStart + 1.5 && !CL.test((b.blockAt(b.entity.position.floored()) || {}).name || '');
+              await sleep(300);
+              if (onTop()) { const g = b.entity.position; return (await this.afterClimb(tok)) + `поднялся до ${Math.floor(g.y)} и сошёл на пол ${Math.floor(g.x)} ${Math.floor(g.y)} ${Math.floor(g.z)}${opened ? `, открыл люков: ${opened}` : ''}`; }
+              for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) for (let dy = 1; dy <= 3; dy++) {
+                const q = f0.offset(dx, dy, dz), fl = b.blockAt(q.offset(0, -1, 0)), s1 = b.blockAt(q), s2 = b.blockAt(q.offset(0, 1, 0));
+                if (fl && fl.boundingBox === 'block' && !CL.test(fl.name) && roomy(s1) && roomy(s2) && !CL.test(s1.name)) C.push(q);
+              }
+              C.sort((u, v) => (v.y - u.y) * 0.5 + u.distanceTo(f0) - v.distanceTo(f0));
+              for (const q of C.slice(0, 8)) {
+                { const st = this.pathNow(new goals.GoalBlock(q.x, q.y, q.z), 300).status; if (process.env.TB_DEBUG) this.log(`DBG выход ${q} ${st} я ${b.entity.position}`); if (st !== 'success') continue; }
+                try { await this.goto(new goals.GoalBlock(q.x, q.y, q.z), tok, 20000); } catch (e) { if (this.isCancel(e)) throw e; }
+                const g = b.entity.position;
+                if ((g.y > f0.y + 0.5 && b.entity.onGround) || onTop()) return (await this.afterClimb(tok)) + `поднялся до ${Math.floor(g.y)}: наверху лестницы выхода не было, вышел соседним путём на ${Math.floor(g.x)} ${Math.floor(g.y)} ${Math.floor(g.z)}${opened ? `, открыл люков: ${opened}` : ''}`;
+                break;
+              }
+            } finally { this._climbFallback = false; }
+          }
+          this.dumpArea('застрял на лестнице'); return `застрял на лестнице на ${fy} (дальше не лезется: ${(b.blockAt(new Vec3(x, fy + (up ? 2 : -1), z)) || {}).name})`;
+        }
         await sleep(50);
       }
       return 'лез по лестнице минуту и не долез';

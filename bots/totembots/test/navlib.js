@@ -8,7 +8,7 @@ const { Movements, goals } = require(R + '/mineflayer-pathfinder');
 const AStar = require(R + '/mineflayer-pathfinder/lib/astar');
 const Move = require(R + '/mineflayer-pathfinder/lib/move');
 const { Physics, PlayerState } = require(R + '/prismarine-physics');
-const { install } = require(path.resolve(__dirname, '../app/nav.js'));
+const { install, shaftAssist } = require(path.resolve(__dirname, '../app/nav.js'));
 
 function world(build) {
   const w = new Map();
@@ -46,8 +46,11 @@ function walkTo(bot, ent, to) {
       const dx = to.x + 0.5 - e.position.x, dz = to.z + 0.5 - e.position.z;
       const onLad = /^(ladder|vine|twisting_vines|twisting_vines_plant|weeping_vines|weeping_vines_plant|cave_vines|cave_vines_plant)$/.test(bot.blockAt(e.position).name);
       if (Math.abs(dx) <= 0.3 && Math.abs(dz) <= 0.3 && onLad && Math.floor(e.position.y + 1e-3) === to.y) { ent.position = e.position; return true; }   // на лестнице тело висит, не стоит
+      // на низком блоке (грядка и тропинка 0,94, песок душ 0,88) ноги ниже клетки - это та же клетка, как считает модуль
+      // пути (house_test «поле с поливочной водой»: вышел на грядку, а проверка ждала высоту 65 ровно, 06.12)
+      const cellY = Math.floor(e.position.y + (e.onGround ? 0.13 : 1e-3));
       if (Math.abs(dx) <= 0.2 && Math.abs(dz) <= 0.2 && (e.onGround || (e.isInWater && Math.floor(e.position.y + 1e-3) === to.y))) {
-        if (Math.floor(e.position.y + 1e-3) === to.y) { ent.position = e.position; return true; }
+        if (cellY === to.y || Math.floor(e.position.y + 1e-3) === to.y) { ent.position = e.position; return true; }   // как модуль пути: и клетка блока, и над ним
         // над целью, но ещё на высоте прошлого шага (сходит с края) - идти дальше, как модуль пути (|dy| < 1)
       }
       e.yaw = Math.atan2(-dx, -dz);
@@ -57,7 +60,10 @@ function walkTo(bot, ent, to) {
       const climb = ladUp && to.y > e.position.y + 0.3, col = Math.abs(dx) < 0.45 && Math.abs(dz) < 0.45;   // как nav-вниз: вверх - прыжок
       const wetUp = e.isInWater && to.y > e.position.y + 0.3 && !col;   // как water.js: к гребню прыжком, с гребня - вперёд
       const crest = e.position.y - Math.floor(e.position.y) >= 0.45;
-      const st = new PlayerState(p, { forward: wetUp ? crest || !e.isCollidedHorizontally : climb ? !col : !down, back: false, left: false, right: false, jump: wetUp || climb || (jump && !down), sprint: false, sneak: false });
+      const ctl = { forward: wetUp ? crest || !e.isCollidedHorizontally : climb ? !col : !down, back: false, left: false, right: false, jump: wetUp || climb || (jump && !down), sprint: false, sneak: false };
+      const as = shaftAssist((v) => bot.blockAt(v), e, to);   // то же правило тесного лаза, что у тела (nav-вниз)
+      if (as) { ctl.forward = as.forward; ctl.jump = as.jump; }
+      const st = new PlayerState(p, ctl);
       physics.simulatePlayer(st, world); st.apply(p);
       if (/^(twisting_vines|twisting_vines_plant|weeping_vines|weeping_vines_plant|cave_vines|cave_vines_plant)$/.test(bot.blockAt(e.position).name) || (() => { const k = bot.blockAt(e.position), l = bot.blockAt(e.position.offset(0, -1, 0)); return /_trapdoor$/.test(k.name) && k.getProperties().open && l.name === 'ladder' && l.getProperties().facing === k.getProperties().facing; })()) { if (climb) e.velocity.y = Math.max(e.velocity.y, 0.2); else if (e.velocity.y < -0.15) e.velocity.y = -0.15; }   // как nav-лианы
     }

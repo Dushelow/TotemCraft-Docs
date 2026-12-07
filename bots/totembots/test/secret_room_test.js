@@ -34,9 +34,14 @@ const [SX, SY, SZ] = process.argv.length >= 5 ? process.argv.slice(2, 5).map(Num
   console.log('старт', tb.bot.entity.position.toString());
   let r;
   const ACT = process.env.ACT ? JSON.parse(process.env.ACT) : [{ act: 'outside' }];
+  const tRun = Date.now();
+  // лодка: скорость по секундам и частота тактов езды (сравнить с игроком: 8 бл./с на воде)
+  const spd = process.env.BOAT ? setInterval(() => { const v = tb.bot.vehicle; if (!v) return; const q = v.position, R = tb._ride || {}; if (spd.l) console.log(`  лодка ${((Date.now() - tRun) / 1000).toFixed(1)} с: ${Math.hypot(q.x - spd.l.x, q.z - spd.l.z).toFixed(2)} бл./с, тактов ${(R.n || 0) - (spd.n || 0)}`); spd.l = q.clone(); spd.n = R.n || 0; }, 1000) : null;
   try { r = await tb.run(ACT, 'тест', 'master'); } catch (e) { r = 'ошибка: ' + e.message; }
   if (tb._lastExit) console.log('СЛЕД:', tb._lastExit.pts.filter((q, i) => i % 3 === 0).map((q) => q.x.toFixed(1) + ',' + q.y.toFixed(1) + ',' + q.z.toFixed(1)).join(' '));
   if (process.env.BACK && tb._lastExit) { await sleep(2000); try { r += ' | назад: ' + (await tb.run([{ act: 'wait', seconds: 1 }], 'ждать', 'master'), await tb.walkBackRun()); } catch (e) { r += ' | назад ошибка: ' + e.message; } }
+  if (spd) clearInterval(spd);
+  console.log('время задания', ((Date.now() - tRun) / 1000).toFixed(1), 'с');
   const p = tb.bot.entity.position;
   console.log('ИТОГ:', r, '| стою', p.x.toFixed(1), p.y.toFixed(1), p.z.toFixed(1));
   tb.stop && tb.stop();

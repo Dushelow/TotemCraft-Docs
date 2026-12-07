@@ -203,14 +203,39 @@ class Vehicles {
   rideStart() {
     this.rideStop();
     const b = this.bot;
-    this._ride = { yawDeg: null, dRot: 0, vx: 0, vz: 0 };
-    this._rideTimer = setInterval(() => { try { this.rideTick(); } catch (e) { this.log('езда: ' + e.message); } }, 50);
+    this._ride = { yawDeg: null, dRot: 0, vx: 0, vz: 0, t0: Date.now(), done: 0 };
+    // Лодкой правит сам водитель: сервер рассылает её место всем (и нам), но с опозданием на пинг. Клиент игры такие
+    // поправки для своей лодки не берёт (isControlledByLocalInstance), берёт только отказ сервера (vehicle_move).
+    // Бот брал: каждые 0,15 с лодку откатывало назад, а курс - на старый (07.12 стенд: 6 бл./с вместо 8, руль вилял
+    // на ±30°). Слушатели ставим здесь, после mineflayer: они возвращают наше место и курс сразу после его записи
+    if (!b._tbBoatHold) {
+      b._tbBoatHold = true;
+      const hold = (pk) => {
+        const R = this._ride, v = b.vehicle;
+        if (!R || !R.own || !v || pk.entityId !== v.id) return;
+        // настоящий перенос (команда, портал) - больше 8 бл. от нашего места: принять
+        if (Math.hypot(v.position.x - R.own.x, v.position.z - R.own.z) > 8 || Math.abs(v.position.y - R.own.y) > 8) { R.own = v.position.clone(); R.yawDeg = 180 - (v.yaw || 0) * 180 / Math.PI; R.vx = R.vz = 0; return; }
+        v.position.set(R.own.x, R.own.y, R.own.z); if (R.yawDeg !== null) v.yaw = (180 - R.yawDeg) * Math.PI / 180;
+      };
+      for (const ev of ['sync_entity_position', 'entity_teleport', 'rel_entity_move', 'entity_move_look', 'entity_look']) b._client.on(ev, hold);
+      // отказ сервера («лодка двигалась неправильно») - встать, где сказал сервер
+      b._client.on('vehicle_move', (pk) => { const R = this._ride, v = b.vehicle; if (!R || !v) return; v.position.set(pk.x, pk.y, pk.z); R.own = v.position.clone(); R.vx = R.vz = 0; });
+    }
+    // такты по часам, а не по таймеру: setInterval(50) в Windows отстаёт (стенд: 18-19 тактов в секунду вместо 20,
+    // лодка на 5-10% медленнее игрока); отставшие такты догоняем, но не больше 3 за раз
+    this._rideTimer = setInterval(() => {
+      const R = this._ride; if (!R) return;
+      const due = Math.floor((Date.now() - R.t0) / 50);
+      if (due - R.done > 3) R.done = due - 3;
+      while (this._ride === R && R.done < due) { R.done++; try { this.rideTick(); } catch (e) { this.log('езда: ' + e.message); break; } }
+    }, 20);
     this.log('еду: ' + ((b.vehicle && b.vehicle.name) || 'что-то'));
   }
   rideStop() { if (this._rideTimer) clearInterval(this._rideTimer); this._rideTimer = null; this._ride = null; }
   rideTick() {
     const b = this.bot, v = b && b.vehicle, R = this._ride;
     if (!b || !v || !R) { this.rideStop(); return; }
+    R.n = (R.n || 0) + 1;
     const c = (k) => !!b.getControlState(k);
     const ps = v.passengers || [];
     const driver = /boat|raft/.test(v.name || '') && (!ps.length || ps[0] === b.entity);
@@ -252,6 +277,7 @@ class Vehicles {
         else { R.vy = 0; const t = topOf(p.y - 0.05); if (t > p.y - 0.06 && t <= p.y + 0.01) p.y = t; }
       }
       v.yaw = (180 - R.yawDeg) * Math.PI / 180;
+      R.own = p.clone();
       b._client.write('vehicle_move', { x: p.x, y: p.y, z: p.z, yaw: R.yawDeg, pitch: 0, onGround: R.vy === 0 && !/water/.test(((b.blockAt(new V(Math.floor(p.x), Math.floor(p.y - 0.05), Math.floor(p.z))) || {}).name) || '') });
       try { b._client.write('steer_boat', { leftPaddle: c('forward') || c('right'), rightPaddle: c('forward') || c('left') }); } catch {}
     }
@@ -322,7 +348,11 @@ class Vehicles {
         // курс лодки считаем сами (rideTick): ошибка за 2 с выросла - поворачиваем в другую сторону (страховка знака)
         // курс лодки считаем сами (rideTick), знак поворота известен - без «переворотов», от них лодка петляла и тормозила
         if (!boat && Date.now() - errAt > 2000) { if (lastErr !== null && Math.abs(err) > Math.abs(lastErr) + 0.2) flip = -flip; lastErr = err; errAt = Date.now(); }
-        const turn = boat && Math.abs(err) > 0.25 ? Math.sign(err) * flip : 0;
+        // руль с упреждением: лодка докручивает по инерции ещё ~9 своих поворотов за такт (трение 0,9) - считаем, куда
+        // встанет нос, если отпустить сейчас (07.12: без этого перекручивал и вилял на ±30°, теряя скорость)
+        const coast = boat && this._ride ? this._ride.dRot * 9 * Math.PI / 180 : 0;
+        const errEff = err + coast;
+        const turn = boat && Math.abs(errEff) > 0.06 ? Math.sign(errEff) * flip : 0;
         // у цели - отпустить «вперёд» заранее: лодка катится по инерции ~3-4 бл. (22.11: плыл, пока не упрётся в борт);
         // упёрлись у цели - приплыли
         if (boat && d < 10 && this._ride && this._ride.blockedAt) break;
@@ -334,7 +364,7 @@ class Vehicles {
         b.setControlState('right', turn < 0);
         // лодку и лошадь ведёт rideTick по клавишам и взгляду (mechanics.js horseTick); прочее - по-старому
         if (!boat && !/horse|donkey|mule|camel|^pig$|strider|llama/.test(b.vehicle.name || '')) { try { b.moveVehicle(turn, go ? 1 : 0); } catch {} }
-        await sleep(100);
+        await sleep(50);   // руль каждый такт лодки
       }
     } finally { b.clearControlStates(); try { b.moveVehicle(0, 0); } catch {} this.busyLook = false; }
     const v = b.vehicle ? b.vehicle.position : b.entity.position;
