@@ -135,7 +135,10 @@ async function loginViaChrome(profileDir, onStatus, siteId = 'qwen', opts = {}) 
     const pf = path.join(profileDir, 'Default', 'Preferences');
     fs.mkdirSync(path.dirname(pf), { recursive: true });
     let p = {}; try { p = JSON.parse(fs.readFileSync(pf, 'utf8')); } catch {}
-    p.signin = { ...(p.signin || {}), allowed: false };
+    // 07.12: одного allowed мало. Chrome (проверено на 158.0.8127.108) при каждом запуске перезаписывает
+    // signin.allowed значением signin.allowed_on_next_startup, а оно по умолчанию true: запрет слетал и после входа
+    // через Google всплывали «Sign in to Chrome?» и «Make Chrome your own». Ставим оба ключа.
+    p.signin = { ...(p.signin || {}), allowed: false, allowed_on_next_startup: false };
     p.credentials_enable_service = false;
     p.profile = { ...(p.profile || {}), password_manager_enabled: false };
     fs.writeFileSync(pf, JSON.stringify(p));
