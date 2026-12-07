@@ -591,7 +591,7 @@ class TotemBot extends EventEmitter {
       // толчок на берег, и каждый тянул своё). Порядок: воздух -> путь -> держаться на воде. Толчок на берег - только
       // когда swim.js сам ведёт к берегу (shoreNode)
       { const sw = require('./swim'); sw.swimPhysics(this);
-        this._waterBy = sw.airTick(this) ? 'воздух' : sw.swimTick(this) ? (this.shoreNode ? 'к берегу' : 'плыву') : sw.floatTick(this) ? 'на плаву' : '';
+        this._waterBy = sw.airTick(this) ? 'воздух' : this._climbing ? 'лезу' : sw.swimTick(this) ? (this.shoreNode ? 'к берегу' : 'плыву') : sw.floatTick(this) ? 'на плаву' : '';
         if (this._waterBy === 'к берегу') this.waterExitTick();
         // «прыжок в очереди» mineflayer: модуль пути жмёт прыжок в воде каждый такт, а флаг очереди в воде сам не
         // сбрасывается - тело всплывало и подпрыгивало, хотя клавиша отпущена (стенд 26.3, 22.11: не нырял за хозяином)
@@ -1458,6 +1458,13 @@ class TotemBot extends EventEmitter {
    * (вниз), закрытые деревянные люки на пути открывать, наверху - шаг на пол рядом.
    */
   async climbLadder(a, tok) {
+    // пока лезет - плавание не вмешивается: «поплавок» (swim.js floatTick) каждый такт отпускал прыжок и «вперёд», и
+    // из воды за лианы над водой бот цеплялся через раз (07.12 корабль, журнал клавиш: прыжок то есть, то нет)
+    this._climbing = (this._climbing || 0) + 1;
+    try { return await this.climbLadderInner(a, tok); } finally { this._climbing--; }
+  }
+
+  async climbLadderInner(a, tok) {
     const b = this.bot, up = !/^(down|вниз)$/i.test(String(a.dir || ''));
     // «лезь ко мне»: хозяин рядом выше - лезть до его высоты и сойти вбок, а не до верха мачты (23.11)
     if (up && a.stopY === undefined) { const own = (this.opts.masters || []).map((n) => this.player(n)).find((e) => e && e.position.distanceTo(b.entity.position) < 32 && e.position.y > b.entity.position.y + 1.5); if (own) a = { ...a, stopY: Math.floor(own.position.y + 0.01) }; }
@@ -1473,8 +1480,8 @@ class TotemBot extends EventEmitter {
     const goalOf = (c) => ({ isEnd: (n) => n.x === c.x && n.z === c.z && Math.abs(n.y - c.y) <= 2, heuristic: (n) => Math.abs(n.x - c.x) + Math.abs(n.z - c.z) + Math.abs(n.y - c.y) * 0.5, hasChanged: () => false, isValid: () => true });
     // лучшая по направлению, но та, до которой есть путь: лианы снаружи корпуса ближе к цели, а из трюма к ним не
     // пройти (07.12 корабль: «до лестницы не дошёл», рядом своя лестница). Стоит у столба - без проверки
-    let col = cols[0];
-    { const seen = new Set(); let n = 0;
+    let col = a._col || cols[0];
+    if (!a._col) { const seen = new Set(); let n = 0;
       for (const c of cols) {
         const k = c.x + ',' + c.z; if (seen.has(k)) continue; seen.add(k);
         if (Math.hypot(b.entity.position.x - c.x - 0.5, b.entity.position.z - c.z - 0.5) <= 1) { col = c; break; }
@@ -1496,7 +1503,7 @@ class TotemBot extends EventEmitter {
         while (Date.now() - t1 < 2500 && Math.hypot(b.entity.position.x - x - 0.5, b.entity.position.z - z - 0.5) > 0.35) {
           this.check(tok);
           await b.lookAt(new Vec3(x + 0.5, b.entity.position.y + 1.6, z + 0.5), true);
-          ctl0('forward', true); ctl0('sprint', true);   // без прыжков: у двери задевал косяк и скакал (23.11)
+          ctl0('forward', true); ctl0('sprint', Math.hypot(b.entity.position.x - x - 0.5, b.entity.position.z - z - 0.5) > 1.2);   // без прыжков: у двери задевал косяк и скакал (23.11); у столба - шагом, иначе проскакивал
           await sleep(50);
         }
       } finally { ctl0('forward', false); ctl0('sprint', false); ctl0('jump', false); }
@@ -1517,6 +1524,24 @@ class TotemBot extends EventEmitter {
       }
       return false;
     };
+    // выход наискосок вниз-вбок с верха столба (cx, cz) при ногах на feetY: пол в соседней по диагонали клетке не выше
+    // ног и не ниже 1,3 - шагнуть без прыжка через свободный угол (как игрок: с верха лиан, где прямо перила выше
+    // прыжка, - на низкий люк сбоку). 07.12 корабль, новая копия: лианы 340-342 −772 до 68, прямо над ними бревно и
+    // полублок (69,5 - с лиан не допрыгнуть), а у 339 −773 закрытый люк на 68 (верх 68,19)
+    const diagExit = (cx, cz, feetY) => {
+      const fyv = Math.floor(feetY + 0.01), topOf = (k) => k.position.y + Math.max(...(k.shapes && k.shapes.length ? k.shapes.map((q) => q[4]) : [1]));
+      const free = (qx, qz, y0, y1) => { for (let yy = y0; yy <= y1; yy++) if (!roomy(b.blockAt(new Vec3(qx, yy, qz)))) return false; return true; };
+      for (const [ax, az] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        let t = null;
+        for (let yy = fyv; yy >= fyv - 2 && t === null; yy--) { const k = b.blockAt(new Vec3(cx + ax, yy, cz + az)); if (k && k.boundingBox === 'block' && !CL.test(k.name)) t = topOf(k); else if (!roomy(k)) break; }
+        if (t === null || t > feetY + 0.1 || t < feetY - 1.3) continue;
+        const fy0 = Math.floor(t + 1e-3), head = Math.floor(Math.max(feetY, t) + 1.8);
+        if (!free(cx + ax, cz + az, Math.ceil(t - 1e-3), head)) continue;
+        const cornerA = free(cx + ax, cz, fy0, head), cornerB = free(cx, cz + az, fy0, head);
+        if (cornerA || cornerB) return { ax, az, t, fy0, cornerA };
+      }
+      return null;
+    };
     const t0 = Date.now(), yStart = b.entity.position.y; let lastY = b.entity.position.y, bestY = lastY, still = Date.now(), opened = 0;
     this._sideTried = false; this._sideAtY = null; this._hatchFlips = 0; this._ladPress = false;
     this.busyLook = true;
@@ -1529,7 +1554,10 @@ class TotemBot extends EventEmitter {
         // каждый такт (23.11: «дёргался как читер» - взгляд и «вперёд» переключались 20 раз в секунду)
         const dc = Math.hypot(x + 0.5 - p.x, z + 0.5 - p.z);
         if (dc > 0.2 && !this._ladFix) this._ladFix = true;   // 0,2: сдвинутому на 0,2 створка открытого люка бьёт по голове (застревал на 66)
-        if (this._ladFix && dc < 0.08) { this._ladFix = false; ctl('forward', false); }
+        // отпустить заранее: по инерции тело проходит ещё 0,1-0,2, а на стене лиан в 1 столб шириной перелёт - срыв
+        // (07.12 корабль: перелезал на соседний столб, проскочил середину на 0,6 и упал в воду)
+        const vin = b.entity.velocity, toC = (x + 0.5 - p.x) * vin.x + (z + 0.5 - p.z) * vin.z;
+        if (this._ladFix && (dc < 0.15 || (dc < 0.35 && toC > 0))) { this._ladFix = false; ctl('forward', false); }
         if (this._ladFix) { if (Date.now() - (this._ladLook || 0) > 300) { this._ladLook = Date.now(); await b.lookAt(new Vec3(x + 0.5, p.y + 1.6, z + 0.5), true); } ctl('forward', true); }
         else if (up && b.entity.isInWater) {
           // вверх из воды - прижаться к стене, на которой лестница или лианы (как игрок: из воды так выталкивает на лианы, по
@@ -1541,6 +1569,10 @@ class TotemBot extends EventEmitter {
             const pr = k.getProperties ? k.getProperties() : {};
             if (k.name === 'ladder') W = { north: [0, 1], south: [0, -1], east: [-1, 0], west: [1, 0] }[pr.facing];
             else { const d = [['north', 0, -1], ['south', 0, 1], ['east', 1, 0], ['west', -1, 0]].find(([n]) => pr[n] === true || pr[n] === 'true'); if (d) W = [d[1], d[2]]; }
+            // лианы держатся и за лианы сверху: стены рядом может не быть (07.12 корабль: лианы в 1 бл. от борта, между
+            // ними воздух - «к стене» уводило с лиан в воздух, и бот падал в воду с 64-65 раз за разом). Стены нет -
+            // лезть прыжком посередине столба, как игрок по свисающим лианам
+            if (W) { const s = b.blockAt(new Vec3(x + W[0], yy, z + W[1])); if (!s || s.boundingBox !== 'block') W = null; }
             if (W) break;
           }
           if (W) {
@@ -1548,6 +1580,7 @@ class TotemBot extends EventEmitter {
             ctl('forward', true);
           }
         }
+        if (process.env.TB_DEBUG && Date.now() - (this._cld || 0) > 250) { this._cld = Date.now(); this.log(`DBG лезу ${x} ${z}: ${p.x.toFixed(2)} ${p.y.toFixed(2)} ${p.z.toFixed(2)} v ${b.entity.velocity.y.toFixed(2)} ${b.entity.isInWater ? 'вода ' : ''}${['forward', 'jump', 'sprint'].filter((k) => b.getControlState(k)).join('+')}${this._ladFix ? ' к середине' : ''}`); }
         const fy = Math.floor(p.y + 0.01);
         // подъём встал (0,25 с) на лестнице - прижаться к стене с лестницей, как игрок: «вперёд» в лестницу. Створка
         // открытого люка над столбом оставляет щель в 2-3 см у самой лестницы; держась в 0,1 от середины, бот упирался
@@ -1629,6 +1662,41 @@ class TotemBot extends EventEmitter {
               ctl('forward', false); ctl('jump', false);
               const q = b.entity.position;
               if (Math.floor(q.x) !== x || Math.floor(q.z) !== z) return (await this.afterClimb(tok)) + `поднялся по лестнице и вышел на ${Math.floor(q.x)} ${Math.floor(q.y)} ${Math.floor(q.z)}${opened ? `, открыл люков: ${opened}` : ''}`;
+            }
+          }
+          // наискосок вниз-вбок: пол в соседней по диагонали клетке не выше ног - шагнуть без прыжка, через свободный угол
+          // (как игрок: с верха лиан, где прямо перила выше прыжка, - на низкий люк сбоку). 07.12 корабль, новая копия:
+          // лианы 340-342 −772 до 68, прямо над ними бревно и полублок (69,5 - с лиан не допрыгнуть), а у 339 −773
+          // закрытый люк на 68 (верх 68,19) - ниже ног
+          {
+            const P = b.entity.position, ex = diagExit(x, z, P.y);
+            if (ex) {
+              const { ax, az, t, fy0, cornerA } = ex;
+              this.log(`наверх не лезется - схожу наискосок на ${x + ax} ${fy0} ${z + az} (пол ${t.toFixed(2)}, ноги ${P.y.toFixed(2)})`);
+              // сначала в свободный угол (ось, где не стена), потом к цели: прямо по диагонали тело задевает угол стены
+              const c = cornerA ? [x + ax + 0.5, z + 0.5 + az * 0.2] : [x + 0.5 + ax * 0.2, z + az + 0.5];
+              ctl('jump', false); ctl('forward', true); ctl('sprint', false);
+              const t1 = Date.now(); let leg = 0;
+              while (Date.now() - t1 < 2500) {
+                const q = b.entity.position;
+                if (leg === 0 && (cornerA ? Math.abs(q.x - (x + ax + 0.5)) < 0.45 : Math.abs(q.z - (z + az + 0.5)) < 0.45)) leg = 1;
+                await b.lookAt(new Vec3(leg ? x + ax + 0.5 : c[0], q.y + 1.6, leg ? z + az + 0.5 : c[1]), true);
+                await sleep(50);
+                if (b.entity.onGround && Math.floor(q.x) === x + ax && Math.floor(q.z) === z + az) break;
+              }
+              ctl('forward', false);
+              const q = b.entity.position;
+              if (b.entity.onGround && Math.floor(q.x) === x + ax && Math.floor(q.z) === z + az) return (await this.afterClimb(tok)) + `поднялся по лестнице и сошёл наискосок на ${Math.floor(q.x)} ${Math.floor(q.y)} ${Math.floor(q.z)}${opened ? `, открыл люков: ${opened}` : ''}`;
+            } else if ((a._hop || 0) < 2) {
+              // у этого столба выхода нет, а у соседнего столба тех же лиан (стена лиан) - есть: перелезть туда и
+              // подняться по нему (07.12 корабль: лез по 341, низкий люк наискосок только от 340)
+              for (const [ax, az] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                const k = b.blockAt(new Vec3(x + ax, fy - 1, z + az)); if (!k || !CL.test(k.name)) continue;
+                if (!diagExit(x + ax, z + az, P.y)) continue;
+                this.log(`наверх не лезется - у соседнего столба ${x + ax} ${z + az} есть выход наискосок, перелезаю`);
+                ctl('jump', false); ctl('forward', false);
+                return await this.climbLadder({ ...a, _col: new Vec3(x + ax, fy - 1, z + az), _hop: (a._hop || 0) + 1 }, tok);
+              }
             }
           }
           for (const dy of [0, 1, -1]) for (const [ax, az] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -1948,6 +2016,9 @@ class TotemBot extends EventEmitter {
     try {
       for (let i = i0; i < P.length; i++) {
         const t = P[i];
+        // в воде точки следа под водой не нужны: нырял, падая с борта, - обратно на глубину 3 бл. не плыть, а сразу к
+        // первой точке следа над водой (07.12: «застрял» у точки на 59, всплывал и снова тянулся вниз)
+        if (b.entity.isInWater) { const wet = (p) => /water|kelp|seagrass/.test((b.blockAt(p) || {}).name || ''); if (wet(t)) { let j = i; while (j < P.length - 1 && wet(P[j])) j++; if (j > i) { i = j - 1; continue; } } }
         // есть цель и до неё уже есть путь - дальше прямо, а не шаг в шаг: на следе бывают крюки (выходя, поднялся к другой
         // кнопке и вернулся; обратно лез на ту же лестницу и застревал, испытание входа 06.12)
         if (opts.target && (i - i0) % 4 === 0 && this.pathNow(opts.target, 300).status === 'success') { if (!opts.quiet) this.log('до цели есть путь - дальше прямо, не следом'); break; }
@@ -1969,6 +2040,27 @@ class TotemBot extends EventEmitter {
           const dd = q.distanceTo(t); if (dd < best - 0.15) { best = dd; bestAt = Date.now(); }
           if (Date.now() - bestAt > 1000) {
             for (const k of ['forward', 'sprint', 'jump', 'sneak']) ctl(k, false);
+            // точка выше на 2+, а я в воде или на лестнице: сюда спрыгнул или упал, по воздуху следом наверх не пройти.
+            // Первая точка следа впереди, где стоял на опоре, - к ней обычной ходьбой, не дошёл - вверх по лианам или
+            // лестнице к её высоте (07.12: прыгнул с борта корабля, обратно висел в воде под бортом)
+            if ((b.entity.isInWater || /ladder|vine/.test((b.blockAt(q) || {}).name || '')) && t.y > q.y + 1.5) {
+              const firm = (p) => { const f = b.blockAt(new Vec3(p.x, p.y, p.z)), u = b.blockAt(new Vec3(p.x, p.y - 0.3, p.z)); if (!f || /water|lava/.test(f.name) || !u || u.boundingBox !== 'block' || /water|lava/.test(u.name)) return false;
+                const top = u.position.y + Math.max(0, ...(u.shapes || []).map((sh) => sh[4])); return Math.abs(p.y - top) < 0.15; };   // стоял на нём, а не летел мимо
+              let j = i; while (j < P.length - 1 && !firm(P[j])) j++;
+              const s = P[j];
+              this.log(`назад: след уходит вверх по воздуху (${Math.floor(t.y)}), иду к точке на опоре ${Math.floor(s.x)} ${Math.floor(s.y)} ${Math.floor(s.z)}`);
+              // из воды сначала по лианам или лестнице, если они есть рядом: обычная ходьба в воде под бортом плавает
+              // минутами под корпусом (07.12: 115 с «застрял» под кораблём, лианы в 15 бл.)
+              const climb = async () => { const m = await this.climbLadder({ dir: 'up', toward: { x: s.x, z: s.z }, stopY: s.y }, tok).catch((e) => { if (this.isCancel(e)) throw e; return ''; }); this.log('назад: по лестнице к следу - ' + m); };
+              const there = () => { const g = b.entity.position; return g.y > s.y - 1.2 && g.distanceTo(s) < 3; };
+              if (b.entity.isInWater && b.findBlocks({ matching: (bl) => /^(ladder|vine|scaffolding)$/.test(bl.name), maxDistance: 24, count: 1 }).length) await climb();
+              for (let k = 0; k < 2 && !there(); k++) {
+                try { await this.goto(new goals.GoalNear(s.x, s.y, s.z, 1), tok, 20000); } catch (e) { if (this.isCancel(e)) throw e; }
+                if (there()) break;
+                await climb();
+              }
+              i = j; break;
+            }
             try { await this.goto(new goals.GoalNear(t.x, t.y, t.z, 0.6), tok, 8000); } catch (e) { if (this.isCancel(e)) throw e; }
             break;
           }
@@ -1976,7 +2068,8 @@ class TotemBot extends EventEmitter {
           await b.lookAt(new Vec3(t.x, t.y + 1.5, t.z), true);
           const near = Math.hypot(t.x - q.x, t.z - q.z) < 0.35;
           const wet = b.entity.isInWater;
-          ctl('forward', !near); ctl('sprint', !lad);   // в воде тоже бегом: против течения у стены иначе стоит ctl('jump', (t.y > q.y + 0.4) || (wet && t.y > q.y - 0.1)); ctl('sneak', false);   // в воде ниже - просто без прыжка (присед своя физика в воде не знает)
+          ctl('forward', !near); ctl('sprint', !lad);   // в воде тоже бегом: против течения у стены иначе стоит
+          ctl('jump', (t.y > q.y + 0.4) || (wet && t.y > q.y - 0.1)); ctl('sneak', false);   // в воде ниже - просто без прыжка (присед своя физика в воде не знает)
           await sleep(50);
         }
         if (process.env.TB_DEBUG_BACK) { const q = b.entity.position; this.log(`назад: точка ${i} ${t.x.toFixed(1)} ${t.y.toFixed(1)} ${t.z.toFixed(1)} - я ${q.x.toFixed(1)} ${q.y.toFixed(1)} ${q.z.toFixed(1)}${b.entity.isInWater ? ' вода' : ''}`); }

@@ -57,7 +57,7 @@ Essentials), смотреть `minecraft:execute if data block` (список `d
 ```bash
 node test/secret_room_test.js 204 50 -579                                   # выход из секретной комнаты
 ACT='[{"act":"goto","x":204,"y":50,"z":-579}]' node test/secret_room_test.js 216 71 -577   # вход снаружи
-ACT='[{"act":"swim","seconds":3},{"act":"back"}]' node test/secret_room_test.js 331 67 -778  # корабль: в воду и назад (07.12: 0 из 2, лианы из воды)
+ACT='[{"act":"swim","seconds":3},{"act":"back"}]' node test/secret_room_test.js 331 67 -779  # корабль: с палубы в воду и назад (07.12: 6 из 6; -778 - это трюм)
 ACT='[{"act":"outside"}]' node test/secret_room_test.js 334 64 -778               # корабль: из трюма на палубу
 ACT='[{"act":"climb","dir":"up"}]' node test/secret_room_test.js 342 63 -781            # корабль: лианы у кормы на палубу
 BOAT=1 ACT='[{"act":"drive","x":360,"z":-850}]' node test/secret_room_test.js 360 63 -790  # лодка: 60 бл. по воде
