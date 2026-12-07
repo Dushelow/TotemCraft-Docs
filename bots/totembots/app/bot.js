@@ -1528,12 +1528,15 @@ class TotemBot extends EventEmitter {
     // ног и не ниже 1,3 - шагнуть без прыжка через свободный угол (как игрок: с верха лиан, где прямо перила выше
     // прыжка, - на низкий люк сбоку). 07.12 корабль, новая копия: лианы 340-342 −772 до 68, прямо над ними бревно и
     // полублок (69,5 - с лиан не допрыгнуть), а у 339 −773 закрытый люк на 68 (верх 68,19)
+    // открытый люк - тонкая стенка у края клетки, не пол: встать на него нельзя (08.12 корма: «выход сбоку» на открытый
+    // люк 339 67 -782 - и падение в воду)
+    const openTd = (k) => k && /_trapdoor$/.test(k.name) && String((k.getProperties ? k.getProperties() : {}).open) === 'true';
     const diagExit = (cx, cz, feetY) => {
       const fyv = Math.floor(feetY + 0.01), topOf = (k) => k.position.y + Math.max(...(k.shapes && k.shapes.length ? k.shapes.map((q) => q[4]) : [1]));
       const free = (qx, qz, y0, y1) => { for (let yy = y0; yy <= y1; yy++) if (!roomy(b.blockAt(new Vec3(qx, yy, qz)))) return false; return true; };
       for (const [ax, az] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
         let t = null;
-        for (let yy = fyv; yy >= fyv - 2 && t === null; yy--) { const k = b.blockAt(new Vec3(cx + ax, yy, cz + az)); if (k && k.boundingBox === 'block' && !CL.test(k.name)) t = topOf(k); else if (!roomy(k)) break; }
+        for (let yy = fyv; yy >= fyv - 2 && t === null; yy--) { const k = b.blockAt(new Vec3(cx + ax, yy, cz + az)); if (k && k.boundingBox === 'block' && !CL.test(k.name) && !openTd(k)) t = topOf(k); else if (!roomy(k)) break; }
         if (t === null || t > feetY + 0.1 || t < feetY - 1.3) continue;
         const fy0 = Math.floor(t + 1e-3), head = Math.floor(Math.max(feetY, t) + 1.8);
         if (!free(cx + ax, cz + az, Math.ceil(t - 1e-3), head)) continue;
@@ -1677,16 +1680,18 @@ class TotemBot extends EventEmitter {
               const c = cornerA ? [x + ax + 0.5, z + 0.5 + az * 0.2] : [x + 0.5 + ax * 0.2, z + az + 0.5];
               ctl('jump', false); ctl('forward', true); ctl('sprint', false);
               const t1 = Date.now(); let leg = 0;
-              while (Date.now() - t1 < 2500) {
+              // встал на пол цели - стоп сразу: позиция берётся свежая (тело заменяет её каждый такт), иначе бот
+              // проходил клетку насквозь, ходил туда-сюда 2,5 с и считал выход неудачным (08.12 корма: стоял на люке 339)
+              const onT = () => { const q = b.entity.position; return b.entity.onGround && Math.floor(q.x) === x + ax && Math.floor(q.z) === z + az && Math.abs(q.y - t) < 0.3; };
+              while (Date.now() - t1 < 2500 && !onT()) {
                 const q = b.entity.position;
                 if (leg === 0 && (cornerA ? Math.abs(q.x - (x + ax + 0.5)) < 0.45 : Math.abs(q.z - (z + az + 0.5)) < 0.45)) leg = 1;
                 await b.lookAt(new Vec3(leg ? x + ax + 0.5 : c[0], q.y + 1.6, leg ? z + az + 0.5 : c[1]), true);
                 await sleep(50);
-                if (b.entity.onGround && Math.floor(q.x) === x + ax && Math.floor(q.z) === z + az) break;
               }
               ctl('forward', false);
               const q = b.entity.position;
-              if (b.entity.onGround && Math.floor(q.x) === x + ax && Math.floor(q.z) === z + az) return (await this.afterClimb(tok)) + `поднялся по лестнице и сошёл наискосок на ${Math.floor(q.x)} ${Math.floor(q.y)} ${Math.floor(q.z)}${opened ? `, открыл люков: ${opened}` : ''}`;
+              if (onT()) return (await this.afterClimb(tok)) + `поднялся по лестнице и сошёл наискосок на ${Math.floor(q.x)} ${Math.floor(q.y)} ${Math.floor(q.z)}${opened ? `, открыл люков: ${opened}` : ''}`;
             } else if ((a._hop || 0) < 2) {
               // у этого столба выхода нет, а у соседнего столба тех же лиан (стена лиан) - есть: перелезть туда и
               // подняться по нему (07.12 корабль: лез по 341, низкий люк наискосок только от 340)
@@ -1701,7 +1706,7 @@ class TotemBot extends EventEmitter {
           }
           for (const dy of [0, 1, -1]) for (const [ax, az] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
             const fl = b.blockAt(new Vec3(x + ax, fy + dy, z + az)), s1 = b.blockAt(new Vec3(x + ax, fy + dy + 1, z + az)), s2 = b.blockAt(new Vec3(x + ax, fy + dy + 2, z + az));
-            if (!fl || fl.boundingBox !== 'block' || CL.test(fl.name) || !(roomy(s1) || (s1 && /_trapdoor$/.test(s1.name))) || !roomy(s2) || blockedBy(ax, az)) continue;
+            if (!fl || fl.boundingBox !== 'block' || CL.test(fl.name) || openTd(fl) || !(roomy(s1) || (s1 && /_trapdoor$/.test(s1.name))) || !roomy(s2) || blockedBy(ax, az)) continue;
             this.log(`наверх не лезется - выхожу сбоку на ${x + ax} ${fy + dy + 1} ${z + az}`);
             await b.lookAt(new Vec3(x + ax + 0.5, fy + dy + 2.2, z + az + 0.5), true);
             ctl('jump', true); ctl('forward', true);
