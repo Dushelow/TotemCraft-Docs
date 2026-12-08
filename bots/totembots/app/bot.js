@@ -574,6 +574,18 @@ class TotemBot extends EventEmitter {
     // (guard.combatTick) уходит синхронно внутри этого тика. Без tick_end сервер 1.21.2+ не применяет шаги; удар вне
     // тика (из async-кода) Vulcan отмечал как Kill Aura / Aim (стенд 15.11, 36 отметок; после правки - ноль).
     this.trace = new (require('./movetrace').MoveTrace)(this, require('path').join(process.env.TOTEMBOTS_LOCAL || require('path').join(__dirname, '..', 'local'), 'logs'));
+    // летящее: скорость из пакета появления как есть (бл./такт). mineflayer делит её на 8000 по старому формату - выходит
+    // ноль, а полёт стрелы сервер дальше не шлёт: бот видел стрелу в точке выстрела и там, где упала (стенд 08.12)
+    this._projSpawn = new Map();
+    b._client.on('spawn_entity', (d) => { try {
+      const t = b.registry.entities[d.type]; if (!t || !d.velocity || !/arrow|trident|fireball|snowball|egg|potion|wind_charge|shulker_bullet|llama_spit/.test(t.name)) return;
+      this._projSpawn.set(d.entityId, { x: d.x, y: d.y, z: d.z, vx: d.velocity.x, vy: d.velocity.y, vz: d.velocity.z, at: Date.now(), grav: /arrow|trident/.test(t.name) ? 0.05 : /fireball|wind_charge|shulker/.test(t.name) ? 0 : 0.03 });
+      if (this._projSpawn.size > 60) this._projSpawn.delete(this._projSpawn.keys().next().value);
+    } catch {} });
+    if (process.env.TB_DEBUG_DODGE) { const ids = new Set(); b._client.on('packet', (d, m) => { try {
+      if (m.name === 'spawn_entity') { const t = b.registry.entities[d.type]; if (t && /arrow/.test(t.name)) { ids.add(d.entityId); this.log('DBG пакет ' + m.name + ' ' + JSON.stringify(d)); } }
+      else if (d && ids.has(d.entityId)) this.log('DBG пакет ' + m.name + ' ' + JSON.stringify(d));
+    } catch {} }); }
     b.on('physicsTick', () => {
       try { if (this._interactQ) this.interactTick(); } catch {}   // клик по существу - в тике, как клиент (vehicles.js)
       try { b._client.write('tick_end', {}); } catch {}
@@ -841,6 +853,23 @@ class TotemBot extends EventEmitter {
         const side = (this._sideFlip = !this._sideFlip) ? 'left' : 'right';
         b.setControlState(side, true);
         setTimeout(() => { try { b.setControlState(side, false); if (b.pathfinder.goal) b.pathfinder.setMovements(b.pathfinder.movements); } catch {} }, 350);
+        return;
+      }
+    }
+    // яма, а край в 1 бл. есть (сфера): прыгнуть на него, ближе к цели, а не прыжок назад в стену (28.11 23:39 у дома:
+    // прыгал в край на 2 бл. 90 с; 08.12 - яма из сферы телу)
+    if (!swim) {
+      let S = null; try { S = this.sphereNow(true); } catch {}
+      const g = b.pathfinder.goal, gp = g && (g.entity ? g.entity.position : (g.x !== undefined ? { x: g.x, z: g.z } : null));
+      const r = require('./dodge').pitOut(S, gp);
+      if (r) {
+        const tx = S.pos[0] + r.dx + 0.5, tz = S.pos[2] + r.dz + 0.5;
+        this.log(`я в яме - выпрыгиваю на край ${Math.floor(tx)} ${S.pos[1] + 1} ${Math.floor(tz)}`);
+        this.busyLook = true;
+        b.lookAt(new Vec3(tx, p.y + 1.6, tz), true).then(() => {
+          b.setControlState('forward', true); b.setControlState('jump', true);
+          setTimeout(() => { try { b.setControlState('forward', false); b.setControlState('jump', false); if (b.pathfinder.goal) b.pathfinder.setMovements(b.pathfinder.movements); } catch {} this.busyLook = false; }, 700);
+        }).catch(() => { this.busyLook = false; });
         return;
       }
     }

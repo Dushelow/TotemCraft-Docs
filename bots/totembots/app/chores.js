@@ -127,35 +127,37 @@ class Chores {
 
   // ---------- 3. уворот от снарядов (каждый тик физики, дёшево: только снаряды в 24 бл.)
   dodgeTick() {
+    // расчёт в dodge.js (модельный тест test/dodge_test.js): скорость по перемещению, а не только из пакета скорости,
+    // плюс вагонетки и лодки. Прежний расчёт брал только пакет скорости, и на стенде 08.12 ни разу не увернулся
     const b = this.bot, e = b.entity, now = Date.now();
-    if (!e || b.vehicle || this.seat || now - (this._dodgeAt || 0) < 700) return;
-    const me = e.position.offset(0, 0.9, 0);
-    for (const s of Object.values(b.entities)) {
-      if (!s.position || !PROJ.test(s.name || '') || !s.velocity) continue;
-      const v = s.velocity, sp = Math.hypot(v.x, v.y, v.z);
-      if (sp < 0.3) continue;
-      const rx = me.x - s.position.x, ry = me.y - s.position.y, rz = me.z - s.position.z;
-      const d = Math.hypot(rx, ry, rz);
-      if (d > 24 || d < 0.8) continue;
-      // время сближения и промах (на сколько пролетит мимо), до 1 с вперёд
-      const t = (rx * v.x + ry * v.y + rz * v.z) / (sp * sp);
-      if (t < 0 || t > 20) continue;
-      const mx = rx - v.x * t, my = ry - v.y * t, mz = rz - v.z * t;
-      if (Math.hypot(mx, my, mz) > 1.1) continue;
-      // вбок от линии полёта: в ту сторону, где можно встать (не в обрыв, не в лаву)
-      const hx = -v.z / Math.hypot(v.x, v.z || 1e-6), hz = v.x / Math.hypot(v.x, v.z || 1e-6);
-      for (const sgn of Math.random() < 0.5 ? [1, -1] : [-1, 1]) {
-        const x = Math.floor(e.position.x + hx * sgn * 1.2), z = Math.floor(e.position.z + hz * sgn * 1.2), y = Math.floor(e.position.y);
-        if (this.standOk && !this.standOk(x, y, z)) continue;
-        this._dodgeAt = now;
-        // шаг вбок клавишей (влево или вправо от взгляда), как стрейф игрока: своя скорость тела античит видит как Speed
-        const rx = Math.cos(e.yaw), rz = -Math.sin(e.yaw), side = (hx * sgn * rx + hz * sgn * rz) > 0 ? 'right' : 'left';
-        b.setControlState(side, true); setTimeout(() => { try { b.setControlState(side, false); } catch {} }, 450);
-        if (!this._dodgeSaid || now - this._dodgeSaid > 30000) { this._dodgeSaid = now; this.log(`уворачиваюсь от ${s.name}`); }
-        return;
-      }
+    if (!e || b.vehicle || this.seat || this._climbing || now - (this._dodgeAt || 0) < 700 || process.env.TB_NO_DODGE) return;   // TB_NO_DODGE - контроль на стенде
+    const D = require('./dodge');
+    // летящее с записанным пакетом появления и без своих обновлений: где оно сейчас - по скорости из пакета, с тяжестью
+    // и сопротивлением воздуха (0,99 за такт), до 1,5 с после выстрела
+    const ents = Object.values(b.entities).filter((x) => x !== e && (PROJ.test(x.name || '') || D.FAST.test(x.name || ''))).map((x) => {
+      const sp = this._projSpawn && this._projSpawn.get(x.id); if (!sp) return x;
+      const n = (now - sp.at) / 50; if (n > 30) return x;
+      const moved = Math.hypot(x.position.x - sp.x, x.position.y - sp.y, x.position.z - sp.z) > 0.3; if (moved && n > 4) return x;   // сервер шлёт полёт - верить ему
+      const k = (1 - Math.pow(0.99, n)) / 0.01, vy = sp.vy * Math.pow(0.99, n) - sp.grav * n;
+      return { id: x.id, name: x.name, position: { x: sp.x + sp.vx * k, y: sp.y + sp.vy * k - sp.grav * n * n / 2, z: sp.z + sp.vz * k }, velocity: { x: sp.vx * Math.pow(0.99, n), y: vy, z: sp.vz * Math.pow(0.99, n) } };
+    });
+    if (process.env.TB_DEBUG_DODGE) for (const x of ents) this.log(`DBG летит ${x.name} ${x.position.x.toFixed(1)} ${x.position.y.toFixed(1)} ${x.position.z.toFixed(1)} v ${x.velocity ? [x.velocity.x, x.velocity.y, x.velocity.z].map((v) => v.toFixed(2)).join(',') : '-'}`);
+    const t = D.threat(e.position, ents, this._dodgePrev || (this._dodgePrev = new Map()), now);
+    if (!t) return;
+    // вбок от линии полёта, туда, где можно встать (не в обрыв, не в лаву); своя сторона первой, потом другая
+    for (const sgn of [1, -1]) {
+      const dir = [t.dir[0] * sgn, t.dir[1] * sgn];
+      const x = Math.floor(e.position.x + dir[0] * 1.2), z = Math.floor(e.position.z + dir[1] * 1.2), y = Math.floor(e.position.y);
+      if (this.standOk && !this.standOk(x, y, z)) continue;
+      this._dodgeAt = now;
+      // шаг клавишей, как игрок (своя скорость тела античит видит как Speed)
+      const key = D.sideKey(e.yaw || 0, dir);
+      b.setControlState(key, true); setTimeout(() => { try { b.setControlState(key, false); if (b.pathfinder.goal) b.pathfinder.setMovements(b.pathfinder.movements); } catch {} }, 450);
+      if (!this._dodgeSaid || now - this._dodgeSaid > 30000) { this._dodgeSaid = now; this.log(`уворачиваюсь от ${t.name}: пройдёт через ${t.t.toFixed(1)} с в ${t.miss.toFixed(1)} бл.`); }
+      return;
     }
   }
+
 
   // ---------- 2. быстрый доступ и 4. починка опытом (раз в секунду, только без дела)
   async kitTick() {

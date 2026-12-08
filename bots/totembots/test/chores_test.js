@@ -15,7 +15,8 @@ t.bot.pathfinder.isMoving = () => true; t.bot.entity.position = new Vec3(0.8, 64
 // стрела летит в неё с запада
 t.bot.entity.position = new Vec3(-2.5, 64, 0.5); t.bot.entity.velocity = new Vec3(0, 0, 0);
 t.bot.entities = { 1: { name: 'arrow', position: new Vec3(-12, 65, 0.5), velocity: new Vec3(1.5, 0, 0) } };
-t.dodgeTick(); ok('стрела в неё - шаг вбок клавишей', ctl.left || ctl.right, ctl.left ? 'влево' : ctl.right ? 'вправо' : 'нет');
+// шаг поперёк полёта: смотрит на север (yaw 0) - уйти на юг можно только «назад» (08.12: клавиша по направлению, dodge.js)
+t.dodgeTick(); ok('стрела в неё - шаг поперёк полёта клавишей', ctl.left || ctl.right || ctl.back || ctl.forward, ['left', 'right', 'forward', 'back'].find((k) => ctl[k]) || 'нет');
 t._dodgeAt = 0; ctl.left = ctl.right = false; t.bot.entities = { 1: { name: 'arrow', position: new Vec3(-12, 65, 6), velocity: new Vec3(1.5, 0, 0) } };
 t.dodgeTick(); ok('стрела мимо - стоит', !ctl.left && !ctl.right);
 // разведение: в стаде предел

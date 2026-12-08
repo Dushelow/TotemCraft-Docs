@@ -61,6 +61,11 @@ ACT='[{"act":"swim","seconds":3},{"act":"back"}]' node test/secret_room_test.js 
 ACT='[{"act":"outside"}]' node test/secret_room_test.js 334 64 -778               # корабль: из трюма на палубу
 ACT='[{"act":"climb","dir":"up"}]' node test/secret_room_test.js 342 63 -781            # корабль: лианы у кормы на палубу
 BOAT=1 ACT='[{"act":"drive","x":360,"z":-850}]' node test/secret_room_test.js 360 63 -790  # лодка: 60 бл. по воде
+# уворот от стрелы (08.12): площадка в небе, стрела через 15 с после запуска; TB_NO_DODGE=1 - контроль без уворота;
+# попала - стрела исчезла, мимо - лежит (rcon: execute if entity @e[type=minecraft:arrow]); после - площадку убрать (air)
+#   rcon: fill 200 149 -595 232 149 -560 minecraft:glass
+#   (sleep 15; rcon "execute at TbAlex run summon minecraft:arrow ~-12 ~1.4 ~ {Motion:[1.5d,0.1d,0.0d]}") &
+ACT='[{"act":"wait","seconds":8}]' node test/secret_room_test.js 216 150 -577
 ```
 
 Места в копии: секретная комната 204 50 −579; дверь с плитой 207/208 50 −579; столб лестницы 209 51..67;
