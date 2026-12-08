@@ -1496,7 +1496,9 @@ class TotemBot extends EventEmitter {
     // встать в столб: снизу - в клетку лестницы на уровне ног, сверху - над ней
     // лестница рядом (до 4 бл.) - сразу напрямую бегом, без поиска пути: проход за плитой открыт на секунду (23.11:
     // постоял на плите полсекунды, пошёл искать путь - дверь закрылась перед носом)
-    if (Math.hypot(b.entity.position.x - x - 0.5, b.entity.position.z - z - 0.5) <= 4.2 && Math.abs(b.entity.position.y - col.y) <= 1.5) {
+    // соседний столб той же стены (перелезаю) - всегда напрямую: с верха своего столба он ниже на 2, и обычный путь
+    // вёл вниз по лианам в воду (08.12 борт −772, 40 с)
+    if (Math.hypot(b.entity.position.x - x - 0.5, b.entity.position.z - z - 0.5) <= 4.2 && (Math.abs(b.entity.position.y - col.y) <= 1.5 || a._col)) {
       const ctl0 = (k, v) => { try { b.setControlState(k, v); } catch {} };
       const t1 = Date.now();
       try {
