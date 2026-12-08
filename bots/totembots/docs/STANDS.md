@@ -66,6 +66,10 @@ BOAT=1 ACT='[{"act":"drive","x":360,"z":-850}]' node test/secret_room_test.js 36
 #   rcon: fill 200 149 -595 232 149 -560 minecraft:glass
 #   (sleep 15; rcon "execute at TbAlex run summon minecraft:arrow ~-12 ~1.4 ~ {Motion:[1.5d,0.1d,0.0d]}") &
 ACT='[{"act":"wait","seconds":8}]' node test/secret_room_test.js 216 150 -577
+# склад-секретка (08.12): люк на поршнях у 242 66 -576 вниз, кнопка 239 69 -578; выход - лифт из пузырьков 242 -577,
+# кнопка изнутри 242 64 -575 (каменная, у верха столба). Серия: sh test/store_series.sh 10
+ACT='[{"act":"goto","x":242,"y":-1,"z":-574}]' node test/secret_room_test.js 243 68 -579   # вход
+ACT='[{"act":"goto","x":242,"y":68,"z":-579}]' node test/secret_room_test.js 242 -1 -574   # выход
 ```
 
 Места в копии: секретная комната 204 50 −579; дверь с плитой 207/208 50 −579; столб лестницы 209 51..67;

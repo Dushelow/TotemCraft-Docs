@@ -202,6 +202,10 @@ function airTick(tb) {
   if (!e || b.vehicle) return false;
   const p = e.position, now = Date.now();
   const headIn = isWater(b, p.offset(0, 1.6, 0).floored());
+  // глаза в столбе пузырьков - воздух не тратится (игра: LivingEntity.baseTick), тонуть нечему. На подъёме лифтом
+  // бот «тонул» и бил камень над головой (склад-секретка 242 -577, 08.12)
+  const eyeBl = b.blockAt(p.offset(0, (e.height || 1.8) * 0.9, 0));
+  if (eyeBl && eyeBl.name === 'bubble_column') { tb._underSince = 0; tb._airEsc = null; return false; }
   if (!headIn) { tb._underSince = 0; tb._airEsc = null; airResume(tb); return false; }
   tb._underSince = tb._underSince || now;
   const air = airLeft(tb), airSec = air * 0.75;
@@ -297,7 +301,9 @@ function overhead(b, p) {
  *  борта без единой клавиши, медленно тонул и смотрел вверх на хозяина). */
 function floatTick(tb) {
   const b = tb.bot, e = b.entity;
-  if (!e || b.vehicle) return false;
+  // busyLook - клавишами ведёт само дело (рывок в лаз, выход на берег): поплавок отпускал спринт, и тело не ложилось
+  // плыть (08.12, вход на склад 242 -576)
+  if (!e || b.vehicle || tb.busyLook) return false;
   const f = e.position.floored();
   if (!isWater(b, f) && !isWater(b, f.offset(0, 1, 0))) { if (tb._floating) { tb._floating = false; b.setControlState('jump', false); } return false; }
   // путь есть, но точка рядом (swimTick не взялся) - доплыть к ней спокойно; иначе модуль пути держит «прыжок» в воде

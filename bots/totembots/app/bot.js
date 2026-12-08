@@ -128,6 +128,7 @@ class TotemBot extends EventEmitter {
       // бот «застревает на ровном месте» (стенд-копия мира 15.11: 76 откатов на одну ступеньку). Тело чуть шире -
       // останавливается за волосок до блока, как настоящий клиент.
       bot.physics.playerHalfWidth = 0.3005;
+      this.bodyPoseNow = require('./hitbox').install(bot);   // рост по позе: плывёт лёжа 0,6, присел 1,5 (hitbox.js)
       const mv = new Movements(bot);
       // Ходит как Baritone: по дороге копает природное и подставляет под себя землю/булыжник (без этого 99 застреваний
       // за 15.11: ямы, закрытые проходы, ступенька в два блока). Ломать и ставить - только вдали от чужих построек:
@@ -2004,7 +2005,7 @@ class TotemBot extends EventEmitter {
   }
 
   /** Сразу после кнопки - в открывшийся проход и на 2 бл. дальше, бегом (стена на поршнях закрывается через 1-2 с). */
-  async intoOpening(tok) {
+  async intoOpening(tok, goal) {
     const b = this.bot, O = this._mechOpened;
     if (!O || Date.now() - O.at > 4000 || !O.cells.length) return '';
     const me = b.entity.position;
@@ -2013,6 +2014,15 @@ class TotemBot extends EventEmitter {
     const far = c.offset(Math.round(dir.x / L * 2), 0, Math.round(dir.z / L * 2));
     this._mechOpened = null;
     this._passed = { at: Date.now(), keys: new Set(O.cells.map((v) => v.x + ',' + v.y + ',' + v.z)) };   // назад через них не планировать - закроются
+    // цель глубоко внизу, а проём ниже ног - люк вниз (склад-секретка 242 -576, 08.12): по клеткам к проёму, в нём - дальше
+    // к цели бегом, упираясь (в воде спринт кладёт тело плыть, рост 0,6 - щель в блок проходит), открылся проём с пустотой
+    // под ним - в него и вниз. Прыжок в воде здесь всплывал и не пускал в щель
+    if (goal && goal.x !== undefined && goal.y !== undefined && goal.y < me.y - 3 && c.y < me.y - 0.5) return this.intoHatch(tok, O, c, goal);
+    // лифт из пузырьков, а люк над ним открылся: держаться середины столба и всплывать, пока не выкинет наверх. Течение
+    // в открытый люк сносило к краю, голова упиралась в соседнюю ступеньку, и люк закрывался (склад-секретка 242 -577)
+    { const upCol = (v) => { const k = b.blockAt(v); return !!k && k.name === 'bubble_column' && String((k.getProperties() || {}).drag) !== 'true'; };
+      const lift = O.cells.find((v) => v.x === Math.floor(me.x) && v.z === Math.floor(me.z) && v.y > me.y && v.y - me.y < 4);
+      if (lift && (upCol(me) || upCol(me.offset(0, 1, 0)))) return this.intoLift(tok, O, lift, goal); }
     // руками, сразу: лицом в проём, вперёд бегом, прыжок (ступенька лестницы под проёмом, вода в проёме) - поиск пути
     // через только что открытый проход с затёкшей водой не строился (23.11 стенд, копия лаза владельца)
     const ctl = (k, v) => { try { b.setControlState(k, v); } catch {} };
@@ -2038,6 +2048,216 @@ class TotemBot extends EventEmitter {
     if (Math.floor(b.entity.position.x) !== far.x || Math.floor(b.entity.position.z) !== far.z) { try { await this.goto(new goals.GoalNear(far.x, far.y, far.z, 1), tok, 8000); } catch (e) { if (this.isCancel(e)) throw e; } }
     const q = b.entity.position;
     return `прошёл в открывшийся проход у ${c.x} ${c.y} ${c.z} (стою ${Math.floor(q.x)} ${Math.floor(q.y)} ${Math.floor(q.z)})`;
+  }
+
+  /** Вверх сквозь открывшийся люк над лифтом из пузырьков: в столбе - середина и прыжок (всплыть), без бега; голова в
+   *  люке - к цели, упираясь, с прыжком: из воды на уступ выталкивает, как игрока (в открытом люке не пузыри, а вода -
+   *  сервер 26.3, 08.12; сам до пола люк не выкидывает). Готово - стою на опоре выше люка и не над ним. */
+  async intoLift(tok, O, lift, goal) {
+    const b = this.bot, ctl = (k, v) => { try { b.setControlState(k, v); } catch {} };
+    const t1 = Date.now(), wasBusy = this.busyLook; let out = false;
+    this.busyLook = true;
+    try { b.pathfinder.setGoal(null); } catch {}
+    try {
+      while (Date.now() - t1 < 3500) {
+        this.check(tok);
+        const q = b.entity.position;
+        if (b.entity.onGround && q.y > lift.y + 0.9 && !(Math.floor(q.x) === lift.x && Math.floor(q.z) === lift.z)) { out = true; break; }
+        // к цели упираться с самого начала: прижат к стенке столба со стороны цели, течение в открытый люк не сносит к
+        // другому краю, а у пола люка - упор в уступ и выпрыгнуть из воды на него
+        if (!goal || goal.x === undefined || Math.hypot(goal.x - lift.x, goal.z - lift.z) < 1) {
+          const dx = lift.x + 0.5 - q.x, dz = lift.z + 0.5 - q.z, d = Math.hypot(dx, dz);
+          if (d > 0.12) await b.lookAt(new Vec3(lift.x + 0.5, q.y + 1.5, lift.z + 0.5), true);
+          ctl('forward', d > 0.12);
+        } else { await b.lookAt(new Vec3(goal.x + 0.5, q.y + 1.5, goal.z + 0.5), true); ctl('forward', true); }
+        // прыжок - пока в воде или над люком; вышел на уступ - отпустить, иначе скакал и не «стоял» (испытание 08.12)
+        ctl('sprint', false); ctl('jump', b.entity.isInWater || q.y < lift.y + 0.9 || (Math.floor(q.x) === lift.x && Math.floor(q.z) === lift.z));
+        if (process.env.TB_DEBUG_BACK) this.log(`лифт: ${Date.now() - O.at} мс ${q.x.toFixed(2)} ${q.y.toFixed(2)} ${q.z.toFixed(2)} люк ${(b.blockAt(lift) || {}).name} vy ${b.entity.velocity.y.toFixed(3)}${b.entity.isInWater ? ' вода' : ''}`);
+        await sleep(50);
+      }
+    } finally { for (const k of ['forward', 'sprint', 'jump']) ctl(k, false); this.busyLook = wasBusy; }
+    const q = b.entity.position;
+    if (!out) {
+      this.log(`сквозь люк над лифтом не вышел (${Date.now() - O.at} мс после кнопки), я у ${q.x.toFixed(1)} ${q.y.toFixed(1)} ${q.z.toFixed(1)}`);
+      if (O.key && this._mechTried) { this._mechTried.set.delete(O.key); this._mechAt = 0; }
+      // снова к кнопке: пузыри поднимут под закрытый люк - дождаться, пока встанет, и жать ещё раз оттуда (болтался в
+      // воде, «не на полу», и задание сдавалось после первой попытки)
+      let top = b.entity.position.y, at = Date.now();
+      for (const t2 = Date.now(); Date.now() - t2 < 3000 && Date.now() - at < 600;) { this.check(tok); await sleep(100); const y = b.entity.position.y; if (Math.abs(y - top) > 0.1) { top = y; at = Date.now(); } }
+      // из воды на уступ игра выталкивает, только если место над головой свободно и от блоков, и от воды; над люком сразу
+      // ступенька - толчок ловит удачный такт, примерно каждая третья попытка (стенд 08.12, 6 подряд мимо бывало). Лифту
+      // до 10 нажатий за 2 мин, а не 3, как прочим механизмам; бюджет нажатий в минуту на них не тратить
+      this._liftTries = (this._liftTries && Date.now() - this._liftTries.at < 120000 ? this._liftTries : { at: Date.now(), n: 0 }); this._liftTries.n++;
+      if (this._liftTries.n < 10) { if (this._mechTries > 0) this._mechTries--; this._liftAgain = true; if (this._mechBudget && this._mechBudget.n > 0) this._mechBudget.n--; }
+      return `нажал кнопку лифта, не вышел - жму снова`;
+    }
+    return `лифтом сквозь люк у ${lift.x} ${lift.y} ${lift.z} наверх (стою ${Math.floor(q.x)} ${Math.floor(q.y)} ${Math.floor(q.z)})`;
+  }
+
+  /** Цель выше на 3+, а рядом (до 8 бл., на уровне ног) столб пузырьков вверх высотой от 3 бл.: зайти в него по клеткам.
+   *  Модуль пути столб дорогой вверх не считает - доводил до шахты и сдавался (серия 08.12, склад-секретка). Один столб -
+   *  не чаще раза в 30 с, чтобы не ходить в него по кругу. */
+  async enterLift(goal, tok) {
+    const b = this.bot, me = b.entity.position;
+    if (goal.y < me.y + 3) return false;
+    const upCol = (v) => { const k = b.blockAt(v); return !!k && k.name === 'bubble_column' && String((k.getProperties() || {}).drag) !== 'true'; };
+    const fy = Math.floor(me.y + 0.01), seen = (this._liftSeen = this._liftSeen || new Map());
+    const cols = b.findBlocks({ matching: (bl) => bl.name === 'bubble_column', maxDistance: 8, count: 40 })
+      .filter((v) => Math.abs(v.y - fy) <= 1 && upCol(v) && upCol(v.offset(0, 3, 0)) && Date.now() - (seen.get(v.x + ',' + v.z) || 0) > 30000)
+      .sort((u, v) => u.distanceTo(me) - v.distanceTo(me));
+    const c = cols[0]; if (!c) return false;
+    seen.set(c.x + ',' + c.z, Date.now());
+    const T = new Vec3(c.x, fy, c.z), ctl = (k, v) => { try { b.setControlState(k, v); } catch {} };
+    this.log(`цель выше, рядом лифт из пузырьков у ${c.x} ${c.y} ${c.z} - захожу`);
+    try { b.pathfinder.setGoal(null); } catch {}
+    const wasBusy = this.busyLook; this.busyLook = true;
+    try {
+      for (const t1 = Date.now(); Date.now() - t1 < 4000;) {
+        this.check(tok);
+        const q = b.entity.position, cell = new Vec3(Math.floor(q.x), Math.floor(q.y + 0.01), Math.floor(q.z));
+        if (upCol(q.floored()) || upCol(q.offset(0, 0.9, 0).floored())) return true;
+        const r = this.cellRoute(cell, T), step = r && r.find((v) => v.x !== cell.x || v.z !== cell.z);
+        const tx = step ? step.x + 0.5 : c.x + 0.5, tz = step ? step.z + 0.5 : c.z + 0.5;
+        await b.lookAt(new Vec3(tx, q.y + 1.5, tz), true);
+        ctl('forward', true); ctl('sprint', false); ctl('jump', !!step && step.y > cell.y);
+        await sleep(50);
+      }
+    } finally { for (const k of ['forward', 'jump']) ctl(k, false); this.busyLook = wasBusy; }
+    return upCol(b.entity.position.floored());
+  }
+
+  /** Лифт из пузырьков (столб над песком душ): цель выше, а тело в столбе - доехать до верха, потом искать путь дальше.
+   *  Модуль пути подъём пузырями не считает, и задание сдавалось на полпути (склад-секретка 242 -577, 08.12). */
+  async rideBubbles(goal, tok) {
+    const b = this.bot;
+    const up = () => { const p = b.entity.position; return [0, 0.9].some((dy) => { const k = b.blockAt(p.offset(0, dy, 0)); return !!k && k.name === 'bubble_column' && String((k.getProperties() || {}).drag) !== 'true'; }); };
+    if (!goal || goal.y === undefined || goal.y < b.entity.position.y + 2) return false;
+    if (!up() && !(await this.enterLift(goal, tok))) return false;
+    try { b.pathfinder.setGoal(null); } catch {}
+    const y0 = b.entity.position.y; let top = y0, at = Date.now();
+    for (const t = Date.now(); Date.now() - t < 30000;) {
+      this.check(tok); await sleep(100);
+      const y = b.entity.position.y; if (y > top + 0.1) { top = y; at = Date.now(); }
+      if (Date.now() - at > 800) break;
+    }
+    this.log(`лифт из пузырьков: поднялся с ${y0.toFixed(1)} до ${b.entity.position.y.toFixed(1)}`);
+    // уже был наверху (не поднялся и на блок) - лифт больше ничего не даст: не повторять (серия 08.12: «с 65,4 до 65,4»
+    // каждую секунду до конца задания)
+    return b.entity.position.y > y0 + 1;
+  }
+
+  /** Где встать перед люком: рядом с ним, не над ним, кнопку достаю рукой (4,2 бл. от глаз), путь по клеткам до люка
+   *  самый короткий. Пол под ногами твёрдый, две клетки свободны. */
+  hatchSpot(btn, hm) {
+    const b = this.bot, c = hm.c, cols = new Set(hm.cells.map((v) => v.x + ',' + v.z)), bc = btn.offset(0.5, 0.5, 0.5);
+    let best = null, bl = Infinity;
+    for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) for (let dy = 0; dy <= 3; dy++) {
+      const s = c.offset(dx, dy, dz);
+      if (cols.has(s.x + ',' + s.z)) continue;
+      const fl = b.blockAt(s.offset(0, -1, 0)), a0 = b.blockAt(s), a1 = b.blockAt(s.offset(0, 1, 0));
+      if (!fl || fl.boundingBox !== 'block' || !a0 || a0.boundingBox !== 'empty' || /water|lava/.test(a0.name) || !a1 || a1.boundingBox !== 'empty') continue;
+      if (s.offset(0.5, 1.62, 0.5).distanceTo(bc) > 4.2) continue;
+      const r = this.cellRoute(s, c, hm.cells); if (!r) continue;
+      const L = r.length + s.distanceTo(c) * 0.01;
+      if (L < bl) { bl = L; best = s; }
+    }
+    return best;
+  }
+
+  /** Путь по клеткам в малом радиусе (6 бл.) для тела, которое может плыть лёжа: клетка без коллизии или вода; в высоту
+   *  нужна вторая свободная клетка, кроме воды (в воде тело ложится). Вниз - падение. Для проёмов на поршнях, где модуль
+   *  пути не строит: он не знает воды в только что открытом проёме и роста 0,6. */
+  cellRoute(from, to, open) {   // open - клетки, которые считать открытыми (люк сейчас закрыт, а откроется)
+    const b = this.bot, key = (v) => v.x + ',' + v.y + ',' + v.z, cache = new Map(), opn = new Set((open || []).map(key));
+    const blk = (v) => { const k = key(v); if (!cache.has(k)) cache.set(k, b.blockAt(v)); return cache.get(k); };
+    const wet = (v) => /^(water|bubble_column)$/.test((blk(v) || {}).name || '');
+    const pass = (v) => { if (opn.has(key(v))) return true; const k = blk(v); return !!k && (k.boundingBox === 'empty' || wet(v)) && !/lava|fire|cobweb/.test(k.name); };
+    const prev = new Map([[key(from), null]]), Q = [from];
+    for (let n = 0; Q.length && n < 2500; n++) {
+      const u = Q.shift();
+      if (u.equals(to)) { const r = []; for (let v = u; v; v = prev.get(key(v))) r.unshift(v); return r; }
+      const nx = [u.offset(0, -1, 0)];
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { nx.push(u.offset(dx, 0, dz)); if (pass(u.offset(0, 1, 0)) && pass(u.offset(0, 2, 0))) nx.push(u.offset(dx, 1, dz)); }
+      for (const v of nx) {
+        if (prev.has(key(v)) || Math.abs(v.x - from.x) > 6 || Math.abs(v.z - from.z) > 6 || v.y < from.y - 6 || v.y > from.y + 2 || !pass(v)) continue;
+        if (v.y === u.y && !(pass(v.offset(0, 1, 0)) || wet(u) || wet(v))) continue;   // щель в блок - только из воды, лёжа
+        if (v.y > u.y && !pass(v.offset(0, 1, 0))) continue;
+        prev.set(key(v), u); Q.push(v);
+      }
+    }
+    return null;
+  }
+
+  /** Люк вниз на поршнях: к проёму по клеткам, в нём - к цели бегом, упираясь; открылся проём с пустотой под ним - туда.
+   *  Готово, когда тело ниже проёма на 1,5 бл. (провалился вниз). */
+  async intoHatch(tok, O, c, goal) {
+    const b = this.bot, ctl = (k, v) => { try { b.setControlState(k, v); } catch {} };
+    const near = (O.snap || []).filter((v) => O.cells.some((u) => u.distanceTo(v) < 4));
+    const isOpen = (v) => { const k = b.blockAt(v); return !!k && k.boundingBox === 'empty'; };
+    // сухой спуск: под клеткой 3 свободных без воды (в воде пузыри поднимают)
+    const dryDrop = (v) => { for (let k = 1; k <= 3; k++) { const kb = b.blockAt(v.offset(0, -k, 0)); if (!kb || kb.boundingBox !== 'empty' || /water|bubble/.test(kb.name)) return false; } return true; };
+    let drop = O.cells.find(dryDrop) || null, low = c.y, fell = false;
+    const t1 = Date.now(), wasBusy = this.busyLook;
+    this.busyLook = true;   // клавиши - здесь (поплавок в воде отпускал спринт)
+    try { b.pathfinder.setGoal(null); } catch {}
+    try {
+      while (Date.now() - t1 < 3500) {
+        this.check(tok);
+        const q = b.entity.position, cell = new Vec3(Math.floor(q.x), Math.floor(q.y + 0.01), Math.floor(q.z));
+        if (!drop) { drop = near.find((v) => isOpen(v) && dryDrop(v)) || null; if (drop) { low = Math.min(low, drop.y); this.log(`открылся спуск ${drop.x} ${drop.y} ${drop.z} (${Date.now() - O.at} мс после кнопки)`); } }
+        if (q.y < low - 1.5) { fell = true; break; }
+        const T = drop || c;
+        const r = T.equals(cell) ? [cell] : this.cellRoute(cell, T);
+        const step = r && r.find((v) => v.x !== cell.x || v.z !== cell.z);
+        const wet = b.entity.isInWater;
+        // в проёме (или пути по клеткам нет) - к цели, упираясь; иначе - к следующей клетке пути. Уже в спуске (ниже его верха,
+        // в его столбе) - к середине столба и падать прямо: «к цели» на лету цеплялся за ступеньку в стене шахты (серия 08.12)
+        const inDrop = drop && q.y < drop.y + 0.5 && Math.floor(q.x) === drop.x && Math.floor(q.z) === drop.z;
+        // точка падения: середина спуска, сдвинутая на 0,15 от проёма, откуда пришёл - тело не задевает соседний столб
+        // (пузыри выносили обратно наверх, серия 08.12) и не прижато к дальней стенке (там цеплялся за ступеньку)
+        const dropAim = drop ? { x: drop.x + 0.5 + Math.sign(drop.x - c.x) * 0.15, z: drop.z + 0.5 + Math.sign(drop.z - c.z) * 0.15 } : null;
+        if (inDrop) {
+          const hd = Math.hypot(dropAim.x - q.x, dropAim.z - q.z);
+          if (hd > 0.06) await b.lookAt(new Vec3(dropAim.x, q.y + 1.5, dropAim.z), true);
+          ctl('forward', hd > 0.06); ctl('sprint', false); ctl('sneak', false); ctl('jump', false);
+          await sleep(50); continue;
+        }
+        const tx = step ? step.x + 0.5 : goal.x + 0.5, tz = step ? step.z + 0.5 : goal.z + 0.5;
+        await b.lookAt(new Vec3(tx, q.y + (wet ? 0.4 : 1.5), tz), true);
+        // в воде, голова над водой, тело не легло плыть: в щель стоя - застрять под ступенькой и попасть под поршень
+        // (серия 08.12). Сначала нырнуть приседом, потом вперёд - спринт под водой кладёт тело
+        const dive = wet && (this.bodyPoseNow ? this.bodyPoseNow() : 'stand') !== 'swim' && !/water|bubble/.test((b.blockAt(q.offset(0, 1.62, 0)) || {}).name || '');
+        ctl('forward', !dive); ctl('sprint', true); ctl('sneak', dive);
+        ctl('jump', !wet && !!step && step.y > cell.y);
+        if (process.env.TB_DEBUG_BACK) this.log(`люк: ${Date.now() - O.at} мс ${q.x.toFixed(2)} ${q.y.toFixed(2)} ${q.z.toFixed(2)} ${wet ? 'вода ' : ''}к ${step ? step.x + ' ' + step.y + ' ' + step.z : 'цели'} поза ${this.bodyPoseNow ? this.bodyPoseNow() : '?'}`);
+        await sleep(50);
+      }
+    } finally { for (const k of ['forward', 'sprint', 'jump', 'sneak']) ctl(k, false); this.busyLook = wasBusy; }
+    const q = b.entity.position;
+    if (!fell) {
+      this.log(`в люк не успел (${Date.now() - O.at} мс после кнопки), я у ${q.x.toFixed(1)} ${q.y.toFixed(1)} ${q.z.toFixed(1)}`);
+      if (O.key && this._mechTried) { this._mechTried.set.delete(O.key); this._mechAt = 0; }
+      // как игрок со второго раза: запомнить, где открывается, - в следующий раз встать перед люком и жать оттуда
+      this._hatchMemo = { key: O.key, cells: [...O.cells, ...(drop ? [drop] : [])], c, at: Date.now() };
+      return '';
+    }
+    if (this._hatchMemo && this._hatchMemo.key === O.key) this._hatchMemo.at = Date.now();
+    // долететь до дна, потом идти дальше: путь из воздуха не строится, и задание сдавалось на лету («не на полу»)
+    { const D = drop || c, aim = { x: D.x + 0.5 + (drop ? Math.sign(drop.x - c.x) * 0.15 : 0), z: D.z + 0.5 + (drop ? Math.sign(drop.z - c.z) * 0.15 : 0) };
+      // до опоры или пока не перестал падать (вода на дне): «в воде» не годится - краем тела задевал соседний столб воды
+      // на полпути и считал себя внизу (серия 08.12, «внизу: 60,8»)
+      let ly = b.entity.position.y, lAt = Date.now();
+      for (const t2 = Date.now(); Date.now() - t2 < 15000 && !b.entity.onGround && Date.now() - lAt < 600;) {
+        this.check(tok);
+        const q2 = b.entity.position, hd = Math.hypot(aim.x - q2.x, aim.z - q2.z);   // падая - держаться точки падения
+        if (Math.abs(q2.y - ly) > 0.3) { ly = q2.y; lAt = Date.now(); }
+        if (process.env.TB_DEBUG_BACK) this.log(`падаю: ${q2.x.toFixed(2)} ${q2.y.toFixed(2)} ${q2.z.toFixed(2)} vy ${b.entity.velocity.y.toFixed(3)} земля ${b.entity.onGround} поза ${this.bodyPoseNow ? this.bodyPoseNow() : '?'} рост ${b.physics.playerHeight} под ${(b.blockAt(q2.offset(0, -0.5, 0)) || {}).name}`);
+        if (hd > 0.06) { await b.lookAt(new Vec3(aim.x, q2.y + 1.5, aim.z), true); ctl('forward', true); } else ctl('forward', false);
+        await sleep(50);
+      }
+      ctl('forward', false); }
+    { const q2 = b.entity.position; this.log(`внизу: ${q2.x.toFixed(1)} ${q2.y.toFixed(1)} ${q2.z.toFixed(1)}`); }
+    return `провалился в открывшийся люк у ${(drop || c).x} ${(drop || c).y} ${(drop || c).z} вниз`;
   }
 
   /** Для проверок: назад своим путём наружу как отдельное задание. */
@@ -2130,6 +2350,7 @@ class TotemBot extends EventEmitter {
     // только что сработал механизм - проход открыт: не бежать к другому, а идти (23.11 стенд: после кнопки ушёл к плите в канале)
     const dbg = (w) => { if (process.env.TB_DEBUG_BACK) this.log('механизм: не жму - ' + w); return ''; };
     if (Date.now() - (this._mechAt || 0) < 3000) return dbg('только что жал');
+    if (this._toHatch) return dbg('иду к месту перед люком');   // кнопку жмёт тот, кто ведёт к люку, а не путь по дороге (серия 08.12: два нажатия разом)
     // наверх ведёт лестница - не ловушка, кнопки не жать (23.11). Только лестница выше ног: та, по которой уже вылез, вверх
     // не ведёт (у секретной стены стоял на верху лестницы и не жал кнопку, испытание с помехами 06.12)
     // лестница считается, только если по ней правда можно лезть (3 ступеньки подряд от уровня ног, как выбирает climbLadder):
@@ -2176,7 +2397,10 @@ class TotemBot extends EventEmitter {
       if (this.pathNow(new goals.GoalNear(q.x, q.y, q.z, /_pressure_plate$/.test(b.blockAt(q).name) ? 1 : 2), 300).status === 'success') { pick = q; break; }
       far.set(q.toString(), Date.now());
     }
-    let p = own[0] || pick;
+    // кнопка люка, в который только что не успел, - снова она, а не ближняя другая (серия 08.12: после промаха жал соседнюю
+    // кнопку склада и уходил в сторону)
+    const hm0 = this._hatchMemo && Date.now() - this._hatchMemo.at < 600000 ? b.findBlocks({ matching: (bl) => CTRL.test(bl.name), maxDistance: 10, count: 40 }).find((q) => q.toString() === this._hatchMemo.key) : null;
+    let p = own[0] || hm0 || pick;
     if (p && budget.keys.size >= 4 && !budget.keys.has(p.toString())) { dbg('4 разных в минуту'); p = null; }
     if (!p && process.env.TB_DEBUG_BACK) { const all = b.findBlocks({ matching: (bl) => CTRL.test(bl.name), maxDistance: 10, count: 40 }); this.log(`механизм: не выбран (я ${me.x.toFixed(1)} ${me.y.toFixed(1)} ${me.z.toFixed(1)}); рядом ${all.map((q) => `${b.blockAt(q).name.replace(/_.*/, '')} ${q}${tried.set.has(q.toString()) ? ' жал' : ''}${Date.now() - (far.get(q.toString()) || 0) < 20000 ? ' далеко' : ''}${near(q) ? '' : ' без двери'}`).join(', ')}; бюджет ${budget.n}/${budget.keys.size}`); }
     if (!p) return '';
@@ -2243,6 +2467,17 @@ class TotemBot extends EventEmitter {
       this.dashAfterMech();
       return `встал на ${bl.name} у ${p.x} ${p.y} ${p.z}`;
     }
+    // кнопка люка, в который в прошлый раз не успел: открыт ~1,5 с - встать перед ним (не на него: нужен разбег, чтобы
+    // нырнуть), откуда достаю кнопку, и жать оттуда (владелец 08.12: «быстро подбежать... не прям на него встать, а перед ним»)
+    { const hm = this._hatchMemo;
+      if (hm && hm.key === p.toString() && Date.now() - hm.at < 600000) {
+        const s0 = this.hatchSpot(p, hm);
+        if (s0) {
+          const at = b.entity.position.floored();
+          if (!at.equals(s0)) { this._toHatch = true; try { await this.goto(new goals.GoalBlock(s0.x, s0.y, s0.z), tok, 15000).catch((e) => { if (e instanceof Cancelled) throw e; }); } finally { this._toHatch = false; } }
+          this.log(`к люку: встал у ${s0.x} ${s0.y} ${s0.z}, жму отсюда`);
+        }
+      } }
     // дотягиваюсь (до 4 бл. от глаз) - жать с места: шаг к кнопке у лаза уводил обратно в шахту, и бот падал (23.11)
     if (b.entity.position.offset(0, 1.6, 0).distanceTo(p.offset(0.5, 0.5, 0.5)) > 4) await this.goto(new goals.GoalNear(p.x, p.y, p.z, 2), tok, 20000).catch((e) => { if (e instanceof Cancelled) throw e; });
     if (b.entity.position.distanceTo(p.offset(0.5, 0.5, 0.5)) > 4.5) { far.set(p.toString(), Date.now()); return ''; }
@@ -2259,8 +2494,9 @@ class TotemBot extends EventEmitter {
     // отдельно нельзя: стена на поршнях открыта ~1,4 с, лишние 0,5 с - и не успел (секретная комната, стенд 05.12)
     let opened = null, cellsOpen = [];
     // по часам, не по счёту: программа замирает (нейросеть), и 16 x 0,05 с растягивались, а проход открывался позже -
-    // кнопку считал «не помогла» (испытание выхода 06.12). До 1,2 с: поршни с повторителями - 0,6-1 с
-    for (const tw = Date.now(); Date.now() - tw < 1200 && !opened && !cellsOpen.length;) {
+    // кнопку считал «не помогла» (испытание выхода 06.12). До 2,5 с: поршни с повторителями - 0,6-1 с, а кнопка лифта
+    // на складе-секретке открывает люк через 2 с (08.12); открылось раньше - ждать дальше не нужно
+    for (const tw = Date.now(); Date.now() - tw < 2500 && !opened && !cellsOpen.length;) {
       await sleep(50);
       opened = doors.find((d) => !d.was && isOpen(d.v));
       if (!opened) cellsOpen = snap.filter((v) => { const k = b.blockAt(v); return k && k.boundingBox === 'empty'; });
@@ -2277,7 +2513,7 @@ class TotemBot extends EventEmitter {
     // «не помогла» - только кнопка, после которой ничего не открылось; сработавшую можно жать снова (лимит 4 в минуту
     // остаётся). Иначе после неудачной попытки шёл к плите за стеной (испытание с помехами 06.12)
     if (cellsOpen.length) tried.set.delete(p.toString());
-    this._mechOpened = { at: Date.now(), cells: cellsOpen, key: p.toString() };
+    this._mechOpened = { at: Date.now(), cells: cellsOpen, key: p.toString(), snap };   // snap - открываются и позже (второй поршень)
     if (this._mechOpened.cells.length) this.log(`открылся проход: ${this._mechOpened.cells.slice(0, 4).map((v) => v.x + ' ' + v.y + ' ' + v.z).join('; ')}`);
     return `нажал ${bl.name} у ${p.x} ${p.y} ${p.z}`;
   }
@@ -2408,7 +2644,7 @@ class TotemBot extends EventEmitter {
         if (process.env.TB_DEBUG_BACK) this.log(`проверка пути до цели: ${pr && pr.status}`);
         if (pr && pr.status !== 'success') {
           this._preMech = true;
-          try { const m = await this.useMechanism({ x: goal.x, y: goal.y ?? b.entity.position.y, z: goal.z }, tok); if (m) this.log(m + ' - путь к цели был закрыт'); } finally { this._preMech = false; }
+          try { const m = await this.useMechanism({ x: goal.x, y: goal.y ?? b.entity.position.y, z: goal.z }, tok); if (m) { this.log(m + ' - путь к цели был закрыт'); if (this._mechOpened) { const g2 = await this.intoOpening(tok, goal); if (g2) this.log(g2); } } } finally { this._preMech = false; }
         }
       } catch (e) { if (e instanceof Cancelled) throw e; }
     }
@@ -2476,8 +2712,9 @@ class TotemBot extends EventEmitter {
           if (this._mechAt && Date.now() - this._mechAt < 3000) { await sleep(250); attempt = Math.min(attempt, 1); continue; }
           if (attempt < 4 && (this._mechTries = (attempt === 0 ? 0 : this._mechTries || 0)) < 3) {
             const m = await this.useMechanism(goal, tok).catch((e) => { if (e instanceof Cancelled) throw e; return ''; });
-            if (m) { this._mechTries++; this.log(m + ' - бегом в проход'); if (this._mechOpened) { const g2 = await this.intoOpening(tok); if (g2) this.log(g2); } else await sleep(250); continue; }
+            if (m) { this._mechTries++; this.log(m + ' - бегом в проход'); if (this._mechOpened) { const g2 = await this.intoOpening(tok, goal); if (g2) this.log(g2); } else await sleep(250); if (this._liftAgain) { this._liftAgain = false; attempt = Math.max(0, attempt - 1); } continue; }
           }
+          if (await this.rideBubbles(goal, tok)) { attempt = 0; continue; }
           throw new Error(`не дошёл: путь не строится, до цели ${left} бл.`);
         }
         // дошёл - всё нажатое по дороге помогло: не считать «не помогло» (вошёл через плиту, вышел, через минуту снова
@@ -2486,6 +2723,7 @@ class TotemBot extends EventEmitter {
         break;
       } catch (e) {
         this.check(tok);
+        if (attempt < 6 && Date.now() < until && await this.rideBubbles(goal, tok)) continue;
         // путь оборвался в воде (pathfinder не умеет вылезать на уступ) - вылезти самому и продолжить
         const feet = b.blockAt(b.entity.position);
         if (feet && /water|kelp|seagrass/.test(feet.name) && attempt < 5 && Date.now() < until && !/goal was changed/i.test(e.message)) {
@@ -2509,7 +2747,7 @@ class TotemBot extends EventEmitter {
         }
         if (/no path|без продвижения/i.test(e.message) && (this._npMech = attempt === 0 ? 1 : (this._npMech || 0) + 1) <= 3 && Date.now() < until && goal.x !== undefined) {
           const m = await this.useMechanism({ x: goal.x, y: goal.y ?? b.entity.position.y, z: goal.z }, tok).catch((er) => { if (er instanceof Cancelled) throw er; return ''; });
-          if (m) { bestAt = Date.now(); bestD = Infinity; this.log(m + ' - снова к цели'); if (this._mechOpened) { const g2 = await this.intoOpening(tok); if (g2) this.log(g2); } else await sleep(200); continue; }
+          if (m) { bestAt = Date.now(); bestD = Infinity; this.log(m + ' - снова к цели'); if (this._mechOpened) { const g2 = await this.intoOpening(tok, goal); if (g2) this.log(g2); } else await sleep(200); if (this._liftAgain) { this._liftAgain = false; this._npMech = Math.max(0, (this._npMech || 1) - 1); } continue; }
         }
         // цель сняло само тело - всплывает за воздухом (swim.js airPause): дождаться, пока вынырнет, и попытку не считать.
         // Иначе путь ставился снова в тот же миг, тело снова снимало, и 5 попыток сгорали за секунду - «The goal was
