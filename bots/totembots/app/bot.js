@@ -1700,6 +1700,9 @@ class TotemBot extends EventEmitter {
                 if (!diagExit(x + ax, z + az, P.y)) continue;
                 this.log(`наверх не лезется - у соседнего столба ${x + ax} ${z + az} есть выход наискосок, перелезаю`);
                 ctl('jump', false); ctl('forward', false);
+                // переходить на высоте, где у соседнего столба тоже лианы: сверху шагнул вбок над пустотой и упал в
+                // воду, 30 с выбирался (08.12 борт −772: стоял на 68,9, у соседа лианы до 67)
+                { const t2 = Date.now(); while (Date.now() - t2 < 2500 && !CL.test((b.blockAt(new Vec3(x + ax, Math.floor(b.entity.position.y + 0.01), z + az)) || {}).name || '')) { this.check(tok); await sleep(50); } }
                 return await this.climbLadder({ ...a, _col: new Vec3(x + ax, fy - 1, z + az), _hop: (a._hop || 0) + 1 }, tok);
               }
             }
