@@ -2051,6 +2051,41 @@ class TotemBot extends EventEmitter {
     return `прошёл в открывшийся проход у ${c.x} ${c.y} ${c.z} (стою ${Math.floor(q.x)} ${Math.floor(q.y)} ${Math.floor(q.z)})`;
   }
 
+  /** Расчёт наперёд для выхода из лифта (`intoLift`): каждый такт - какие прыжок и «вперёд» жать в следующий. Варианты:
+   *  первые d тактов (0-6) без прыжка, без упора или без обоих, дальше прыжок и упор. Каждый прогоняется физикой тела на
+   *  16 тактов (0,8 с); лучший - раньше всех стоит на опоре выше люка не над столбом, иначе - выше всех поднялся. Работает,
+   *  только пока тело у люка (от 1,5 ниже до 1,6 выше) и над столбом лифта или рядом. */
+  liftSteer(lift) {
+    const b = this.bot, { PlayerState } = require('prismarine-physics'), W = { getBlock: (p) => b.blockAt(p, false) };
+    const PL = [{ d: 0, j: true, f: true }];
+    for (let d = 1; d <= 6; d++) for (const [j, f] of [[false, true], [true, false], [false, false]]) PL.push({ d, j, f });
+    const over = (p) => Math.floor(p.x) === lift.x && Math.floor(p.z) === lift.z;
+    const near = (p) => p.y > lift.y - 1.5 && p.y < lift.y + 1.6 && Math.abs(p.x - lift.x - 0.5) < 1.2 && Math.abs(p.z - lift.z - 0.5) < 1.2;
+    const S = { on: false, act: false, n: 0 };
+    S.busy = () => S.on && S.act;
+    S.tick = () => {
+      const e = b.entity;
+      S.act = S.on && !!e && !!e.position && near(e.position) && !(e.onGround && e.position.y > lift.y + 0.9 && !over(e.position));
+      if (!S.act) return;
+      let best = null, bs = -Infinity;
+      for (const P of PL) {
+        const st = new PlayerState(b, { forward: true, back: false, left: false, right: false, jump: true, sprint: !!b.controlState.sprint, sneak: false });
+        let sc = -Infinity;
+        for (let i = 0; i < 16; i++) {
+          const pre = i < P.d; st.control.jump = pre ? P.j : true; st.control.forward = pre ? P.f : true;
+          try { b.physics.simulatePlayer(st, W); } catch { break; }
+          if (st.onGround && st.pos.y > lift.y + 0.9 && !over(st.pos)) { sc = 1000 - i; break; }
+          if (st.pos.y > sc) sc = st.pos.y;
+        }
+        if (sc > bs + 1e-6) { bs = sc; best = P; }
+      }
+      const P = best || PL[0], hold = P.d > 0;
+      try { b.setControlState('jump', hold ? P.j : true); b.setControlState('forward', hold ? P.f : true); } catch {}
+      if (process.env.TB_DEBUG_BACK && S.n++ < 60) this.log(`лифт-расчёт: ${e.position.y.toFixed(3)} vy ${e.velocity.y.toFixed(3)} -> d${P.d} j${+P.j} f${+P.f} ${bs >= 900 ? 'встану через ' + (1000 - bs) : 'верх ' + bs.toFixed(2)}`);
+    };
+    return S;
+  }
+
   /** Вверх сквозь открывшийся люк над лифтом из пузырьков: в столбе - середина и прыжок (всплыть), без бега; голова в
    *  люке - к цели, упираясь, с прыжком: из воды на уступ выталкивает, как игрока (в открытом люке не пузыри, а вода -
    *  сервер 26.3, 08.12; сам до пола люк не выкидывает). Готово - стою на опоре выше люка и не над ним. */
@@ -2065,6 +2100,14 @@ class TotemBot extends EventEmitter {
     try { b.pathfinder.setGoal(null); } catch {}
     const onFm = () => { if (process.env.TB_DEBUG_BACK) { const q = b.entity.position; this.log(`лифт: сервер поставил ${q.x.toFixed(2)} ${q.y.toFixed(2)} ${q.z.toFixed(2)} (${Date.now() - O.at} мс)`); } };
     b.on('forcedMove', onFm);
+    // выход из воды на уступ - когда жать прыжок и вперёд, решает расчёт наперёд той же физикой, что двигает тело. Игра
+    // толкает из воды вверх каждый такт, пока тело в воде и упирается в стенку; высота вылета = где был последний толчок,
+    // а он выпадает то у самой поверхности, то на 0,3 ниже (такт 0,3-0,4 бл.). Ступенька у выхода склада - 67,5, вылет
+    // 67,46-67,72: каждый третий мимо (разбор 13.12). Теперь каждый такт перебираются варианты «первые d тактов без
+    // прыжка или без упора, дальше как обычно» и берётся тот, где тело встаёт на опору выше люка раньше всех, а нет
+    // такого - где выше вылет. Нажатия игрока, без подталкивания тела
+    const steer = this.liftSteer(lift);
+    b.on('physicsTick', steer.tick);
     try {
       while (Date.now() - t1 < 3500) {
         this.check(tok);
@@ -2076,16 +2119,16 @@ class TotemBot extends EventEmitter {
           const dx = lift.x + 0.5 - q.x, dz = lift.z + 0.5 - q.z, d = Math.hypot(dx, dz);
           if (d > 0.12) look(new Vec3(lift.x + 0.5, q.y + 1.5, lift.z + 0.5));
           ctl('forward', d > 0.12);
-        } else { look(new Vec3(goal.x + 0.5, q.y + 1.5, goal.z + 0.5)); ctl('forward', true); }
+        } else { look(new Vec3(goal.x + 0.5, q.y + 1.5, goal.z + 0.5)); steer.on = true; if (!steer.busy()) ctl('forward', true); }
         // прыжок - пока в воде или над люком; вышел на уступ - отпустить, иначе скакал и не «стоял» (испытание 08.12)
         // в воде - со спринтом (владелец 12.12: «одновременно вперёд и пробел»): течение из открытого люка сносило назад,
         // и на верху подброса (67,0 - верх ступеньки у выхода) тело было на 0,1-0,15 бл. от края. Со спринтом промахов
         // 1 на выход вместо 2,4 (стенд 12.12)
-        ctl('sprint', b.entity.isInWater); ctl('jump', b.entity.isInWater || q.y < lift.y + 0.9 || (Math.floor(q.x) === lift.x && Math.floor(q.z) === lift.z));
+        ctl('sprint', b.entity.isInWater); if (!steer.busy()) ctl('jump', b.entity.isInWater || q.y < lift.y + 0.9 || (Math.floor(q.x) === lift.x && Math.floor(q.z) === lift.z));
         if (process.env.TB_DEBUG_BACK) this.log(`лифт: ${Date.now() - O.at} мс ${q.x.toFixed(2)} ${q.y.toFixed(2)} ${q.z.toFixed(2)} люк ${(b.blockAt(lift) || {}).name} vy ${b.entity.velocity.y.toFixed(3)}${b.entity.isInWater ? ' вода' : ''}`);
         await sleep(50);
       }
-    } finally { for (const k of ['forward', 'sprint', 'jump']) ctl(k, false); this.busyLook = wasBusy; b.removeListener('forcedMove', onFm); }
+    } finally { b.removeListener('physicsTick', steer.tick); for (const k of ['forward', 'sprint', 'jump']) ctl(k, false); this.busyLook = wasBusy; b.removeListener('forcedMove', onFm); }
     const q = b.entity.position;
     if (!out) {
       this.log(`сквозь люк над лифтом не вышел (${Date.now() - O.at} мс после кнопки), я у ${q.x.toFixed(1)} ${q.y.toFixed(1)} ${q.z.toFixed(1)}`);

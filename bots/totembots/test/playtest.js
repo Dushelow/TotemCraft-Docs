@@ -112,7 +112,9 @@ SC.follow = async () => {
   for (const [dx, dz] of [[1, 0], [1, 2], [0, 1], [-1, 1]]) { await O.run([{ act: 'goto', x: Math.floor(own().x) + dx, y: own().y, z: Math.floor(own().z) + dz }], 'шаг', 'master').catch(() => {}); await sleep(2500); }
   await sleep(8000); w.end(); clearInterval(jt);
   O._walk = false; O.bot.physicsEnabled = false;
-  report('за мной: 4 перехода по природе', w.st.max < 16 && dist() < 7 && J.jerks <= 2 && J.away === 0, `хозяин прошёл ${ok}/4, отставание макс ${w.st.max.toFixed(1)} бл., в конце ${dist().toFixed(1)}, застревал ${w.st.stuck} раз, рывков ${J.jerks}, уходил от стоящего хозяина ${J.away} (${r0.r})`);
+  // в конце бот может осматриваться (presence/companion: до 9 бл. от стоящего хозяина) - это задумано
+  const endOk = dist() < 7 || (A.sandbox && dist() < 10);
+  report('за мной: 4 перехода по природе', w.st.max < 12 && endOk && J.jerks <= 1 && J.away === 0, `хозяин прошёл ${ok}/4, отставание макс ${w.st.max.toFixed(1)} бл., в конце ${dist().toFixed(1)}${A.sandbox ? ' (осматривается)' : ''}, застревал ${w.st.stuck} раз, рывков ${J.jerks}, уходил от стоящего хозяина ${J.away} (${r0.r})`);
   await stop();
 };
 SC.come = async () => {
