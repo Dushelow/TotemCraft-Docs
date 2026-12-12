@@ -81,17 +81,24 @@ const SC = {};
 SC.follow = async () => {
   O._walk = true; O.bot.physicsEnabled = true;
   await ground('TbAlex', P.x + 3, P.z); await ground('TbOwner', P.x, P.z);
+  if (dist() > 4) { tp('TbAlex', own().x + 3, own().y, own().z); await sleep(800); }   // в «жизни» успел отойти, пока ставили хозяина
+  fs.appendFileSync(LOG, `${ts().padStart(7)} [старт] до хозяина ${dist().toFixed(1)}, бот ${me().toString()} хоз ${own().toString()} режим ${A.mode}\n`);
   const r0 = await order('иди за мной', '!follow(TbOwner)', 5000);
   const w = watch(() => dist() > 6);
   // рывки (STATUS «Открыто», 12.12): раз в 0,1 с скорость бота и хозяина. Рывок - бот шёл (>2,5 бл/с) и встал (<0,5)
   // при идущем хозяине дальше 3 бл.; «ушёл от хозяина» - хозяин стоит в 4 бл., а бот отошёл от него на 2+ бл.
+  const PC = { upd: 0, reset: 0, why: {} }; A.bot.on('path_update', (r) => { PC.upd++; PC.why[r.status] = (PC.why[r.status] || 0) + 1; }); A.bot.on('path_reset', (w) => { PC.lastReset = Date.now(); PC.reset++; PC.why[w] = (PC.why[w] || 0) + 1; });
   const J = { jerks: 0, moving: false, away: 0, pA: me().clone(), pO: own().clone(), idleAt: null, idleD: 0 };
   const jt = setInterval(() => {
     const vA = me().distanceTo(J.pA) * 10, vO = own().distanceTo(J.pO) * 10; J.pA = me().clone(); J.pO = own().clone();
+    // стоял - по смещению за 0,3 с, а не за 0,1: таймер теста срабатывал дважды между тактами движения, и бегущий бот
+    // выглядел вставшим (упора нет, впереди воздух, «вперёд» нажато - разбор 12.12)
+    J.h = (J.h || []).concat([me().clone()]).slice(-4); const v3 = J.h.length === 4 ? J.h[3].distanceTo(J.h[0]) / 0.3 : 9;
     if (vA > 2.5) J.moving = true;
-    else if (vA < 0.5 && J.moving) { J.moving = false; if (vO > 2 && dist() > 3) { J.jerks++; const pf = A.bot.pathfinder; fs.appendFileSync(LOG, `${ts().padStart(7)} [рывок] до хозяина ${dist().toFixed(1)}, хозяин ${vO.toFixed(1)} бл/с, режим ${A.mode}, путь ${pf.isMoving() ? 'идёт' : 'стоит'}, цель ${pf.goal ? pf.goal.constructor.name : 'нет'}, клавиши ${['forward', 'sprint', 'jump'].filter((k) => A.bot.getControlState(k)).join(',')}\n`); } }
-    if ((J.k = (J.k || 0) + 1) % 5 === 0 && dist() > 7) { const pf = A.bot.pathfinder; fs.appendFileSync(LOG, `${ts().padStart(7)} [след] до ${dist().toFixed(1)} бот ${vA.toFixed(1)} хоз ${vO.toFixed(1)} бл/с, бег ${A.bot.getControlState('sprint')}, путь ${pf.isMoving() ? 'идёт' : 'стоит'}, ${A.bot.entity.isInWater ? 'вода ' : ''}dy ${(own().y - me().y).toFixed(1)}\n`); }
-    if (vO < 0.2 && dist() < 4) { if (J.idleAt === null) { J.idleAt = Date.now(); J.idleD = dist(); } else if (dist() > J.idleD + 2) { J.away++; J.idleD = dist(); } }
+    else if (v3 < 0.5 && J.moving) { J.moving = false; if (vO > 2 && dist() > 3) { J.jerks++; const pf = A.bot.pathfinder; fs.appendFileSync(LOG, `${ts().padStart(7)} [рывок] до хозяина ${dist().toFixed(1)}, хозяин ${vO.toFixed(1)} бл/с, режим ${A.mode}, путь ${pf.isMoving() ? 'идёт' : 'стоит'}, цель ${pf.goal ? pf.goal.constructor.name : 'нет'}, клавиши ${['forward', 'sprint', 'jump'].filter((k) => A.bot.getControlState(k)).join(',')}, упор ${A.bot.entity.isCollidedHorizontally}, земля ${A.bot.entity.onGround}, после сброса пути ${PC.lastReset ? Date.now() - PC.lastReset : '-'} мс, блок впереди ${(A.bot.blockAt(me().offset(-Math.sin(A.bot.entity.yaw), 0, -Math.cos(A.bot.entity.yaw))) || {}).name}/${(A.bot.blockAt(me().offset(-Math.sin(A.bot.entity.yaw), 1, -Math.cos(A.bot.entity.yaw))) || {}).name}\n`); } }
+    if ((J.k = (J.k || 0) + 1) % 5 === 0 && dist() > 7) { const pf = A.bot.pathfinder; fs.appendFileSync(LOG, `${ts().padStart(7)} [след] до ${dist().toFixed(1)} бот ${vA.toFixed(1)} хоз ${vO.toFixed(1)} бл/с, бег ${A.bot.getControlState('sprint')}, путь ${pf.isMoving() ? 'идёт' : 'стоит'}, ${A.bot.entity.isInWater ? 'вода ' : ''}dy ${(own().y - me().y).toFixed(1)}, путей ${PC.upd} сбросов ${PC.reset} ${JSON.stringify(PC.why)}\n`); PC.upd = PC.reset = 0; PC.why = {}; }
+    // своё занятие («осматриваюсь» - шаг к месту рядом) не в счёт: это задумано, а ловим уход от хозяина из-за «за мной»
+    if (vO < 0.2 && dist() < 4) { if (J.idleAt === null) { J.idleAt = Date.now(); J.idleD = dist(); } else if (dist() > J.idleD + 2 && !A.sandbox) { J.away++; J.idleD = dist(); } }
     else if (vO >= 0.2) J.idleAt = null;
   }, 100);
   const legs = [[25, 0], [25, 20], [0, 30], [-15, 10]];

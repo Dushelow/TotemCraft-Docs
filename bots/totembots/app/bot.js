@@ -2036,7 +2036,7 @@ class TotemBot extends EventEmitter {
         { const kc = b.blockAt(c); if (kc && kc.boundingBox === 'block' && !this._closedSaid) { this._closedSaid = true; this.log(`проход закрылся через ${Date.now() - O.at + 150} мс после кнопки; я у ${q.x.toFixed(1)} ${q.y.toFixed(1)} ${q.z.toFixed(1)}`); } }
         const passed = (c.x - q.x) * (dir.x / L) + (c.z - q.z) * (dir.z / L) < -0.6;   // уже за проёмом
         const tgt = passed ? far : c;
-        await b.lookAt(new Vec3(tgt.x + 0.5, Math.max(q.y, tgt.y) + 1.4, tgt.z + 0.5), true);
+        b.lookAt(new Vec3(tgt.x + 0.5, Math.max(q.y, tgt.y) + 1.4, tgt.z + 0.5)).catch(() => {});   // на ходу, не ждать поворота (стена закрывается через 1-2 с)
         ctl('forward', true); ctl('sprint', true); ctl('jump', q.y < c.y - 0.2 || b.entity.isInWater);
         if (process.env.TB_DEBUG_BACK && true) this.log(`в проём: ${Date.now() - O.at} мс ${q.x.toFixed(2)} ${q.y.toFixed(2)} v${b.entity.velocity.x.toFixed(3)},${b.entity.velocity.y.toFixed(3)} земля ${b.entity.onGround} упор ${b.entity.isCollidedHorizontally} ${(b.blockAt(q) || {}).name}`);
         await sleep(50);
@@ -2056,6 +2056,10 @@ class TotemBot extends EventEmitter {
    *  сервер 26.3, 08.12; сам до пола люк не выкидывает). Готово - стою на опоре выше люка и не над ним. */
   async intoLift(tok, O, lift, goal) {
     const b = this.bot, ctl = (k, v) => { try { b.setControlState(k, v); } catch {} };
+    // голову к цели - на ходу, не дожидаясь поворота: плавный поворот от кнопки (она сзади) ждал до 0,35 с, люк за это
+    // время заливало водой, и из воды на уступ уже не выталкивало. Поворот сразу после кнопки - выход 1 из 1, через
+    // 0,4 с - почти всегда промах (разбор серии 12.12)
+    const look = (v) => { b.lookAt(v).catch(() => {}); };
     const t1 = Date.now(), wasBusy = this.busyLook; let out = false;
     this.busyLook = true;
     try { b.pathfinder.setGoal(null); } catch {}
@@ -2070,9 +2074,9 @@ class TotemBot extends EventEmitter {
         // другому краю, а у пола люка - упор в уступ и выпрыгнуть из воды на него
         if (!goal || goal.x === undefined || Math.hypot(goal.x - lift.x, goal.z - lift.z) < 1) {
           const dx = lift.x + 0.5 - q.x, dz = lift.z + 0.5 - q.z, d = Math.hypot(dx, dz);
-          if (d > 0.12) await b.lookAt(new Vec3(lift.x + 0.5, q.y + 1.5, lift.z + 0.5), true);
+          if (d > 0.12) look(new Vec3(lift.x + 0.5, q.y + 1.5, lift.z + 0.5));
           ctl('forward', d > 0.12);
-        } else { await b.lookAt(new Vec3(goal.x + 0.5, q.y + 1.5, goal.z + 0.5), true); ctl('forward', true); }
+        } else { look(new Vec3(goal.x + 0.5, q.y + 1.5, goal.z + 0.5)); ctl('forward', true); }
         // прыжок - пока в воде или над люком; вышел на уступ - отпустить, иначе скакал и не «стоял» (испытание 08.12)
         // в воде - со спринтом (владелец 12.12: «одновременно вперёд и пробел»): течение из открытого люка сносило назад,
         // и на верху подброса (67,0 - верх ступеньки у выхода) тело было на 0,1-0,15 бл. от края. Со спринтом промахов

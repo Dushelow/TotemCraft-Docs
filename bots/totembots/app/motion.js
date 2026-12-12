@@ -79,16 +79,22 @@ function install(bot, tb) {
       const ok = off() < SETTLED, now = Date.now();
       st.waiters = st.waiters.filter((w) => { if (ok || now > w.until) { w.res(); return false; } return true; });
     }
+    // своё занятие рядом с хозяином («осматриваюсь») - хозяин пошёл: бросить в этот же такт. Проверка занятий раз в
+    // секунду (companion.js) трогала с места на секунду позже, и бот рывком догонял (замер «за мной» 12.12)
+    if (tb && tb.sandbox && tb.mode === 'follow' && tb.comp && tb.comp.stop && tb.sandboxEnd) {
+      const o = tb.followName && tb.player && tb.player(tb.followName);
+      if (o && o.position.distanceTo(tb.comp.stop) > 1.5) tb.sandboxEnd('хозяин пошёл');
+    }
     smoothFollow(bot, tb);
   });
   return st;
 }
 
-/** Скорость сущности по смещению за ~0,5 с, бл/с: скорость игроков из пакетов не приходит (o.velocity почти всегда 0). */
+/** Скорость сущности по смещению за ~0,3 с, бл/с: скорость игроков из пакетов не приходит (o.velocity почти всегда 0). */
 function speedOf(o) {
   if (!o || !o.position) return 0;
   const now = Date.now(), s = (o._tbSpd = o._tbSpd || { p: o.position.clone(), at: now, v: 0 });
-  if (now - s.at >= 500) { s.v = Math.hypot(o.position.x - s.p.x, o.position.z - s.p.z) / ((now - s.at) / 1000); s.p = o.position.clone(); s.at = now; }
+  if (now - s.at >= 300) { s.v = Math.hypot(o.position.x - s.p.x, o.position.z - s.p.z) / ((now - s.at) / 1000); s.p = o.position.clone(); s.at = now; }
   return s.v;
 }
 
@@ -109,12 +115,28 @@ function smoothFollow(bot, tb) {
  */
 class GoalFollowCalm extends goals.GoalFollow {
   constructor(entity, range, bot, band = 2.5) { super(entity, range); this.bot = bot; this.calmSq = (range + band) * (range + band); }
-  /** Хозяин идёт: за последние ~0,5 с сместился больше чем на 0,4 бл. (скорость игроков из пакетов не приходит). */
+  /** Хозяин идёт: за последние ~0,3 с сместился больше чем на 0,25 бл. (скорость игроков из пакетов не приходит). */
   ownerWalking() {
     const o = this.entity; if (!o || !o.position) return false;
     const now = Date.now(), s = (o._tbWalk = o._tbWalk || { p: o.position.clone(), at: now, walking: false });
-    if (now - s.at >= 500) { s.walking = o.position.distanceTo(s.p) > 0.4; s.p = o.position.clone(); s.at = now; }
+    if (now - s.at >= 300) { s.walking = o.position.distanceTo(s.p) > 0.25; s.p = o.position.clone(); s.at = now; }
     return s.walking;
+  }
+  /** Новый путь - только когда хозяин ушёл заметно от прежней точки, а порог растёт с отставанием (треть расстояния).
+   *  Было: каждые 3 бл. хода хозяина, за бегущим - дважды в секунду; новый путь начинается с середины клетки, где бот
+   *  стоит, и на каждом он притормаживал и доворачивал (разрыв 10-19 бл. на стенде 12.12). Далеко путь к точке
+   *  полусекундной давности почти тот же; рядом - как раньше, по range. */
+  hasChanged() {
+    const p = this.entity.position.floored(), e = this.bot && this.bot.entity;
+    const dx = this.x - p.x, dy = this.y - p.y, dz = this.z - p.z;
+    // стою, а хозяин пошёл - трогаться с первого его блока, не с третьего: бот стартовал на секунду позже, и за бегущим
+    // разрыв 8-9 бл. так и держался до его остановки (скорости равны, стенд 12.12)
+    // (хозяин ещё в пределах range - трогаться незачем: шаг и стоп, рывок)
+    const start = e && !this.bot.pathfinder.isMoving() && this.ownerWalking() && e.position.distanceSquared(this.entity.position) > this.rangeSq + 2;
+    const far = e ? e.position.distanceTo(this.entity.position) / 3 : 0, thr = start ? 1 : Math.max(this.rangeSq, far * far);
+    if (dx * dx + dy * dy + dz * dz <= thr && !(dy && Math.abs(dy) >= 2)) return false;
+    this.x = p.x; this.y = p.y; this.z = p.z;
+    return true;
   }
   isEnd(node) {
     const b = this.bot, e = b && b.entity;
