@@ -27,7 +27,7 @@ console.log('--- тропы: ' + (r ? `маршрут ${Math.round(r.len)} бл.
     opts: { masters: [] },   // life.js с 05.12 смотрит, рядом ли хозяин
     memory: { data: { places: { d: { name: 'мой дом', x: 200, y: 64, z: 0, dim: 'обычный мир', at: 1 } } } }, dimName: () => 'обычный мир', skills: { builtNear: () => null } });
   const pick = (tb) => (needs(tb)[0] || { k: 'ничего' }).k;
-  const r = [['день, всё хорошо', pick(mk(6000, 20, 20)), 'ничего'], ['ночь', pick(mk(15000, 20, 20)), 'ночь'], ['вечер', pick(mk(11500, 20, 20)), 'вечер'],
+  const r = [['день, всё хорошо - прогулка (коммит «прогулки»)', pick(mk(6000, 20, 20)), 'прогулка'], ['ночь', pick(mk(15000, 20, 20)), 'ночь'], ['вечер', pick(mk(11500, 20, 20)), 'вечер'],
     ['полный инвентарь', pick(mk(6000, 20, 1)), 'тяжело'], ['ночь + враг + 5 здоровья', pick(mk(15000, 5, 20, true)), 'опасность']];
   const bad = r.filter((x) => x[1] !== x[2]);
   console.log(`--- жизнь тела: ${r.length - bad.length} из ${r.length}${bad.length ? ' НЕ ТАК: ' + bad.map((x) => x[0] + ' -> ' + x[1]).join(', ') : ''}`);
@@ -393,7 +393,8 @@ console.log('--- тропы: ' + (r ? `маршрут ${Math.round(r.len)} бл.
 {
   const EE = require('events');
   const src = fs.readFileSync(path.join(__dirname, '../app/bot.js'), 'utf8');
-  const own = new Set([...src.matchAll(/^  (?:async )?([a-zA-Z_]\w*)\(/gm)].map((m) => m[1]));
+  // только методы класса тела: маленькие классы целей в начале файла (heuristic, isEnd) - не тело
+  const own = new Set([...src.slice(src.indexOf('class TotemBot')).matchAll(/^  (?:async )?([a-zA-Z_]\w*)\(/gm)].map((m) => m[1]));
   const bad = [], seen = {};
   for (const m of ['vehicles', 'house', 'perception', 'water', 'containers', 'errand', 'atlas', 'trade', 'hearing', 'senses', 'marks', 'health', 'portals']) {
     for (const C of Object.values(require('../app/' + m))) {
