@@ -24,6 +24,7 @@ console.log('--- тропы: ' + (r ? `маршрут ${Math.round(r.len)} бл.
   const mk = (time, health, freeSlots, foe) => ({
     bot: { entity: { position: { x: 0, y: 64, z: 0 } }, time: { timeOfDay: time }, game: { dimension: 'minecraft:overworld' }, health,
       inventory: { emptySlotCount: () => freeSlots }, entities: foe ? { 1: { position: { x: 3, y: 64, z: 0, distanceTo: () => 3 }, type: 'hostile' } } : {}, findBlock: () => null },
+    opts: { masters: [] },   // life.js с 05.12 смотрит, рядом ли хозяин
     memory: { data: { places: { d: { name: 'мой дом', x: 200, y: 64, z: 0, dim: 'обычный мир', at: 1 } } } }, dimName: () => 'обычный мир', skills: { builtNear: () => null } });
   const pick = (tb) => (needs(tb)[0] || { k: 'ничего' }).k;
   const r = [['день, всё хорошо', pick(mk(6000, 20, 20)), 'ничего'], ['ночь', pick(mk(15000, 20, 20)), 'ночь'], ['вечер', pick(mk(11500, 20, 20)), 'вечер'],

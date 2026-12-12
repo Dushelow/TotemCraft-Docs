@@ -13,7 +13,8 @@ function body(script) {
     bot: { entity: { position: { x: 0, y: 64, z: 0 } }, health: 20, players: { Valghard: {}, CaptianRage: {} }, registry: { foodsByName: {} } },
     memory: { data: { places: {} }, bot: (n) => (mem.bots[n] = mem.bots[n] || {}), save() { mem.saved = (mem.saved || 0) + 1; } },
     log(t) { this.logs.push(t); }, ev() {}, dimName: () => 'обычный мир', say(t, ch, to) { this.said.push(`${to}: ${t}`); }, cancel() {},
-    player: (n) => ({ position: { x: 1, y: 64, z: 1, distanceTo: () => 2 } }),   // 29.11: errand.js questSay меряет расстояние invCounts() { return this.inv; },
+    player: (n) => ({ position: { x: 1, y: 64, z: 1, distanceTo: () => 2 } }),   // 29.11: errand.js questSay меряет расстояние
+    invCounts() { return this.inv; },
     async pickup() {}, async gearUp() { return 'всё нужное уже с собой'; },
     async run(acts, label) { this.ran.push(acts[0].act); return script(acts[0], this); },
   });

@@ -83,6 +83,16 @@ SC.follow = async () => {
   await ground('TbAlex', P.x + 3, P.z); await ground('TbOwner', P.x, P.z);
   const r0 = await order('иди за мной', '!follow(TbOwner)', 5000);
   const w = watch(() => dist() > 6);
+  // рывки (STATUS «Открыто», 12.12): раз в 0,1 с скорость бота и хозяина. Рывок - бот шёл (>2,5 бл/с) и встал (<0,5)
+  // при идущем хозяине дальше 3 бл.; «ушёл от хозяина» - хозяин стоит в 4 бл., а бот отошёл от него на 2+ бл.
+  const J = { jerks: 0, moving: false, away: 0, pA: me().clone(), pO: own().clone(), idleAt: null, idleD: 0 };
+  const jt = setInterval(() => {
+    const vA = me().distanceTo(J.pA) * 10, vO = own().distanceTo(J.pO) * 10; J.pA = me().clone(); J.pO = own().clone();
+    if (vA > 2.5) J.moving = true;
+    else if (vA < 0.5 && J.moving) { J.moving = false; if (vO > 2 && dist() > 3) { J.jerks++; const pf = A.bot.pathfinder; fs.appendFileSync(LOG, `${ts().padStart(7)} [рывок] до хозяина ${dist().toFixed(1)}, хозяин ${vO.toFixed(1)} бл/с, режим ${A.mode}, путь ${pf.isMoving() ? 'идёт' : 'стоит'}, цель ${pf.goal ? pf.goal.constructor.name : 'нет'}, клавиши ${['forward', 'sprint', 'jump'].filter((k) => A.bot.getControlState(k)).join(',')}\n`); } }
+    if (vO < 0.2 && dist() < 4) { if (J.idleAt === null) { J.idleAt = Date.now(); J.idleD = dist(); } else if (dist() > J.idleD + 2) { J.away++; J.idleD = dist(); } }
+    else if (vO >= 0.2) J.idleAt = null;
+  }, 100);
   const legs = [[25, 0], [25, 20], [0, 30], [-15, 10]];
   let ok = 0;
   for (const [dx, dz] of legs) {
@@ -90,9 +100,11 @@ SC.follow = async () => {
     if (!/хозяин не дошёл|ош /.test(String(res))) ok++;
     await sleep(3000);
   }
-  await sleep(4000); w.end();
+  // хозяин рядом переминается: шаги по 1-2 бл. и стоит - бот не должен ходить туда-сюда и уходить
+  for (const [dx, dz] of [[1, 0], [1, 2], [0, 1], [-1, 1]]) { await O.run([{ act: 'goto', x: Math.floor(own().x) + dx, y: own().y, z: Math.floor(own().z) + dz }], 'шаг', 'master').catch(() => {}); await sleep(2500); }
+  await sleep(8000); w.end(); clearInterval(jt);
   O._walk = false; O.bot.physicsEnabled = false;
-  report('за мной: 4 перехода по природе', w.st.max < 16 && dist() < 7, `хозяин прошёл ${ok}/4, отставание макс ${w.st.max.toFixed(1)} бл., в конце ${dist().toFixed(1)}, застревал ${w.st.stuck} раз (${r0.r})`);
+  report('за мной: 4 перехода по природе', w.st.max < 16 && dist() < 7 && J.jerks <= 2 && J.away === 0, `хозяин прошёл ${ok}/4, отставание макс ${w.st.max.toFixed(1)} бл., в конце ${dist().toFixed(1)}, застревал ${w.st.stuck} раз, рывков ${J.jerks}, уходил от стоящего хозяина ${J.away} (${r0.r})`);
   await stop();
 };
 SC.come = async () => {

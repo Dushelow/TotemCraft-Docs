@@ -100,9 +100,18 @@ function smoothFollow(bot, tb) {
  */
 class GoalFollowCalm extends goals.GoalFollow {
   constructor(entity, range, bot, band = 2.5) { super(entity, range); this.bot = bot; this.calmSq = (range + band) * (range + band); }
+  /** Хозяин идёт: за последние ~0,5 с сместился больше чем на 0,4 бл. (скорость игроков из пакетов не приходит). */
+  ownerWalking() {
+    const o = this.entity; if (!o || !o.position) return false;
+    const now = Date.now(), s = (o._tbWalk = o._tbWalk || { p: o.position.clone(), at: now, walking: false });
+    if (now - s.at >= 500) { s.walking = o.position.distanceTo(s.p) > 0.4; s.p = o.position.clone(); s.at = now; }
+    return s.walking;
+  }
   isEnd(node) {
     const b = this.bot, e = b && b.entity;
-    if (e && !b.pathfinder.isMoving() && Math.abs(node.x - Math.floor(e.position.x)) <= 1 && Math.abs(node.z - Math.floor(e.position.z)) <= 1 && Math.abs(node.y - Math.floor(e.position.y)) <= 1) {
+    // «стою рядом - не трогаюсь» только пока хозяин сам стоит: путь при каждом его шаге строится заново, бот в этот миг
+    // «не идёт» - и правило гасило ход, когда хозяин уходил (рывки «за мной», замер на стенде 12.12: 3 остановки за проход)
+    if (e && !b.pathfinder.isMoving() && !this.ownerWalking() && Math.abs(node.x - Math.floor(e.position.x)) <= 1 && Math.abs(node.z - Math.floor(e.position.z)) <= 1 && Math.abs(node.y - Math.floor(e.position.y)) <= 1) {
       const dx = this.x - node.x, dy = this.y - node.y, dz = this.z - node.z;
       return dx * dx + dy * dy + dz * dz <= this.calmSq;
     }

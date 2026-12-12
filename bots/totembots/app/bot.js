@@ -247,6 +247,7 @@ class TotemBot extends EventEmitter {
       setTimeout(() => { const g = this.goal && this.goal(); if (g && g.state === 'run' && !this._goalBusy) { this.log('продолжаю цель'); this.goalLoop().catch(() => {}); } }, 14000);
       if (this.dim && this.dim !== bot.game.dimension) {
         this.event(`ты в другом измерении: ${this.dimName()}`);
+        this._hatchMemos = null;   // память о люках - по измерению
         // прошёл портал (а не умер): стоял в портале перед этим - запомнить пару «вход -> выход»
         const was = this.inPortal, fromDim = this.dim;
         if (was && Date.now() - was.at < 15000 && this.travel) {
@@ -2148,6 +2149,25 @@ class TotemBot extends EventEmitter {
 
   /** Где встать перед люком: рядом с ним, не над ним, кнопку достаю рукой (4,2 бл. от глаз), путь по клеткам до люка
    *  самый короткий. Пол под ногами твёрдый, две клетки свободны. */
+  /** Память о люках, в которые не успел: кнопка -> клетки проёма и спуска. Общая для ботов и переживает перезапуск
+   *  (memory.data.hatches, по измерению): в игре второй раз - сразу с места перед люком. Было - только до перезапуска. */
+  hatchMemos() {
+    if (!this._hatchMemos) {
+      this._hatchMemos = new Map();
+      const H = (this.memory && this.memory.data && this.memory.data.hatches) || {};
+      for (const [k, m] of Object.entries(H)) if (m && m.dim === this.dimName() && Date.now() - m.at < 30 * 86400000) this._hatchMemos.set(k, { key: k, cells: m.cells.map((a) => new Vec3(a[0], a[1], a[2])), c: new Vec3(m.c[0], m.c[1], m.c[2]), at: m.at });
+    }
+    return this._hatchMemos;
+  }
+  rememberHatch(hm) {
+    this.hatchMemos().set(hm.key, hm);
+    if (!this.memory || !this.memory.data) return;
+    const H = (this.memory.data.hatches = this.memory.data.hatches || {});
+    H[hm.key] = { dim: this.dimName(), at: hm.at, c: [hm.c.x, hm.c.y, hm.c.z], cells: hm.cells.map((v) => [v.x, v.y, v.z]) };
+    const ks = Object.keys(H); if (ks.length > 40) { ks.sort((a, b) => H[a].at - H[b].at); for (const k of ks.slice(0, ks.length - 40)) delete H[k]; }
+    try { this.memory.save(); } catch {}
+  }
+
   hatchSpot(btn, hm) {
     const b = this.bot, c = hm.c, cols = new Set(hm.cells.map((v) => v.x + ',' + v.z)), bc = btn.offset(0.5, 0.5, 0.5);
     let best = null, bl = Infinity;
@@ -2220,6 +2240,7 @@ class TotemBot extends EventEmitter {
           const hd = Math.hypot(dropAim.x - q.x, dropAim.z - q.z);
           if (hd > 0.06) await b.lookAt(new Vec3(dropAim.x, q.y + 1.5, dropAim.z), true);
           ctl('forward', hd > 0.06); ctl('sprint', false); ctl('sneak', false); ctl('jump', false);
+          if (process.env.TB_DEBUG_BACK) this.log(`люк, в спуске: ${q.x.toFixed(2)} ${q.y.toFixed(2)} ${q.z.toFixed(2)} vy ${b.entity.velocity.y.toFixed(3)} ${wet ? 'вода ' : ''}упор ${b.entity.isCollidedHorizontally} поза ${this.bodyPoseNow ? this.bodyPoseNow() : '?'} ноги ${(b.blockAt(q) || {}).name} сосед ${(b.blockAt(q.offset(0, 0, -0.5)) || {}).name}`);
           await sleep(50); continue;
         }
         const tx = step ? step.x + 0.5 : goal.x + 0.5, tz = step ? step.z + 0.5 : goal.z + 0.5;
@@ -2238,10 +2259,10 @@ class TotemBot extends EventEmitter {
       this.log(`в люк не успел (${Date.now() - O.at} мс после кнопки), я у ${q.x.toFixed(1)} ${q.y.toFixed(1)} ${q.z.toFixed(1)}`);
       if (O.key && this._mechTried) { this._mechTried.set.delete(O.key); this._mechAt = 0; }
       // как игрок со второго раза: запомнить, где открывается, - в следующий раз встать перед люком и жать оттуда
-      this._hatchMemo = { key: O.key, cells: [...O.cells, ...(drop ? [drop] : [])], c, at: Date.now() };
+      this.rememberHatch({ key: O.key, cells: [...O.cells, ...(drop ? [drop] : [])], c, at: Date.now() });
       return '';
     }
-    if (this._hatchMemo && this._hatchMemo.key === O.key) this._hatchMemo.at = Date.now();
+    { const hm = this.hatchMemos().get(O.key); if (hm) { hm.at = Date.now(); this.rememberHatch(hm); } }
     // долететь до дна, потом идти дальше: путь из воздуха не строится, и задание сдавалось на лету («не на полу»)
     { const D = drop || c, aim = { x: D.x + 0.5 + (drop ? Math.sign(drop.x - c.x) * 0.15 : 0), z: D.z + 0.5 + (drop ? Math.sign(drop.z - c.z) * 0.15 : 0) };
       // до опоры или пока не перестал падать (вода на дне): «в воде» не годится - краем тела задевал соседний столб воды
@@ -2363,9 +2384,14 @@ class TotemBot extends EventEmitter {
     // стены висел на верху лестницы и не жал, испытание с помехами 06.12)
     // и на лестнице, которая здесь кончается (выше ног не лестница и не люк): короткая лестница над кнопкой у секретной
     // стены - выше лезть некуда, бот висел на ней и не жал (испытание выхода 06.12)
+    let wedged = false;
     { const fk = b.blockAt(me), onL = /ladder|vine|scaffolding/.test((fk || {}).name || '');
       const top = onL ? !/ladder|vine|scaffolding|_trapdoor$/.test((b.blockAt(me.offset(0, 1, 0)) || {}).name || '') : /ladder|vine|scaffolding/.test((b.blockAt(me.offset(0, -1, 0)) || {}).name || '');
-      if ((onL && !top) || (!b.entity.onGround && !b.entity.isInWater && !top)) return dbg('не на полу'); }
+      // зажат: не на полу, но и не падает - голова в блоке (люк на поршнях закрылся над телом, склад-секретка 12.12). Кнопка
+      // рядом - единственный выход: жать, а не ждать пола, которого не будет
+      wedged = false;
+      if (!b.entity.onGround && !b.entity.isInWater && !onL) { const y0 = me.y; await sleep(300); wedged = Math.abs(b.entity.position.y - y0) < 0.02 && !b.entity.onGround; if (wedged) this.log('зажат: не на полу и не падаю - жму кнопку всё равно'); }
+      if ((onL && !top) || (!b.entity.onGround && !b.entity.isInWater && !top && !wedged)) return dbg('не на полу'); }
     const CTRL = /(_button|^lever|_pressure_plate)$/, GATE = /(_door|^piston|^sticky_piston|piston_head|^iron_bars)$/;   // люки и калитки кнопками почти не открывают - кнопки у них не жать (23.11: жал кнопки на корабле)
     const gp = goal.x !== undefined ? new Vec3(goal.x, goal.y ?? me.y, goal.z) : me;
     // «нажал - не помогла» помнить минуту и только для этой же цели: плита в канале впустила в комнату, а следующий вход
@@ -2399,8 +2425,11 @@ class TotemBot extends EventEmitter {
     }
     // кнопка люка, в который только что не успел, - снова она, а не ближняя другая (серия 08.12: после промаха жал соседнюю
     // кнопку склада и уходил в сторону)
-    const hm0 = this._hatchMemo && Date.now() - this._hatchMemo.at < 600000 ? b.findBlocks({ matching: (bl) => CTRL.test(bl.name), maxDistance: 10, count: 40 }).find((q) => q.toString() === this._hatchMemo.key) : null;
-    let p = own[0] || hm0 || pick;
+    const hm0 = this.hatchMemos().size ? b.findBlocks({ matching: (bl) => CTRL.test(bl.name), maxDistance: 10, count: 40 }).find((q) => this.hatchMemos().has(q.toString())) : null;
+    // зажат или сижу в самом люке (закрылся надо мной) - только то, до чего дотягиваюсь отсюда: к месту перед люком не
+    // пройти (серия 12.12: выбрал кнопку люка за 5 бл. и сдался)
+    const inHatch = [...this.hatchMemos().values()].some((hm) => me.y < hm.c.y + 0.5 && me.y > hm.c.y - 3 && hm.cells.some((v) => v.x === Math.floor(me.x) && v.z === Math.floor(me.z)));
+    let p = own[0] || (wedged || inHatch ? cands.find((q) => reach(q)) : null) || hm0 || pick;
     if (p && budget.keys.size >= 4 && !budget.keys.has(p.toString())) { dbg('4 разных в минуту'); p = null; }
     if (!p && process.env.TB_DEBUG_BACK) { const all = b.findBlocks({ matching: (bl) => CTRL.test(bl.name), maxDistance: 10, count: 40 }); this.log(`механизм: не выбран (я ${me.x.toFixed(1)} ${me.y.toFixed(1)} ${me.z.toFixed(1)}); рядом ${all.map((q) => `${b.blockAt(q).name.replace(/_.*/, '')} ${q}${tried.set.has(q.toString()) ? ' жал' : ''}${Date.now() - (far.get(q.toString()) || 0) < 20000 ? ' далеко' : ''}${near(q) ? '' : ' без двери'}`).join(', ')}; бюджет ${budget.n}/${budget.keys.size}`); }
     if (!p) return '';
@@ -2469,13 +2498,14 @@ class TotemBot extends EventEmitter {
     }
     // кнопка люка, в который в прошлый раз не успел: открыт ~1,5 с - встать перед ним (не на него: нужен разбег, чтобы
     // нырнуть), откуда достаю кнопку, и жать оттуда (владелец 08.12: «быстро подбежать... не прям на него встать, а перед ним»)
-    { const hm = this._hatchMemo;
-      if (hm && hm.key === p.toString() && Date.now() - hm.at < 600000) {
+    { const hm = this.hatchMemos().get(p.toString());
+      if (hm) {
         const s0 = this.hatchSpot(p, hm);
         if (s0) {
           const at = b.entity.position.floored();
           if (!at.equals(s0)) { this._toHatch = true; try { await this.goto(new goals.GoalBlock(s0.x, s0.y, s0.z), tok, 15000).catch((e) => { if (e instanceof Cancelled) throw e; }); } finally { this._toHatch = false; } }
-          this.log(`к люку: встал у ${s0.x} ${s0.y} ${s0.z}, жму отсюда`);
+          const at2 = b.entity.position.floored();
+          this.log(at2.equals(s0) ? `к люку: встал у ${s0.x} ${s0.y} ${s0.z}, жму отсюда` : `к люку не дошёл (стою ${at2.x} ${at2.y} ${at2.z})`);
         }
       } }
     // дотягиваюсь (до 4 бл. от глаз) - жать с места: шаг к кнопке у лаза уводил обратно в шахту, и бот падал (23.11)
@@ -2644,7 +2674,19 @@ class TotemBot extends EventEmitter {
         if (process.env.TB_DEBUG_BACK) this.log(`проверка пути до цели: ${pr && pr.status}`);
         if (pr && pr.status !== 'success') {
           this._preMech = true;
-          try { const m = await this.useMechanism({ x: goal.x, y: goal.y ?? b.entity.position.y, z: goal.z }, tok); if (m) { this.log(m + ' - путь к цели был закрыт'); if (this._mechOpened) { const g2 = await this.intoOpening(tok, goal); if (g2) this.log(g2); } } } finally { this._preMech = false; }
+          // нажал, а проход не открылся и пути всё нет - следующая кнопка здесь же, до 3: иначе частичный путь уводил из
+          // комнаты, и кнопок рядом уже не было (склад-секретка 12.12: жал кнопку двери, ушёл на 13 бл. и сдался)
+          try {
+            for (let k = 0; k < 3; k++) {
+              const m = await this.useMechanism({ x: goal.x, y: goal.y ?? b.entity.position.y, z: goal.z }, tok);
+              if (!m) break;
+              this.log(m + ' - путь к цели был закрыт');
+              if (this._mechOpened) { const g2 = await this.intoOpening(tok, goal); if (g2) this.log(g2); break; }
+              while (Date.now() - (this._mechAt || 0) < 3000) { await sleep(200); this.check(tok); }
+              const pr2 = b.pathfinder.getPathTo(b.pathfinder.movements, goal, 600);
+              if (!pr2 || pr2.status === 'success') break;
+            }
+          } finally { this._preMech = false; }
         }
       } catch (e) { if (e instanceof Cancelled) throw e; }
     }
@@ -3532,7 +3574,9 @@ class TotemBot extends EventEmitter {
             } finally { this._boatToward = null; }
             break;
           }
-          case 'dismount': r = await this.dismount(); break;
+          // «слезай»: сижу в лодке, на лошади - слезть; ни на чём не сижу, а вишу на лестнице - спуститься по ней (одно слово
+          // на оба случая, как у игрока; правило лестницы перебивало лодку, приказ «слезай» в тесте приказов, 12.12)
+          case 'dismount': r = !this.bot.vehicle && /ladder|vine|scaffolding/.test((this.bot.blockAt(this.bot.entity.position) || {}).name || '') ? await this.climbLadder({ dir: 'down' }, tok) : await this.dismount(); break;
           case 'quiet': this.opts.quiet = a.on !== false; if (this.onQuiet) this.onQuiet(this.opts.quiet); r = this.opts.quiet ? 'тихий режим: в чат не пишу' : 'снова могу говорить в чат'; break;
           case 'sit': { let ok = this.sitNear ? await this.sitNear(b0()) : false; if (!ok && !this.bot.vehicle) { this.bot.chat('/sit'); await new Promise((res) => setTimeout(res, 800)); ok = !!this.bot.vehicle; if (ok) this.seat = { since: Date.now(), at: b0().clone() }; } if (!ok) throw new Error('сесть негде: рядом нет свободной нижней ступеньки, полублока или подушки, /sit не сработал'); r = 'села'; break; }
           case 'drive': r = await this.drive(a, tok); break;
