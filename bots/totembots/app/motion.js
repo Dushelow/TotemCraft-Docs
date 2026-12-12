@@ -84,14 +84,23 @@ function install(bot, tb) {
   return st;
 }
 
+/** Скорость сущности по смещению за ~0,5 с, бл/с: скорость игроков из пакетов не приходит (o.velocity почти всегда 0). */
+function speedOf(o) {
+  if (!o || !o.position) return 0;
+  const now = Date.now(), s = (o._tbSpd = o._tbSpd || { p: o.position.clone(), at: now, v: 0 });
+  if (now - s.at >= 500) { s.v = Math.hypot(o.position.x - s.p.x, o.position.z - s.p.z) / ((now - s.at) / 1000); s.p = o.position.clone(); s.at = now; }
+  return s.v;
+}
+
 /** Следом за хозяином: рядом - шагом, а бегом - только отстав или когда хозяин сам бежит. */
 function smoothFollow(bot, tb) {
   if (!tb || tb.mode !== 'follow' || !tb.followName || !bot.getControlState('sprint')) return;
   const o = tb.player && tb.player(tb.followName); if (!o) return;
   const d = o.position.distanceTo(bot.entity.position);
-  const ov = o.velocity ? Math.hypot(o.velocity.x, o.velocity.z) : 0;
+  // бег игрока ~5,6 бл/с, шаг ~4,3: хозяин быстрее 4,8 - бежит, бежать и боту. Было по o.velocity (всегда 0) - бот шёл
+  // шагом за бегущим хозяином и отставал до 17 бл. (замер «за мной» на стенде 12.12)
   const near = (+(tb.opts && tb.opts.followDist) || 3) + 5;
-  if (d < near && ov < 0.25 && !bot.entity.isInWater) bot.setControlState('sprint', false);   // 0,25 бл/такт - бег игрока
+  if (d < near && speedOf(o) < 4.8 && !bot.entity.isInWater) bot.setControlState('sprint', false);
 }
 
 /**
@@ -112,11 +121,13 @@ class GoalFollowCalm extends goals.GoalFollow {
     // «стою рядом - не трогаюсь» только пока хозяин сам стоит: путь при каждом его шаге строится заново, бот в этот миг
     // «не идёт» - и правило гасило ход, когда хозяин уходил (рывки «за мной», замер на стенде 12.12: 3 остановки за проход)
     if (e && !b.pathfinder.isMoving() && !this.ownerWalking() && Math.abs(node.x - Math.floor(e.position.x)) <= 1 && Math.abs(node.z - Math.floor(e.position.z)) <= 1 && Math.abs(node.y - Math.floor(e.position.y)) <= 1) {
-      const dx = this.x - node.x, dy = this.y - node.y, dz = this.z - node.z;
+      // до хозяина сейчас, а не до точки цели: та обновляется, только когда он отошёл на range, и бот «рядом» стоял в 7 бл.
+      const o = this.entity && this.entity.position, tx = o ? Math.floor(o.x) : this.x, ty = o ? Math.floor(o.y) : this.y, tz = o ? Math.floor(o.z) : this.z;
+      const dx = tx - node.x, dy = ty - node.y, dz = tz - node.z;
       return dx * dx + dy * dy + dz * dz <= this.calmSq;
     }
     return super.isEnd(node);
   }
 }
 
-module.exports = { install, GoalFollowCalm, wrap };
+module.exports = { install, GoalFollowCalm, wrap, speedOf };

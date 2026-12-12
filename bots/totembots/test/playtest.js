@@ -90,6 +90,7 @@ SC.follow = async () => {
     const vA = me().distanceTo(J.pA) * 10, vO = own().distanceTo(J.pO) * 10; J.pA = me().clone(); J.pO = own().clone();
     if (vA > 2.5) J.moving = true;
     else if (vA < 0.5 && J.moving) { J.moving = false; if (vO > 2 && dist() > 3) { J.jerks++; const pf = A.bot.pathfinder; fs.appendFileSync(LOG, `${ts().padStart(7)} [рывок] до хозяина ${dist().toFixed(1)}, хозяин ${vO.toFixed(1)} бл/с, режим ${A.mode}, путь ${pf.isMoving() ? 'идёт' : 'стоит'}, цель ${pf.goal ? pf.goal.constructor.name : 'нет'}, клавиши ${['forward', 'sprint', 'jump'].filter((k) => A.bot.getControlState(k)).join(',')}\n`); } }
+    if ((J.k = (J.k || 0) + 1) % 5 === 0 && dist() > 7) { const pf = A.bot.pathfinder; fs.appendFileSync(LOG, `${ts().padStart(7)} [след] до ${dist().toFixed(1)} бот ${vA.toFixed(1)} хоз ${vO.toFixed(1)} бл/с, бег ${A.bot.getControlState('sprint')}, путь ${pf.isMoving() ? 'идёт' : 'стоит'}, ${A.bot.entity.isInWater ? 'вода ' : ''}dy ${(own().y - me().y).toFixed(1)}\n`); }
     if (vO < 0.2 && dist() < 4) { if (J.idleAt === null) { J.idleAt = Date.now(); J.idleD = dist(); } else if (dist() > J.idleD + 2) { J.away++; J.idleD = dist(); } }
     else if (vO >= 0.2) J.idleAt = null;
   }, 100);
