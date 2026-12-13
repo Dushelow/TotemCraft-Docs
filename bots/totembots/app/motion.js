@@ -69,20 +69,29 @@ function install(bot, tb) {
   bot.on('path_update', (r) => {
     const e = bot.entity, P = r && r.path;
     st.path = P;   // тот же массив, что ведёт модуль пути (для бега на прямой - smoothFollow)
-    if (!e || !P || P.length < 2 || !e.onGround || e.isInWater) return;
+    if (!e || !P || P.length < 2 || e.isInWater) return;
+    // в своём прыжке (st.hop) - по направлению и высоте прыжка: новый путь в полёте тоже начинался позади
+    if (st.hop && !e.onGround) { prune(P, e.position, st.hop.ux, st.hop.uz, st.hop.y, 0.65); return; }
+    if (!e.onGround) return;
     const v = e.velocity, sp = Math.hypot(v.x, v.z); if (sp < 0.1) return;   // медленнее ~2 бл/с - и так довернёт
-    const ux = v.x / sp, uz = v.z / sp, p = e.position;
-    while (P.length > 1) {
-      const n = P[0], m = P[1];
-      if (n.toBreak.length || n.toPlace.length || m.toBreak.length || m.toPlace.length || Math.abs(n.y - p.y) > 0.6 || Math.abs(m.y - n.y) > 0.6) break;
-      const a = (n.x - p.x) * ux + (n.z - p.z) * uz, b2 = (m.x - p.x) * ux + (m.z - p.z) * uz;
-      if (a > 0.3 || b2 <= a || Math.hypot(m.x - p.x, m.z - p.z) > 1.6) break;
-      P.shift();
-    }
+    prune(P, e.position, v.x / sp, v.z / sp, e.position.y, 0.3);
+  });
+
+  // пока бот сам ведёт тело на ровной прямой (drive), модуль пути в своём такте не трогает «вперёд», бег и прыжок: иначе он
+  // гасил их, а мы включали, - бег мигал, и на сервер шли пакеты «начал/кончил бег» дважды за такт
+  const setCS = bot.setControlState.bind(bot);
+  bot.setControlState = (c, v) => { if (st.drive && st.inTick && (c === 'forward' || c === 'sprint' || c === 'jump')) return; return setCS(c, v); };
+  st.setCS = setCS;
+  // ход тела до модуля пути в этом такте (см. keepRunning): слушатель встаёт первым
+  bot.prependListener('physicsTick', () => {
+    st.inTick = true;
+    const e = bot.entity; if (!e) return;
+    st.pre = { vx: e.velocity.x, vz: e.velocity.z, x: e.position.x, z: e.position.z, fwd: bot.getControlState('forward'), sprint: bot.getControlState('sprint') };
   });
 
   // скорость головы на этот такт (тик тела идёт раньше отправки положения в том же такте)
   bot.on('physicsTick', () => {
+    st.inTick = false;   // модуль пути свой такт отработал (его слушатель стоит раньше)
     st.tickAt = Date.now();   // когда тело сдвинулось - окно «Жизнь» сглаживает по этому времени, а не по времени запроса
     const e = bot.entity; if (!e || st.yaw === null) return;
     const dy = Math.abs(wrap(e.yaw - st.yaw)), dp = Math.abs((e.pitch || 0) - st.pitch);
@@ -104,52 +113,262 @@ function install(bot, tb) {
       const o = tb.followName && tb.player && tb.player(tb.followName);
       if (o && o.position.distanceTo(tb.comp.stop) > 1.5) tb.sandboxEnd('хозяин пошёл');
     }
+    // в прыжке на бегу модуль пути не засчитывает точки (засчитывает, только когда тело ниже точки на 1+ бл.) и повернул бы
+    // назад к пройденной: снимать точки, которые пройдены или будут пройдены за этот такт, и смотреть на следующую
+    if (st.hop) {
+      if (e.onGround && !bot.getControlState('jump')) st.hop = null;
+      else {
+        if (st.path) prune(st.path, e.position, st.hop.ux, st.hop.uz, st.hop.y, 0.65);
+        // смотреть по одобренному направлению, а не на точку пути: модуль пути доворачивал к ней в полёте, и бот задевал
+        // то, чего в расчёте не было (ход падал до 2,5 бл/с, стенд 13.12)
+        if (!e.onGround) bot.look(Math.atan2(-st.hop.ux, -st.hop.uz), 0).catch(() => {});
+        // модуль пути в воздухе проверяет «дойду ли по прямой» с места в полёте, не находит и отпускает «вперёд» и бег:
+        // бот терял ход в каждом прыжке (2-3 бл/с посреди прыжка, стенд 13.12). Прыжок одобрен физикой до приземления -
+        // держать ход, как игрок держит клавиши
+        if (!e.onGround && !e.isInWater && bot.pathfinder.isMoving()) { setCS('forward', true); setCS('sprint', true); }
+      }
+    }
+    keepRunning(bot, tb, st);
     smoothFollow(bot, tb);
   });
   return st;
 }
 
-/** Скорость сущности по смещению за ~0,3 с, бл/с: скорость игроков из пакетов не приходит (o.velocity почти всегда 0). */
-function speedOf(o) {
-  if (!o || !o.position) return 0;
-  const now = Date.now(), s = (o._tbSpd = o._tbSpd || { p: o.position.clone(), at: now, v: 0 });
-  if (now - s.at >= 300) {
-    const dx = o.position.x - s.p.x, dz = o.position.z - s.p.z, L = Math.hypot(dx, dz);
-    s.v = L / ((now - s.at) / 1000); if (L > 0.05) { s.dx = dx / L; s.dz = dz / L; } s.p = o.position.clone(); s.at = now;
-  }
-  return s.v;
+/** Хозяин сорвался в бег прочь от бота (дальше 1,5 бл., ход от бота под углом до ~70°): игрок за другом бежит сразу, а не
+ *  ждёт, пока тот отойдёт за дистанцию. Бот трогался, когда бегущий был уже в 3,3+ бл., и разрыв на старте доходил до
+ *  6-7 бл. (стенд 13.12). От шагов хозяина рядом не срабатывает: нужен бег. */
+function bolting(o, p) {
+  if (!o || !o.position || !p || !ownerRunning(o)) return false;
+  const s = o._tbSpd, rx = o.position.x - p.x, rz = o.position.z - p.z, d = Math.hypot(rx, rz);
+  return !!s && s.dx !== undefined && d > 1.5 && (rx * s.dx + rz * s.dz) / d > 0.3;
 }
 
-/** Впереди 3 точки пути почти по прямой (поворот до 25°) и на высоте тела. */
+/** Снять с начала пути точки позади тела (впереди не дальше ahead по ходу ux,uz), если следующая дальше по ходу и рядом (до
+ *  1,6 бл.), все на высоте y, без ломки и стройки. Вернёт, снято ли что-нибудь. */
+function prune(P, p, ux, uz, y, ahead) {
+  let any = false;
+  while (P.length > 1) {
+    const n = P[0], m = P[1];
+    if (n.toBreak.length || n.toPlace.length || m.toBreak.length || m.toPlace.length || Math.abs(n.y - y) > 0.6 || Math.abs(m.y - n.y) > 0.6) break;
+    const a = (n.x - p.x) * ux + (n.z - p.z) * uz, b2 = (m.x - p.x) * ux + (m.z - p.z) * uz;
+    if (a > ahead || b2 <= a || Math.hypot(m.x - p.x, m.z - p.z) > 1.6) break;
+    P.shift(); any = true;
+  }
+  return any;
+}
+
+/** Положения сущности за последние ~0,6 с (не чаще раза в 40 мс): скорость по скользящему окну, а не ступеньками. */
+function track(o) {
+  const now = Date.now(), h = (o._tbTrack = o._tbTrack || []), l = h[h.length - 1];
+  if (!l || now - l.t >= 40) { h.push({ t: now, x: o.position.x, z: o.position.z }); while (h.length > 2 && now - h[0].t > 600) h.shift(); }
+  return h;
+}
+/** Скорость сущности, бл/с, по смещению за последние ~0,25 с: скорость игроков из пакетов не приходит (o.velocity почти
+ *  всегда 0). Было окно 0,3 с ступеньками: новое значение раз в 0,3 с, и бег хозяина бот замечал на 0,3-0,6 с позже. */
+function speedOf(o) {
+  if (!o || !o.position) return 0;
+  const h = track(o), n = h[h.length - 1], s = (o._tbSpd = o._tbSpd || { v: 0 });
+  let i = h.length - 1; while (i > 0 && n.t - h[i - 1].t <= 260) i--;
+  const a = h[i], dt = (n.t - a.t) / 1000;
+  if (dt < 0.12) return s.v;   // мало точек - прежнее значение
+  const dx = n.x - a.x, dz = n.z - a.z, L = Math.hypot(dx, dz);
+  s.v = L / dt; if (L > 0.05) { s.dx = dx / L; s.dz = dz / L; }
+  s.since = s.v >= 2.5 ? s.since || n.t : s.v < 1.5 ? 0 : s.since;   // с какого времени идёт (2,5+ бл/с); сброс - только остановка
+  return s.v;
+}
+/** Хозяин бежит. Клиент игрока сообщает бег серверу, и тот рассылает его флагом сущности (бит 0x08) - видно сразу; флага
+ *  нет (не все клиенты его шлют) - по скорости: шаг до ~4,3 бл/с, бег ~5,6. */
+function ownerRunning(o) {
+  const v = speedOf(o), f = o.metadata && o.metadata[0];
+  const flag = typeof f === 'number' && (f & 0x08) !== 0, now = Date.now();
+  // включить сразу; выключить, только если 0,4 с подряд медленнее 3,6: пакеты положения приходят пачками, и замер на такт
+  // проваливался до 2,5 при беге 5,4 - бот на такт переставал бежать (стенд 13.12)
+  if (flag || v >= 4.6) { o._tbRun = true; o._tbSlow = 0; } else if (o._tbRun && v < 3.6) { if (!o._tbSlow) o._tbSlow = now; else if (now - o._tbSlow >= 400) o._tbRun = false; } else o._tbSlow = 0;
+  return !!o._tbRun;
+}
+
+/** Прямая часть пути от тела: самая дальняя точка (до 8-й, не дальше far бл.), от которой все точки до неё на высоте тела,
+ *  без ломки и стройки и лежат у одной линии с телом (в tol бл.). Диагональный путь по клеткам - зигзаг с поворотами
+ *  по 45°, но идёт по прямой: считать его прямым. Вернёт длину L, направление ux,uz и число точек k. */
+function lineRun(P, p, tol, far = 99) {
+  const r = { L: 0, ux: 0, uz: 0, k: 0 };
+  for (let k = 0; P && k < P.length && k < 8; k++) {
+    const n = P[k]; if (n.toBreak.length || n.toPlace.length || Math.abs(n.y - p.y) > 0.6) break;
+    const dx = n.x - p.x, dz = n.z - p.z, D = Math.hypot(dx, dz); if (D < 0.2) continue;
+    if (D > far && r.k) break;
+    const vx = dx / D, vz = dz / D;
+    let ok = true; for (let j = 0; j < k; j++) if (Math.abs((P[j].x - p.x) * vz - (P[j].z - p.z) * vx) > tol) { ok = false; break; }
+    if (!ok) break;
+    r.L = D; r.ux = vx; r.uz = vz; r.k = k + 1;
+  }
+  return r;
+}
+/** Бежать можно: путь впереди прямой на ~3 бл. или весь (к бегущему хозяину он бывает в одну-две точки). */
 function straight(P, p) {
-  if (!P || P.length < 3) return false;
-  let px = p.x, pz = p.z, ux = 0, uz = 0;
-  for (let i = 0; i < 3; i++) {
-    const n = P[i]; if (n.toBreak.length || n.toPlace.length || Math.abs(n.y - p.y) > 0.6) return false;
-    const dx = n.x - px, dz = n.z - pz, L = Math.hypot(dx, dz); if (L < 1e-3) continue;
-    if ((ux || uz) && (dx * ux + dz * uz) / L < 0.906) return false;
-    ux = dx / L; uz = dz / L; px = n.x; pz = n.z;
+  const r = lineRun(P, p, 0.6, 4);
+  return r.k > 0 && (r.L >= 3 || r.k === P.length);
+}
+
+/**
+ * Прыжок на бегу, как игрок догоняет: бег с прыжками быстрее простого бега (~7 бл/с против ~5,6). Прыгать, только если
+ * физика (та же, что у тела) показывает: прыжок вдоль хорды пути (`chord`), приземление на той же высоте, не дальше 0,4 бл.
+ * до её конца и не дальше 0,6 бл. от неё, без удара о стену и потолок, не в воду. Иначе - бег без прыжков.
+ * Пройденные в воздухе точки пути снимает тик в install (st.hop).
+ */
+function jumpAhead(bot, r) {
+  const e = bot.entity, p = e.position; if (!r || r.L < 3) return null;
+  const { L, ux, uz } = r;
+  const { PlayerState } = require('prismarine-physics'), W = { getBlock: (q) => bot.blockAt(q, false) };
+  const st = new PlayerState(bot, { forward: true, back: false, left: false, right: false, jump: true, sprint: true, sneak: false });
+  st.yaw = Math.atan2(-ux, -uz);
+  const y0 = p.y; let top = y0, air = false;
+  for (let t = 0; t < 16; t++) {
+    bot.physics.simulatePlayer(st, W); st.control.jump = false;
+    if (st.isCollidedHorizontally || st.isInWater || st.isInLava) return null;
+    top = Math.max(top, st.pos.y);
+    if (!st.onGround) { air = true; continue; }
+    if (!air) continue;
+    const rx = st.pos.x - p.x, rz = st.pos.z - p.z, along = rx * ux + rz * uz, side = Math.abs(rx * uz - rz * ux);
+    return Math.abs(st.pos.y - y0) < 0.01 && top > y0 + 1 && along < L - 0.4 && side < 0.6 ? { ux, uz, y: y0 } : null;
+  }
+  return null;
+}
+
+/**
+ * Не вставать на конце пути за идущим хозяином. Модуль пути, дойдя до последней точки, делает «полную остановку»: обнуляет
+ * скорость и ставит тело в середину клетки (сдвиг до 0,3 бл.). Путь к идущему хозяину кончается каждые 1-2 с, и бот
+ * каждый раз разгонялся с нуля - провалы до 0,8-1,3 бл/с при нажатых «вперёд» и беге (стенд 13.12, главная причина
+ * отставания). Хозяин идёт прочь (или он дальше дистанции и идёт не на бота) - вернуть ход и место, держать клавиши и сразу строить
+ * новый путь; нового пути нет 3 такта - отпустить клавиши.
+ */
+function keepRunning(bot, tb, st) {
+  if (!bot.pathfinder) return;
+  const e = bot.entity, pre = st.pre, g = bot.pathfinder.goal;
+  // «вперёд» нажал этот модуль (здесь или в smoothFollow), а пути нет 3 такта подряд (хозяин уже рядом, путь пустой) -
+  // отпустить клавиши: не идти вслепую. Модуль пути снова ведёт - клавиши его
+  if (bot.pathfinder.isMoving() && !st.drive) st.ourFwd = false;
+  st.idle = st.ourFwd && bot.getControlState('forward') && !bot.pathfinder.isMoving() && !st.hop && !st.drive ? (st.idle || 0) + 1 : 0;
+  if (st.idle >= 3) { st.setCS('forward', false); st.setCS('sprint', false); st.setCS('jump', false); st.ourFwd = false; st.idle = 0; }
+  if (!pre || !pre.fwd || !(g instanceof GoalFollowCalm) || !tb || tb.mode !== 'follow' || bot.pathfinder.isMoving()) return;
+  if (e.velocity.x !== 0 || e.velocity.z !== 0 || (!pre.vx && !pre.vz) || e.isInWater) return;
+  const o = g.entity, sp = o && o._tbSpd; if (!o || !o.position || speedOf(o) < 1 || !sp || sp.dx === undefined) return;
+  const rx = o.position.x - e.position.x, rz = o.position.z - e.position.z, d = Math.hypot(rx, rz);
+  const dot = (rx * sp.dx + rz * sp.dz) / d;
+  // дальше дистанции - если хозяин идёт не на бота (и вбок - на повороте); ближе (до 1,5 бл.) - если уходит прочь: путь к
+  // точке впереди него кончался в 2-3 бл., бот вставал и трогался снова (рывки, стенд 13.12)
+  if (d <= 1.5 || (d <= Math.sqrt(g.rangeSq) + 0.5 ? dot <= 0.3 : dot < -0.3)) return;
+  e.velocity.x = pre.vx; e.velocity.z = pre.vz; e.position.x = pre.x; e.position.z = pre.z;
+  st.setCS('forward', true); if (pre.sprint) st.setCS('sprint', true);
+  g.renew = true;   // в следующем такте - новый путь от места, где тело на самом деле
+  st.ourFwd = true;
+}
+
+/** По прямой от тела на L бл. проходит всё тело (ширина 0,6: центр и оба края, через каждые 0,25): пол под ногами
+ *  и пусто на уровне тела и головы. По одному центру бот срезал угол и упирался краем тела в блок (стенд 13.12). */
+function clearLine(bot, p, ux, uz, L) {
+  const v = new (require('vec3').Vec3)(0, 0, 0), y = Math.floor(p.y + 0.01), seen = new Set();
+  const at = (x, yy, z) => { v.x = x; v.y = yy; v.z = z; return bot.blockAt(v, false); };
+  for (const w of [0, 0.31, -0.31]) {
+    const ox = -uz * w, oz = ux * w;
+    for (let t = 0.25; t <= L + 0.3; t += 0.25) {
+      const x = Math.floor(p.x + ox + ux * t), z = Math.floor(p.z + oz + uz * t), k = x + ',' + z;
+      if (seen.has(k)) continue; seen.add(k);
+      const a = at(x, y, z); if (!a || a.boundingBox !== 'empty') return false;
+      const h = at(x, y + 1, z); if (!h || h.boundingBox !== 'empty') return false;
+      if (w === 0) { const f = at(x, y - 1, z); if (!f || f.boundingBox !== 'block') return false; }
+    }
   }
   return true;
 }
 
-/** Следом за хозяином: рядом - шагом, а бегом - только отстав или когда хозяин сам бежит. */
+/** Куда вести тело по пути, как игрок: самая дальняя точка пути не дальше maxD бл., до которой все точки на высоте тела,
+ *  без ломки и стройки, а по прямой к ней (хорда) есть пол и свободно. Путь по клеткам на холмах и по диагонали идёт
+ *  лесенкой - хорда срезает её, если это безопасно. Вернёт длину L и направление ux,uz или null. */
+function chord(bot, P, p, maxD) {
+  const c = [];
+  for (let i = 0; P && i < P.length && i < 12; i++) {
+    const n = P[i]; if (n.toBreak.length || n.toPlace.length || Math.abs(n.y - p.y) > 0.6) break;
+    const D = Math.hypot(n.x - p.x, n.z - p.z); if (D > maxD) break;
+    c.push([n, D]);
+  }
+  for (let j = c.length - 1; j >= 0; j--) {
+    const [n, D] = c[j]; if (D < 1) break;
+    const ux = (n.x - p.x) / D, uz = (n.z - p.z) / D;
+    if (clearLine(bot, p, ux, uz, D)) return { L: D, ux, uz };
+  }
+  return null;
+}
+/** Снять с начала пути точки, от которых телу уже нечего ждать: до следующей точки тело не дальше, чем она сама (срезал
+ *  угол или прошёл). Иначе модуль пути, получив управление назад, повернул бы к оставшейся сбоку или позади точке. */
+function dropPassed(P, p) {
+  while (P.length > 1) {
+    const n = P[0], m = P[1];
+    if (n.toBreak.length || n.toPlace.length || m.toBreak.length || m.toPlace.length || Math.abs(n.y - p.y) > 0.6 || Math.abs(m.y - n.y) > 0.6) break;
+    if (Math.hypot(m.x - p.x, m.z - p.z) > Math.hypot(m.x - n.x, m.z - n.z)) break;
+    P.shift();
+  }
+}
+
+/**
+ * Следом за хозяином. Хозяин идёт, бот дальше своей дистанции, а впереди по пути ровно (точки на высоте тела, без ломки
+ * и стройки) - бот ведёт тело сам, как игрок: смотрит на самую дальнюю точку пути (до 6 бл.), до которой прямо проходит
+ * всё тело и есть пол (`chord`), держит «вперёд», бежит, если хозяин бежит или бот отстал, прыгает на бегу, если прыжок
+ * одобрила физика (`jumpAhead`). Модуль
+ * пути решал это каждый такт по точке через блок: бег мигал, он прыгал сам без нужды и в прыжке отпускал «вперёд» -
+ * провалы хода до 1-3 бл/с, разрыв 8-10 бл. (стенд 13.12). Ступеньки, вода, ломка, повороты - ведёт модуль пути, а бег
+ * поверх него, как раньше. Рядом с хозяином - шагом.
+ */
 function smoothFollow(bot, tb) {
-  if (!tb || tb.mode !== 'follow' || !tb.followName) return;
-  const o = tb.player && tb.player(tb.followName); if (!o) return;
-  const d = o.position.distanceTo(bot.entity.position), e = bot.entity;
-  if (!bot.getControlState('sprint')) {
-    // хозяин бежит, бот отстал, а модуль пути велит идти шагом: он бежит, только если уверен, что не проскочит конец
-    // короткого пути, а путь к идущему хозяину всегда короткий - бот шёл шагом за бегущим (стенд 13.12: половина замеров
-    // «бег выкл.» при хозяине 5,4 бл/с). Бег - если впереди 3 точки пути прямо (до 25° поворота) на той же высоте
-    const P = bot._motion && bot._motion.path, f = (+(tb.opts && tb.opts.followDist) || 3) + 1;
-    if (d > f && bot.getControlState('forward') && e.onGround && !e.isInWater && !bot.getControlState('sneak') && speedOf(o) >= 4.3 && straight(P, e.position)) bot.setControlState('sprint', true);
+  const st = bot._motion, was = st.drive, pf = bot.pathfinder || { isMoving: () => false }; st.drive = false;
+  const end = () => { if (was && !pf.isMoving()) { st.setCS('forward', false); st.setCS('sprint', false); st.setCS('jump', false); } };
+  if (!tb || tb.mode !== 'follow' || !tb.followName) return end();
+  const o = tb.player && tb.player(tb.followName), g = pf.goal; if (!o) return end();
+  const e = bot.entity, d = o.position.distanceTo(e.position), run = ownerRunning(o), P = st.path;
+  const fd = +(tb.opts && tb.opts.followDist) || 3, range = g instanceof GoalFollowCalm ? Math.sqrt(g.rangeSq) : fd;
+  const sprint0 = bot.getControlState('sprint');
+  // бег: хозяин бежит и бот дальше дистанции + 1, или бот отстал на 5+ бл. (гистерезис: бежит - до дистанции + 1)
+  const bolt = bolting(o, e.position);   // сорвался в бег прочь - бежать сразу, и в пределах дистанции
+  const wantSprint = !e.isInWater && !bot.getControlState('sneak') && (bolt || (sprint0 ? d >= fd + 1 && (run || d >= fd + 5) : d > fd + 1 && (run || d > fd + 5)));
+  const air = !e.onGround && st.hop;
+  // упёрся, ведя сам (расчёт не всё учёл), и ход пропал - на 1 с отдать управление модулю пути. Касание стены вскользь
+  // на ходу не в счёт: оно гасило своё управление на секунду, и бот терял ход (стенд 13.12)
+  if (was && e.isCollidedHorizontally && e.onGround && Math.hypot(e.velocity.x, e.velocity.z) < 0.1) { st.bump = (st.bump || 0) + 1; if (st.bump >= 2) { st.noDrive = Date.now() + 1000; st.bump = 0; } } else st.bump = 0;
+  if (g instanceof GoalFollowCalm && !(st.noDrive > Date.now()) && pf.isMoving() && !e.isInWater && !e.isInLava && !bot.getControlState('sneak') &&
+      (e.onGround || air) && speedOf(o) > 1 && (d > range + 0.5 || bolt) && P && P.length) {
+    const r = air ? null : chord(bot, P, e.position, 6);
+    if (air || (r && r.L >= 1.5)) {
+      st.drive = true; st.ourFwd = true;
+      const ux = air ? st.hop.ux : r.ux, uz = air ? st.hop.uz : r.uz;
+      if (air) prune(P, e.position, ux, uz, st.hop.y, 0.3); else dropPassed(P, e.position);   // пройденные и срезанные точки модуль пути не засчитает
+      if (!air) bot.look(Math.atan2(-ux, -uz), 0).catch(() => {});
+      st.setCS('forward', true);
+      if (air) return;   // в прыжке ход держит блок st.hop в install
+      st.setCS('sprint', wantSprint); st.setCS('jump', false);
+      // отстал больше чем на 1,5 бл. сверх своих и бежит - прыжок на бегу; ближе - простой бег, чтобы не проскочить хозяина.
+      // Был порог 3 бл.: за бегущим бот держался вровень на 6 бл. и не прыгал (стенд 13.12)
+      if (wantSprint && run && d > fd + 1.5) { const hop = jumpAhead(bot, r); if (hop) { st.hop = hop; st.setCS('jump', true); } }
+      return;
+    }
+  }
+  // рядом, а хозяин уходит (идёт прочь дольше 0,45 с - не переминается): пути у модуля нет (бот в пределах дистанции до
+  // точки цели), и бот вставал, пока хозяин не отойдёт, и трогался снова (рывки, стенд 13.12). Игрок идёт рядом в темпе
+  // друга: прямо к нему, если до него ровно и свободно, бегом - только если он бежит; ближе 1,5 бл. не подходить. Бот
+  // сам ещё на ходу (подходил после команды) - хватит 0,15 с: он не трогается с места, а не останавливается (рывок на
+  // старте, стенд 13.12)
+  const os = o._tbSpd, rx = o.position.x - e.position.x, rz = o.position.z - e.position.z, dh = Math.hypot(rx, rz);
+  if (g instanceof GoalFollowCalm && !pf.isMoving() && e.onGround && !e.isInWater && !bot.getControlState('sneak') && os && os.dx !== undefined &&
+      speedOf(o) >= 2.5 && os.since && Date.now() - os.since >= (Math.hypot(e.velocity.x, e.velocity.z) > 0.025 ? 150 : 450) && dh > 1.5 && dh < range + 3 && (rx * os.dx + rz * os.dz) / dh > 0.3 &&
+      Math.abs(o.position.y - e.position.y) < 0.6 && clearLine(bot, e.position, rx / dh, rz / dh, dh - 0.5)) {
+    st.drive = true; st.ourFwd = true;
+    bot.look(Math.atan2(-rx / dh, -rz / dh), 0).catch(() => {});
+    st.setCS('forward', true); st.setCS('sprint', run && wantSprint); st.setCS('jump', false);
     return;
   }
-  // бег игрока ~5,6 бл/с, шаг ~4,3: хозяин быстрее 4,8 - бежит, бежать и боту. Было по o.velocity (всегда 0) - бот шёл
-  // шагом за бегущим хозяином и отставал до 17 бл. (замер «за мной» на стенде 12.12)
-  const near = (+(tb.opts && tb.opts.followDist) || 3) + 5;
-  if (d < near && speedOf(o) < 4.8 && !bot.entity.isInWater) bot.setControlState('sprint', false);
+  end();
+  // путь не прямой - ведёт модуль пути, бег поверх него: он бежит, только если уверен, что не проскочит конец короткого
+  // пути, а путь к идущему хозяину всегда короткий - бот шёл шагом за бегущим (стенд 13.12)
+  if (sprint0 && !wantSprint) bot.setControlState('sprint', false);
+  else if (!sprint0 && wantSprint && bot.getControlState('forward') && e.onGround && straight(P, e.position)) bot.setControlState('sprint', true);
 }
 
 /**
@@ -158,12 +377,10 @@ function smoothFollow(bot, tb) {
  */
 class GoalFollowCalm extends goals.GoalFollow {
   constructor(entity, range, bot, band = 2.5) { super(entity, range); this.bot = bot; this.calmSq = (range + band) * (range + band); }
-  /** Хозяин идёт: за последние ~0,3 с сместился больше чем на 0,25 бл. (скорость игроков из пакетов не приходит). */
+  /** Хозяин идёт: быстрее ~1 бл/с за последние ~0,25 с (скорость игроков из пакетов не приходит). */
   ownerWalking() {
     const o = this.entity; if (!o || !o.position) return false;
-    const now = Date.now(), s = (o._tbWalk = o._tbWalk || { p: o.position.clone(), at: now, walking: false });
-    if (now - s.at >= 300) { s.walking = o.position.distanceTo(s.p) > 0.25; s.p = o.position.clone(); s.at = now; }
-    return s.walking;
+    return speedOf(o) > 1;   // по скользящему окну ~0,25 с: трогаться, как только он пошёл, а не через 0,3-0,6 с
   }
   /** Новый путь - только когда хозяин ушёл заметно от прежней точки, а порог растёт с отставанием (треть расстояния).
    *  Было: каждые 3 бл. хода хозяина, за бегущим - дважды в секунду; новый путь начинается с середины клетки, где бот
@@ -175,7 +392,11 @@ class GoalFollowCalm extends goals.GoalFollow {
   aim() {
     const o = this.entity.position, v = speedOf(this.entity), s = this.entity._tbSpd, e = this.bot && this.bot.entity;
     this.lead = false;
-    if (!e || v < 3 || !s || s.dx === undefined || e.position.distanceTo(o) < Math.sqrt(this.rangeSq) + 1) return o.floored();
+    if (!e || v < 3 || !s || s.dx === undefined) return o.floored();
+    // рядом - вперёд, только если хозяин идёт прочь от бота: иначе путь к месту, где он сейчас, кончался через 2 бл., бот
+    // вставал и трогался снова (рывки на старте и когда хозяин проходит мимо, стенд 13.12)
+    const rx = o.x - e.position.x, rz = o.z - e.position.z, D = Math.hypot(rx, rz);
+    if (D < Math.sqrt(this.rangeSq) + 1 && !(D > 1.5 && (rx * s.dx + rz * s.dz) / D > 0.3)) return o.floored();
     const k = Math.min(4, v * 0.6), t = o.offset(s.dx * k, 0, s.dz * k).floored();
     const ok = (dy) => { const f = this.bot.blockAt(t.offset(0, dy - 1, 0)), a = this.bot.blockAt(t.offset(0, dy, 0)); return f && f.boundingBox === 'block' && a && a.boundingBox === 'empty'; };
     for (const dy of [0, 1, -1]) if (ok(dy)) { this.lead = true; return t.offset(0, dy, 0); }
@@ -183,14 +404,21 @@ class GoalFollowCalm extends goals.GoalFollow {
   }
   hasChanged() {
     const wasLead = this.lead, p = this.aim(), e = this.bot && this.bot.entity;
+    if (this.renew) { this.renew = false; this.x = p.x; this.y = p.y; this.z = p.z; return true; }
     const dx = this.x - p.x, dy = this.y - p.y, dz = this.z - p.z;
     // вёл вперёд хозяина, а он встал - сразу к нему, не пробегать мимо
     if (wasLead && !this.lead && (dx || dy || dz)) { this.x = p.x; this.y = p.y; this.z = p.z; return true; }
     // стою, а хозяин пошёл - трогаться с первого его блока, не с третьего: бот стартовал на секунду позже, и за бегущим
     // разрыв 8-9 бл. так и держался до его остановки (скорости равны, стенд 12.12)
     // (хозяин ещё в пределах range - трогаться незачем: шаг и стоп, рывок)
-    const start = e && !this.bot.pathfinder.isMoving() && this.ownerWalking() && e.position.distanceSquared(this.entity.position) > this.rangeSq + 2;
-    const far = e ? e.position.distanceTo(this.entity.position) / 3 : 0, thr = start ? 1 : Math.max(this.rangeSq, far * far);
+    // хозяин идёт на бота или мимо него - не трогаться навстречу: пройдёт мимо, и бот развернётся (рывок, стенд 13.12)
+    const o = this.entity, sp = o._tbSpd, toward = sp && sp.dx !== undefined && e && (o.position.x - e.position.x) * sp.dx + (o.position.z - e.position.z) * sp.dz < 0;
+    const start = e && !this.bot.pathfinder.isMoving() && this.ownerWalking() && !toward && (e.position.distanceSquared(o.position) > this.rangeSq + 2 || bolting(o, e.position));
+    // путь кончается (до конца меньше 3 бл.), а хозяин идёт дальше - продлить заранее: модуль пути на конце пути встаёт
+    // до нового, и за бегущим бот через раз тормозил до 1-3 бл/с (стенд 13.12)
+    const P = this.bot._motion && this.bot._motion.path, l = P && P.length ? P[P.length - 1] : null;
+    const short = e && l && this.ownerWalking() && this.bot.pathfinder.isMoving() && Math.hypot(l.x - e.position.x, l.z - e.position.z) < 3;
+    const far = e ? e.position.distanceTo(this.entity.position) / 3 : 0, thr = start || short ? 1 : Math.max(this.rangeSq, far * far);
     if (dx * dx + dy * dy + dz * dz <= thr && !(dy && Math.abs(dy) >= 2)) return false;
     this.x = p.x; this.y = p.y; this.z = p.z;
     return true;
@@ -209,4 +437,4 @@ class GoalFollowCalm extends goals.GoalFollow {
   }
 }
 
-module.exports = { install, GoalFollowCalm, wrap, speedOf };
+module.exports = { install, GoalFollowCalm, wrap, speedOf, ownerRunning, jumpAhead };

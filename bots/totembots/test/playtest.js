@@ -78,6 +78,7 @@ function watch(should) {
 }
 
 const SC = {};
+const speedOfDbg = () => { try { const o = A.bot.players.TbOwner.entity; return require('../app/motion.js').speedOf(o).toFixed(1); } catch { return '-'; } };
 SC.follow = async () => {
   O._walk = true; O.bot.physicsEnabled = true;
   await ground('TbAlex', P.x + 3, P.z); await ground('TbOwner', P.x, P.z);
@@ -94,16 +95,29 @@ SC.follow = async () => {
     // стоял - по смещению за 0,3 с, а не за 0,1: таймер теста срабатывал дважды между тактами движения, и бегущий бот
     // выглядел вставшим (упора нет, впереди воздух, «вперёд» нажато - разбор 12.12)
     J.h = (J.h || []).concat([me().clone()]).slice(-4); const v3 = J.h.length === 4 ? J.h[3].distanceTo(J.h[0]) / 0.3 : 9;
+    J.o = (J.o || []).concat([own().clone()]).slice(-6); if (J.o.length === 6 && J.o[5].distanceTo(J.o[0]) / 0.5 > 3) { J.ls = (J.ls || 0) + dist(); J.ln = (J.ln || 0) + 1; J.lm = Math.max(J.lm || 0, dist()); }   // среднее отставание, пока хозяин идёт
     if (vA > 2.5) J.moving = true;
     else if (v3 < 0.5 && J.moving) { J.moving = false; if (vO > 2 && dist() > 3) { J.jerks++; const pf = A.bot.pathfinder; fs.appendFileSync(LOG, `${ts().padStart(7)} [рывок] до хозяина ${dist().toFixed(1)}, хозяин ${vO.toFixed(1)} бл/с, режим ${A.mode}, путь ${pf.isMoving() ? 'идёт' : 'стоит'}, цель ${pf.goal ? pf.goal.constructor.name : 'нет'}, клавиши ${['forward', 'sprint', 'jump'].filter((k) => A.bot.getControlState(k)).join(',')}, упор ${A.bot.entity.isCollidedHorizontally}, земля ${A.bot.entity.onGround}, после сброса пути ${PC.lastReset ? Date.now() - PC.lastReset : '-'} мс, блок впереди ${(A.bot.blockAt(me().offset(-Math.sin(A.bot.entity.yaw), 0, -Math.cos(A.bot.entity.yaw))) || {}).name}/${(A.bot.blockAt(me().offset(-Math.sin(A.bot.entity.yaw), 1, -Math.cos(A.bot.entity.yaw))) || {}).name}\n`); } }
-    if ((J.k = (J.k || 0) + 1) % 5 === 0 && dist() > 7) { const pf = A.bot.pathfinder; fs.appendFileSync(LOG, `${ts().padStart(7)} [след] до ${dist().toFixed(1)} бот ${vA.toFixed(1)} хоз ${vO.toFixed(1)} бл/с, бег ${A.bot.getControlState('sprint')}, путь ${pf.isMoving() ? 'идёт' : 'стоит'}, ${A.bot.entity.isInWater ? 'вода ' : ''}dy ${(own().y - me().y).toFixed(1)}, путей ${PC.upd} сбросов ${PC.reset} ${JSON.stringify(PC.why)}\n`); PC.upd = PC.reset = 0; PC.why = {}; }
+    if (process.env.TB_FOLLOW_TRACE && J.legAt && (process.env.TB_FOLLOW_TRACE === "2" || Date.now() - J.legAt < 3500)) { const m = A.bot._motion || {}; fs.appendFileSync(LOG, `${ts().padStart(7)} [трасса] +${Date.now() - J.legAt} до ${dist().toFixed(1)} бот ${vA.toFixed(1)} хоз ${vO.toFixed(1)} кл ${['forward', 'sprint', 'jump'].filter((k) => A.bot.getControlState(k)).join(',')} путь ${A.bot.pathfinder.isMoving() ? 'идёт' : 'стоит'} точек ${m.path ? m.path.length : '-'} земля ${A.bot.entity.onGround} сам ${m.drive ? 1 : 0} скор ${(Math.hypot(A.bot.entity.velocity.x, A.bot.entity.velocity.z) * 20).toFixed(1)} возвр ${J.fm || 0} упор ${A.bot.entity.isCollidedHorizontally} y ${me().y.toFixed(2)} т0 ${(() => { const n = m.path && m.path[0]; if (!n) return '-'; const a = Math.atan2(-(n.x - me().x), -(n.z - me().z)); return `${Math.hypot(n.x - me().x, n.z - me().z).toFixed(1)}/${(n.y - me().y).toFixed(1)}/${Math.round(Math.abs(((A.bot.entity.yaw - a + 9 * Math.PI) % (2 * Math.PI)) - Math.PI) * 57)}°`; })()} флаги ${(() => { const o = A.bot.players.TbOwner && A.bot.players.TbOwner.entity; return o && o.metadata ? o.metadata[0] : "-"; })()}\n`); }
+    if ((J.k = (J.k || 0) + 1) % (process.env.TB_FOLLOW_TRACE ? 2 : 5) === 0 && dist() > (process.env.TB_FOLLOW_TRACE ? 5 : 7)) { const pf = A.bot.pathfinder; fs.appendFileSync(LOG, `${ts().padStart(7)} [след] до ${dist().toFixed(1)} бот ${vA.toFixed(1)} хоз ${vO.toFixed(1)} бл/с, бег ${A.bot.getControlState('sprint')}, путь ${pf.isMoving() ? 'идёт' : 'стоит'}, ${A.bot.entity.isInWater ? 'вода ' : ''}dy ${(own().y - me().y).toFixed(1)}, путей ${PC.upd} сбросов ${PC.reset} ${JSON.stringify(PC.why)}${(() => { const P = A.bot._motion.path, g = A.bot.pathfinder.goal; const l = P && P.length ? P[P.length - 1] : null; return ` конец пути ${l ? Math.hypot(l.x - me().x, l.z - me().z).toFixed(1) : '-'} точек ${P ? P.length : '-'} цель ${g && g.x !== undefined ? Math.hypot(g.x + 0.5 - me().x, g.z + 0.5 - me().z).toFixed(1) : '-'}${g && g.lead ? ' вперёд' : ''}`; })()}\n`); PC.upd = PC.reset = 0; PC.why = {}; }
     // своё занятие («осматриваюсь» - шаг к месту рядом) не в счёт: это задумано, а ловим уход от хозяина из-за «за мной»
-    if (vO < 0.2 && dist() < 4) { if (J.idleAt === null) { J.idleAt = Date.now(); J.idleD = dist(); } else if (dist() > J.idleD + 2 && !A.sandbox) { J.away++; J.idleD = dist(); } }
+    if (vO < 0.2 && dist() < 4) { if (J.idleAt === null) { J.idleAt = Date.now(); J.idleD = dist(); } else if (dist() > J.idleD + 2 && !A.sandbox) { J.away++; J.idleD = dist(); fs.appendFileSync(LOG, `${ts().padStart(7)} [ушёл от стоящего] до ${dist().toFixed(1)}, клавиши ${['forward','sprint','jump','back','left','right'].filter((k) => A.bot.getControlState(k)).join(',')}, путь ${A.bot.pathfinder.isMoving() ? 'идёт' : 'стоит'}, режим ${A.mode}, занятие ${A.comp && A.comp.stop ? 'есть' : 'нет'}\n`); } }
     else if (vO >= 0.2) J.idleAt = null;
   }, 100);
+  if (process.env.TB_FOLLOW_TRACE) A.bot._client.on('entity_metadata', (pk) => { const o = A.bot.players.TbOwner && A.bot.players.TbOwner.entity; if (o && pk.entityId === o.id) fs.appendFileSync(LOG, `${ts().padStart(7)} [мета] ${JSON.stringify(pk.metadata).slice(0, 200)}\n`); });
+  A.bot.on('forcedMove', () => { J.fm = (J.fm || 0) + 1; });
+  if (process.env.TB_FOLLOW_TRACE) {
+    const spy = (orig, tag) => (c, v) => { if (c === 'forward' && v && !A.bot.getControlState('forward') && !A.bot.pathfinder.isMoving()) { const st = new Error().stack.split('\n').slice(2, 6).map((l) => l.trim().replace(/^at /, '').replace(/\(.*[\\/]/, '(')).join(' < '); fs.appendFileSync(LOG, `${ts().padStart(7)} [вперёд без пути] ${tag}: ${st}\n`); } return orig(c, v); };
+    const o1 = A.bot.setControlState; A.bot.setControlState = spy(o1, 'bot'); const m = A.bot._motion; const o2 = m.setCS; m.setCS = spy(o2, 'motion');
+  }
+  if (process.env.TB_FOLLOW_TRACE) {
+    A.bot.prependListener('physicsTick', () => { const e = A.bot.entity; J.pre = { v: Math.hypot(e.velocity.x, e.velocity.z), fwd: A.bot.getControlState('forward'), mv: A.bot.pathfinder.isMoving(), n: A.bot._motion.path ? A.bot._motion.path.length : -1 }; });
+    A.bot.on('physicsTick', () => { const e = A.bot.entity, pr = J.pre; if (pr && pr.v > 0.05 && e.velocity.x === 0 && e.velocity.z === 0) fs.appendFileSync(LOG, `${ts().padStart(7)} [стоп] до ${dist().toFixed(1)} было ${(pr.v * 20).toFixed(1)} бл/с, вперёд ${pr.fwd}, путь был ${pr.mv ? 'идёт' : 'стоит'} точек ${pr.n} -> ${A.bot.pathfinder.isMoving() ? 'идёт' : 'стоит'} точек ${A.bot._motion.path ? A.bot._motion.path.length : -1}, цель ${A.bot.pathfinder.goal ? A.bot.pathfinder.goal.constructor.name : 'нет'}, клавиши ${['forward', 'sprint', 'jump'].filter((k) => A.bot.getControlState(k)).join(',')}, режим ${A.mode}, хоз ${speedOfDbg()}\n`); });
+  }
   const legs = [[25, 0], [25, 20], [0, 30], [-15, 10]];
   let ok = 0;
   for (const [dx, dz] of legs) {
+    J.legAt = Date.now();
     const res = await Promise.race([O.run([{ act: 'goto', x: P.x + dx, y: own().y, z: P.z + dz }], 'путь', 'master').catch((e) => 'ош ' + e.message), sleep(40000).then(() => 'хозяин не дошёл')]);
     if (!/хозяин не дошёл|ош /.test(String(res))) ok++;
     await sleep(3000);
@@ -114,7 +128,7 @@ SC.follow = async () => {
   O._walk = false; O.bot.physicsEnabled = false;
   // в конце бот может осматриваться (presence/companion: до 9 бл. от стоящего хозяина) - это задумано
   const endOk = dist() < 7 || (A.sandbox && dist() < 10);
-  report('за мной: 4 перехода по природе', w.st.max < 12 && endOk && J.jerks <= 1 && J.away === 0, `хозяин прошёл ${ok}/4, отставание макс ${w.st.max.toFixed(1)} бл., в конце ${dist().toFixed(1)}${A.sandbox ? ' (осматривается)' : ''}, застревал ${w.st.stuck} раз, рывков ${J.jerks}, уходил от стоящего хозяина ${J.away} (${r0.r})`);
+  report('за мной: 4 перехода по природе', w.st.max < 10 && endOk && J.jerks <= 1 && J.away === 0, `хозяин прошёл ${ok}/4, отставание макс ${w.st.max.toFixed(1)} бл., на ходу в среднем ${J.ln ? (J.ls / J.ln).toFixed(1) : '-'}, на ходу худшее ${(J.lm || 0).toFixed(1)}, в конце ${dist().toFixed(1)}${A.sandbox ? ' (осматривается)' : ''}, застревал ${w.st.stuck} раз, рывков ${J.jerks}, уходил от стоящего хозяина ${J.away} (${r0.r})`);
   await stop();
 };
 SC.come = async () => {
