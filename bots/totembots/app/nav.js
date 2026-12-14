@@ -24,6 +24,8 @@ const OPENABLE = /(_door|_fence_gate|_trapdoor)$/;
 const BAD = /^(water|lava|fire|soul_fire|cobweb|bubble_column|sweet_berry_bush|powder_snow)$/;
 
 const { surfaceCost } = require('./surface');
+const windlift = require('./windlift');
+const bounce = require('./bounce');
 
 const CLIMBABLE = /^(ladder|vine|scaffolding|twisting_vines|twisting_vines_plant|weeping_vines|weeping_vines_plant|cave_vines|cave_vines_plant)$/;
 /**
@@ -55,7 +57,8 @@ function freeSpan(blockAt, x, z, y0, y1) {
  */
 function shaftAssist(blockAt, e, m) {
   const p = e.position, fy = Math.floor(p.y + EPS);
-  if (Math.abs(m.x + 0.5 - p.x) > 0.45 || Math.abs(m.z + 0.5 - p.z) > 0.45) return null;   // не над столбом цели
+  const mcx = m.x + 0.5, mcz = m.z + 0.5;
+  if (Math.abs(mcx - p.x) > 0.45 || Math.abs(mcz - p.z) > 0.45) return null;   // не над столбом цели
   const up = m.y > p.y + 0.3, down = m.y < p.y - 0.3;
   if (!up && !down) return null;
   const nameAt = (y) => ((blockAt(new Vec3(m.x, y, m.z)) || {}).name || '');
@@ -71,7 +74,7 @@ function shaftAssist(blockAt, e, m) {
     const W = { north: [0, 1], south: [0, -1], east: [-1, 0], west: [1, 0] }[ladderBelow.getProperties().facing];
     if (W) {
       // к стене с лестницей: ступенька лестницы - 0,19 бл. у стены, тело должно её задеть, чтобы на неё встать
-      const tx = m.x + 0.5 + W[0] * 0.33, tz = m.z + 0.5 + W[1] * 0.33;
+      const tx = mcx + W[0] * 0.33, tz = mcz + W[1] * 0.33;
       e.velocity.x = Math.max(-0.06, Math.min(0.06, (tx - p.x) * 0.6)); e.velocity.z = Math.max(-0.06, Math.min(0.06, (tz - p.z) * 0.6));
       return { forward: false, jump: true };
     }
@@ -201,18 +204,18 @@ function install(mv, bot) {
   function pairKey(c) { if (!/_door$/.test(c.b.name)) return null; const h = c.b.getProperties().half; return `${c.at[0]},${c.at[1] + (h === 'lower' ? 1 : -1)},${c.at[2]}`; }
 
   /** Блоки, которые пересекает тело с ногами на высоте fy в точке (px, pz). Возвращает клетки-помехи и опасность. */
-  function body(px, fy, pz, flip) {
+  function body(px, fy, pz, flip, h = H) {
     const hit = [];
     let bad = false;
     for (let x = Math.floor(px - HALF + EPS); x <= Math.floor(px + HALF - EPS); x++)
       for (let z = Math.floor(pz - HALF + EPS); z <= Math.floor(pz + HALF - EPS); z++)
-        for (let y = Math.floor(fy + EPS); y <= Math.floor(fy + H - EPS); y++) {
+        for (let y = Math.floor(fy + EPS); y <= Math.floor(fy + h - EPS); y++) {
           const c = cell(x, y, z);
           // опасное (вода, лава, огонь...) - только там, где тело реально стоит: на грядке ноги на 64,94, и клетка
           // яруса грядок с поливочной водой рядом не «тело в воде» (22.11: на поле все шаги отбрасывались)
           if (c.bad && y + 1 - fy > 0.2) bad = true;
           for (const q of (flip && flip.has(c.k) ? flipped(c) : c.boxes))
-            if (q.x0 < px + HALF - EPS && q.x1 > px - HALF + EPS && q.z0 < pz + HALF - EPS && q.z1 > pz - HALF + EPS && q.y0 < fy + H - EPS && q.y1 > fy + EPS) { hit.push(c); break; }
+            if (q.x0 < px + HALF - EPS && q.x1 > px - HALF + EPS && q.z0 < pz + HALF - EPS && q.z1 > pz - HALF + EPS && q.y0 < fy + h - EPS && q.y1 > fy + EPS) { hit.push(c); break; }
         }
     return { hit, bad };
   }
@@ -246,7 +249,8 @@ function install(mv, bot) {
   /** Пол под ногами не даёт прыгнуть: мёд. */
   const noJumpFloor = (px, feet, pz) => { const k = mv.bot.blockAt(new Vec3(Math.floor(px), Math.floor(feet - 0.01), Math.floor(pz)), false); return !!(k && k.name === 'honey_block'); };
   /** «Прогулка» телом от (sx, sz) с высоты ног fy к центру (tx, tz). Итог: высота ног в конце, помехи, прыжок. */
-  function walk(sx, fy, sz, tx, tz, flip) {
+  function walk(sx, fy, sz, tx, tz, flip, h = H) {
+    const bd = (x, y, z, f) => body(x, y, z, f, h);
     // шаг 0,25: тело шириной 0,6 перекрывает соседние точки, тонкая стенка (люк 0,19) между ними не проскочит
     const n = Math.ceil(Math.hypot(tx - sx, tz - sz) / 0.25);
     let feet = fy, jumped = false, px = sx, pz = sz;
@@ -259,7 +263,7 @@ function install(mv, bot) {
       let s = null, jump = false;
       for (const t of tops(nx, nz, feet + JUMP, feet - mv.maxDropDown - 0.01, flip, feet + STEP)) {
         if (t <= feet + STEP + EPS) { s = t; break; }
-        if (jumped) continue;
+        if (jumped || h < H) continue;   // присев и лёжа не прыгают (потолок над головой)
         // с медового блока толком не прыгнуть (прыжок вдвое ниже) - только шаг (22.11: стояла на мёде и прыгала на блок вверх
         // без конца - «застряла в пекарне»)
         if (noJumpFloor(px, feet, pz)) continue;
@@ -267,7 +271,7 @@ function install(mv, bot) {
         // физика так не прыгает - 22.11 случайные миры)
         const wd = tops.wide.get(Math.round(t * 1e4)) || [0, 0];
         if (wd[0] < 0.25 || wd[1] < 0.25) continue;
-        if (!body(px, t, pz, flip).hit.length && !body(nx, t, nz, flip).hit.length) { s = t; jump = true; break; }
+        if (!bd(px, t, pz, flip).hit.length && !bd(nx, t, nz, flip).hit.length) { s = t; jump = true; break; }
       }
       if (s === null) return null;                          // пропасть глубже допустимого
       if (jump) jumped = true;
@@ -276,12 +280,12 @@ function install(mv, bot) {
       // по высоте помещается (22.11 случайные миры: коврик или люк в полу под низким потолком соседней клетки)
       if (!jump && s > feet + EPS) {
         let up = 0;
-        for (const d of [STEP, 0.5, 0.4, 0.3, 0.2, 0.1, s - feet]) if (d >= s - feet - EPS && !body(px, feet + d, pz, flip).hit.length) { up = d; break; }
-        if (!up || body(nx, feet + up, nz, flip).hit.length) { add({ hit: body(nx, feet + up || s, nz, flip).hit, bad: false }); if (!hit.size) return null; }
+        for (const d of [STEP, 0.5, 0.4, 0.3, 0.2, 0.1, s - feet]) if (d >= s - feet - EPS && !bd(px, feet + d, pz, flip).hit.length) { up = d; break; }
+        if (!up || bd(nx, feet + up, nz, flip).hit.length) { add({ hit: bd(nx, feet + up || s, nz, flip).hit, bad: false }); if (!hit.size) return null; }
       }
-      if (s < feet - EPS) for (let y = feet - 1; y > s; y -= 1) if (add(body(nx, y, nz, flip))) return null;   // столб падения
+      if (s < feet - EPS) for (let y = feet - 1; y > s; y -= 1) if (add(bd(nx, y, nz, flip))) return null;   // столб падения
       feet = s; px = nx; pz = nz;
-      if (add(body(nx, feet, nz, flip))) return null;
+      if (add(bd(nx, feet, nz, flip))) return null;
     }
     return { feet, jumped, hit: [...hit.values()] };
   }
@@ -514,6 +518,14 @@ function install(mv, bot) {
     return out;
   }
   mv.getNeighbors = function (node) {
+    // Узел, который поиск ещё не раскрыл, мог уже уйти в маршрут: поиск по частям (40 мс за такт) отдаёт лучший путь до
+    // конца, а модуль пути (postProcessPath) и наш path_update ставят его точкам x, z в середину клетки и y на пол -
+    // в тех же объектах. Раскрытый потом узел «204.5,150,-589.5» считался со сдвигом на полклетки: шагов нет, «пути
+    // нет» (13.12, лаз на стенде). Клетку узла берём из его ключа (hash - целые x,y,z при создании).
+    if (node && node.hash && (node.x % 1 || node.y % 1 || node.z % 1)) {
+      const [hx, hy, hz] = node.hash.split(',').map(Number);
+      if ([hx, hy, hz].every(Number.isFinite)) node = Object.assign(Object.create(Object.getPrototypeOf(node)), node, { x: hx, y: hy, z: hz });
+    }
     let r;
     try { r = navNeighbors(node); } catch (e) { if (bot && bot._tb && bot._tb.fault) bot._tb.fault('nav', e); r = base(node); }
     try {
@@ -642,11 +654,194 @@ function install(mv, bot) {
       out.push(m);
     }
     if (mv.navLeaps !== false) leaps(node, fy, out, seen);
+    if (mv.navLow !== false) lowMoves(node, fy, open0, inDoor, out, seen);
+    if (mv.navWind !== false) windMoves(node, fy, out, seen);
+    if (mv.navBounce !== false) bounceMoves(node, fy, out, seen);
 
     for (const m of hatchMoves) if (!seen.has(`${m.x},${m.y},${m.z}`)) { seen.add(`${m.x},${m.y},${m.z}`); out.push(m); }
     if (out.length === n0) return fallback('ни одного шага');
     return out;
   };
+  // ---- Тесные проходы, как у игрока (Player.updatePlayerPose): стоя тело 1,8, присев (shift) 1,5, лёжа 0,6. Проход
+  // в 1,5 - вприсядку (нажать shift); в 1 блок - только лёжа, а лечь игрок может, лишь когда его заставит место: стоит
+  // под люком на уровне головы и закрывает его (люк в нижней половине блока над ногами - тело не помещается ни стоя,
+  // ни присев) или выплывает из воды. Встать - само, когда над головой снова место. Шаг лёжа и присев - втрое
+  // медленнее (как в игре), цена втрое выше. Вперёд только по сторонам света: по диагонали тело цепляет углы.
+  const LOW = { crouch: 1.5, crawl: 0.6 }, LOWCOST = 1 / 0.3;
+  /** Поза тела в клетке (ноги fy) при положении дверей и люков flip: stand, crouch (только присев), crawl (только лёжа), null. */
+  const poseIn = (cx, fy, cz, flip) => !body(cx, fy, cz, flip).hit.length ? 'stand' : !body(cx, fy, cz, flip, LOW.crouch).hit.length ? 'crouch' : !body(cx, fy, cz, flip, LOW.crawl).hit.length ? 'crawl' : null;
+  /** Люк, закрыв который над собой, тело ляжет: деревянный, в нижней половине блока над ногами (на уровне головы). */
+  function crawlHatch(node, fy, flip) {
+    const c = cell(node.x, Math.floor(fy + EPS) + 1, node.z);
+    if (!isHatch(c) || c.b.getProperties().half !== 'bottom') return null;
+    const worldOpen = c.b.getProperties().open === true || c.b.getProperties().open === 'true';
+    const isOpen = worldOpen !== !!(flip && flip.has(c.k));
+    const closed = new Set(flip || []); if (worldOpen) closed.add(c.k); else closed.delete(c.k);
+    const cx = node.x + 0.5, cz = node.z + 0.5;
+    if (poseIn(cx, fy, cz, closed) !== 'crawl') return null;
+    return { c, isOpen, closed };
+  }
+  function lowMoves(node, fy, open0, inDoor, out, seen) {
+    const cx = node.x + 0.5, cz = node.z + 0.5;
+    // дёшево отсеять: на уровне головы (ни здесь, ни в соседних клетках) нет ничего - тесного прохода нет. Иначе этот
+    // перебор шёл на каждой клетке поиска, поиск пути не успевал и уводил бота частичным путём в тупик (стенд 14.12)
+    const y1 = Math.floor(fy + EPS) + 1, y2 = Math.floor(fy + H - EPS);
+    const headFree = (x, z) => !cell(x, y1, z).boxes.length && (y2 === y1 || !cell(x, y2, z).boxes.length);
+    const freeHere = headFree(node.x, node.z);
+    if (freeHere && headFree(node.x + 1, node.z) && headFree(node.x - 1, node.z) && headFree(node.x, node.z + 1) && headFree(node.x, node.z - 1)) return;
+    let pose = poseIn(cx, fy, cz, open0);
+    // лечь можно здесь, закрыв люк над головой
+    const ch = pose !== 'crawl' ? crawlHatch(node, fy, open0) : null;
+    for (const [dx, dz] of DIRS) {
+      if (dx && dz) continue;
+      const nx = node.x + dx, nz = node.z + dz, k = `${nx},${Math.floor(fy + EPS)},${nz}`;
+      // стоя туда и так можно (ход выше) - ничего не добавлять; над головой и там, и здесь пусто - тоже
+      if (seen.has(k) && pose === 'stand') continue;
+      if (pose === 'stand' && !ch && freeHere && headFree(nx, nz)) continue;
+      let w = null, how = null, flip = open0;
+      if (pose === 'crawl') { w = walk(cx, fy, cz, nx + 0.5, nz + 0.5, open0, LOW.crawl); how = 'crawl'; }
+      else {
+        // присев (стоя не проходит)
+        const wc = walk(cx, fy, cz, nx + 0.5, nz + 0.5, open0, LOW.crouch);
+        if (wc && !wc.hit.length) { w = wc; how = 'crouch'; }
+        else if (ch) { w = walk(cx, fy, cz, nx + 0.5, nz + 0.5, ch.closed, LOW.crawl); how = 'crawl'; flip = ch.closed; }
+      }
+      if (!w || w.hit.length || w.jumped || Math.abs(w.feet - fy) > STEP) continue;
+      const ny = Math.floor(w.feet + EPS), key = `${nx},${ny},${nz}`;
+      if (seen.has(key)) continue;
+      // куда пришёл: присев в клетку, где лёжа только, не попасть (лечь там нечем) - такой ход не годится
+      const after = poseIn(nx + 0.5, w.feet, nz + 0.5, flip);
+      if (!after || (how === 'crouch' && after === 'crawl')) continue;
+      const under = cell(nx, Math.floor(w.feet - 0.01), nz).b, atB = blk(nx, ny, nz);
+      const sc = surfaceCost(under ? under.name : '', atB ? atB.name : '', false); if (!sc) continue;
+      let cost = LOWCOST + sc.cost + (ch && how === 'crawl' && pose !== 'crawl' ? (ch.isOpen ? 1 : 0) + 2 : 0);
+      if (mv.navStepCost) { try { cost *= mv.navStepCost(nx, ny, nz, under ? under.name : '') || 1; } catch {} }
+      if (cost >= 100) continue;
+      seen.add(key);
+      const m = new Move(nx, ny, nz, node.remainingBlocks, cost, [], []);
+      m.feet = w.feet; m.cell = [nx, nz];
+      if (how === 'crouch') m.sneak = true;
+      if (how === 'crawl') m.crawl = true;
+      // лечь: встать в клетку под люком и закрыть его над собой (тело ведёт тик nav-лёжа ниже)
+      if (how === 'crawl' && pose !== 'crawl') m.crawlClose = { x: ch.c.at[0], y: ch.c.at[1], z: ch.c.at[2], from: [node.x, node.z] };
+      out.push(m);
+    }
+  }
+  // ---- Подъём зарядом ветра (windlift.js): уступ в 2-8 бл. выше, в 1-2 клетках по горизонтали, есть свои заряды, и физика
+  // тела приземляет на него при любой задержке взрыва. Цена - как обход в 12 шагов плюс высота: заряд тратится.
+  const windCache = new Map();
+  function windMoves(node, fy, out, seen) {
+    // заряды в инвентаре - раз в 0,5 с, а не на каждой клетке поиска
+    if (!mv.windCount && Date.now() - (windCache.nAt || 0) > 500) { windCache.n = windlift.charges(mv.bot); windCache.nAt = Date.now(); }
+    const n = mv.windCount ? mv.windCount() : windCache.n;
+    if (!n || !mv.bot || !mv.bot.registry || cell(node.x, Math.floor(fy - 0.01), node.z).bad) return;
+    if (support(node.x + 0.5, node.z + 0.5, fy + 0.01, fy - 0.01) === null) return;   // с пола, не в полёте и не с лестницы
+    const { Physics, PlayerState } = require('prismarine-physics');
+    const getBlock = (q) => mv.bot.blockAt(new Vec3(Math.floor(q.x), Math.floor(q.y), Math.floor(q.z)), false);
+    windCache.ph = windCache.ph || Physics(mv.bot.registry, { getBlock });
+    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+      if ((!dx && !dz) || Math.hypot(dx, dz) > 2.3) continue;
+      const nx = node.x + dx, nz = node.z + dz;
+      for (const t of tops(nx + 0.5, nz + 0.5, fy + 8.6, fy + 1.6)) {
+        if (body(nx + 0.5, t, nz + 0.5).hit.length || body(nx + 0.5, t, nz + 0.5).bad) continue;
+        const ny = Math.floor(t + EPS), key = `${nx},${ny},${nz}`;
+        if (seen.has(key)) continue;
+        const ck = `${node.x},${node.y},${node.z}>${key}`;
+        const fl = mv.bot._windFail && mv.bot._windFail.get(ck);
+        if (fl && fl.n >= 2 && Date.now() - fl.at < 180000) continue;   // два промаха подряд - 3 мин не предлагать
+        let ok = windCache.get(ck);
+        if (ok === undefined) {
+          ok = windlift.canLift(windCache.ph, PlayerState, mv.bot.registry, mv.bot.version, getBlock, node.x, fy, node.z, nx, t, nz);
+          windCache.set(ck, ok); if (windCache.size > 4000) { const ph = windCache.ph; windCache.clear(); windCache.ph = ph; }
+        }
+        if (!ok) continue;
+        seen.add(key);
+        const m = new Move(nx, ny, nz, node.remainingBlocks, 12 + (t - fy), [], []);
+        m.feet = t; m.cell = [nx, nz]; m.wind = { from: [node.x, node.z], fy, tx: nx, ty: t, tz: nz, key: ck };
+        out.push(m);
+      }
+    }
+  }
+  // ---- Батут (bounce.js): от края (до 2 клеток, разбег) - на слизь внизу (до 6 клеток вбок, на 2-12 ниже), отскок - на уступ рядом со слизью
+  // (до 2 клеток от неё), выше слизи хотя бы на 2 и не выше места прыжка. Ход есть, только если физика тела ставит на уступ.
+  const bounceCache = new Map();
+  // проверки физикой помнятся, пока рядом не меняются блоки (иначе «слизь была тут» после перестройки)
+  if (mv.bot && mv.bot.on && !mv._jumpCacheHook) {   // на каждый набор ходов (у бота их два: обычный и «копать»)
+    mv._jumpCacheHook = true;
+    mv.bot.on('blockUpdate', (o, n) => {
+      if ((o && o.type) === (n && n.type) || !n || !mv.bot.entity || n.position.distanceTo(mv.bot.entity.position) > 48) return;
+      for (const c of [windCache, bounceCache]) { const ph = c.ph; c.clear(); c.ph = ph; }   // счёт зарядов (n, nAt) - поля, не записи: остаётся
+      if (n.name === 'slime_block' || (o && o.name === 'slime_block')) slimeNear.at = 0;
+    });
+  }
+  // Есть ли слизь рядом: один поиск по загруженным чанкам (findBlocks пропускает секции без слизи в палитре) раз в 2 с,
+  // а не перебор столбов под каждой клеткой края - у шахты с люками края кругом, и поиск пути замедлялся так, что вход
+  // в секретную комнату срывался (стенд 14.12: 6-7 из 8 вместо 8 из 8)
+  const slimeNear = { at: 0, set: null };
+  function slimeSet() {
+    const b = mv.bot;
+    if (!b.findBlocks || !b.entity) return null;   // модель без мира (navlib) - перебор столбов
+    if (Date.now() - slimeNear.at < 2000) return slimeNear.set;
+    const id = b.registry.blocksByName.slime_block && b.registry.blocksByName.slime_block.id;
+    let ps = [];
+    try { ps = id === undefined ? [] : b.findBlocks({ matching: id, maxDistance: 48, count: 400, point: b.entity.position }); } catch {}
+    slimeNear.at = Date.now(); slimeNear.set = new Set(ps.map((v) => `${v.x},${v.y},${v.z}`));
+    return slimeNear.set;
+  }
+  function bounceMoves(node, fy, out, seen) {
+    if (!mv.bot || !mv.bot.registry) return;
+    const known = slimeSet();
+    if (known && !known.size) return;
+    // у края (до 2 клеток: с разбега дальше): рядом клетка без пола на уровне ног
+    if (![[1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2]].some(([dx, dz]) => support(node.x + dx + 0.5, node.z + dz + 0.5, fy + 0.6, fy - 1.2) === null)) return;
+    const slimes = [];
+    for (let dx = -6; dx <= 6; dx++) for (let dz = -6; dz <= 6; dz++) {
+      if (Math.hypot(dx, dz) > 6.2) continue;
+      const x = node.x + dx, z = node.z + dz;
+      if (known) {   // по найденной слизи: в этом столбе есть ли она вообще
+        let any = false; for (let y = Math.floor(fy) - 2; y >= Math.floor(fy) - 13 && !any; y--) any = known.has(`${x},${y},${z}`);
+        if (!any) continue;
+      }
+      for (let y = Math.floor(fy) - 2; y >= Math.floor(fy) - 13; y--) {
+        const c = cell(x, y, z); if (!c.b || c.b.boundingBox === 'empty') continue;
+        if (c.b.name === 'slime_block' && !cell(x, y + 1, z).boxes.length && !cell(x, y + 2, z).boxes.length) slimes.push({ x, y: y + 1, z });
+        break;
+      }
+    }
+    if (!slimes.length) return;
+    const { Physics, PlayerState } = require('prismarine-physics');
+    const getBlock = (q) => mv.bot.blockAt(new Vec3(Math.floor(q.x), Math.floor(q.y), Math.floor(q.z)), false);
+    bounceCache.ph = bounceCache.ph || Physics(mv.bot.registry, { getBlock });
+    // отсев до физики (на широкой яме иначе десятки тысяч полётов и поиск пути в секунды): слизь не под самым краем,
+    // уступ дальше слизи по ходу (отскок не разворачивает), не выше 2/3 падения (слизь отдаёт ~60%), проверок на клетку - 60
+    let budget = 60;
+    slimes.sort((a, b) => Math.hypot(a.x - node.x, a.z - node.z) - Math.hypot(b.x - node.x, b.z - node.z));
+    for (const sl of slimes) for (let ex = -2; ex <= 2; ex++) for (let ez = -2; ez <= 2; ez++) {
+      const tx = sl.x + ex, tz = sl.z + ez, ax = sl.x - node.x, az = sl.z - node.z;
+      if ((!ex && !ez) || (tx === node.x && tz === node.z) || Math.hypot(ax, az) < 1.5) continue;
+      if (ex * ax + ez * az <= 0) continue;
+      const t = support(tx + 0.5, tz + 0.5, Math.min(fy + 0.6, sl.y + 0.66 * (fy - sl.y)), sl.y + 2);
+      if (t === null || body(tx + 0.5, t, tz + 0.5).hit.length || body(tx + 0.5, t, tz + 0.5).bad) continue;
+      const tb = cell(tx, Math.floor(t - 0.01), tz).b; if (tb && tb.name === 'slime_block') continue;
+      const ny = Math.floor(t + EPS), key = `${tx},${ny},${tz}`;
+      if (seen.has(key)) continue;
+      const ck = `${node.x},${node.y},${node.z}>${sl.x},${sl.y},${sl.z}>${key}`;
+      const fl = mv.bot._bounceFail && mv.bot._bounceFail.get(ck);
+      if (fl && fl.n >= 2 && Date.now() - fl.at < 180000) continue;
+      let ok = bounceCache.get(ck);
+      if (ok === undefined) {
+        if (budget-- <= 0) continue;
+        ok = bounce.canBounce(bounceCache.ph, PlayerState, mv.bot.registry, mv.bot.version, getBlock, node.x, fy, node.z, sl, { x: tx, y: t, z: tz });
+        bounceCache.set(ck, ok); if (bounceCache.size > 4000) { const ph = bounceCache.ph; bounceCache.clear(); bounceCache.ph = ph; }
+      }
+      if (!ok) continue;
+      seen.add(key);
+      const m = new Move(tx, ny, tz, node.remainingBlocks, 6 + Math.hypot(tx - node.x, tz - node.z), [], []);
+      m.feet = t; m.cell = [tx, tz];
+      m.bounce = { from: [node.x, node.z], fy, sx: sl.x + 0.5, sy: sl.y, sz: sl.z + 0.5, tx: tx + 0.5, ty: t, tz: tz + 0.5, run: ok.run, touch: ok.touch, slime: [sl.x, sl.y, sl.z], key: ck };
+      out.push(m);
+    }
+  }
   const CLIMB = /^(ladder|vine|scaffolding|twisting_vines|twisting_vines_plant|weeping_vines|weeping_vines_plant|cave_vines|cave_vines_plant)$/;
   const isHatch = (c) => c && c.b && /_trapdoor$/.test(c.b.name) && !/^iron_/.test(c.b.name);
   const openHatch = (c) => isHatch(c) && (c.b.getProperties().open === true || c.b.getProperties().open === 'true');
@@ -916,7 +1111,9 @@ function install(mv, bot) {
         return;
       }
       const tol = onLadder || !e.onGround ? 0.3 : 0.12;   // ещё стоит наверху - дойти до середины (ребро люка держит тело)
-      if (m.y >= p.y - (onLadder ? 0.05 : 0.9) || Math.abs(m.x + 0.5 - p.x) > tol || Math.abs(m.z + 0.5 - p.z) > tol) return;
+      // середина клетки шага - floor + 0,5 (точки живого пути уже x.5: с m.x + 0,5 бот, стоя на границе клеток над люком,
+      // считал себя над шахтой, отпускал «вперёд» и стоял - вход в секретную комнату, стенд 14.12)
+      if (m.y >= p.y - (onLadder ? 0.05 : 0.9) || Math.abs(Math.floor(m.x) + 0.5 - p.x) > tol || Math.abs(Math.floor(m.z) + 0.5 - p.z) > tol) return;
       bot.setControlState('forward', false); bot.setControlState('sprint', false); bot.setControlState('jump', false);
     }));
     bot.on('physicsTick', safe('nav-двери', () => {
@@ -935,6 +1132,38 @@ function install(mv, bot) {
         if (!opened.has(k)) opened.set(k, { x: o.x, y: o.y, z: o.z, was: open, from: me.clone() });   // какой была до бота - закрыть потом
         bot._navToggle = true; bot.activateBlock(b).catch(() => {});   // эти закрывает путь сам (выше), не chores
       }
+    }));
+    // Тесные проходы (lowMoves): вприсядку - держать shift, пока идёт такой шаг; лечь - встать под люк, закрыть его над
+    // собой и ждать, пока тело ляжет (рост 0,6 ставит hitbox.js по правилам игры), только потом ползти. Лёжа и присев не
+    // прыгать: модуль пути жмёт прыжок, когда не может пройти прямо, а над головой потолок.
+    let navSneak = false, closeAt = 0;
+    bot.on('physicsTick', safe('nav-лёжа', () => {
+      const path = bot._navPath, e = bot.entity; if (!e) return;
+      const m = path && path[0], moving = bot.pathfinder && bot.pathfinder.isMoving();
+      const wantSneak = !!(moving && m && m.sneak);
+      if (wantSneak !== navSneak) { navSneak = wantSneak; bot.setControlState('sneak', wantSneak); }
+      const low = e.height !== undefined && e.height < 1.7;
+      if (moving && low && !e.isInWater) { bot.setControlState('jump', false); bot.setControlState('sprint', false); }
+      const cc = moving && m && m.crawlClose; if (!cc) return;
+      const p = e.position, inCell = Math.floor(p.x) === cc.x && Math.floor(p.z) === cc.z;
+      if (e.height <= 0.61) return;   // уже лёжа - ползти (ведёт модуль пути)
+      if (!inCell) {
+        // ещё не под люком: идти в клетку под ним, а не в стену лаза (модуль пути ведёт к следующей точке - за стену)
+        const tx = cc.x + 0.5, tz = cc.z + 0.5;
+        bot.look(Math.atan2(-(tx - p.x), -(tz - p.z)), 0, true);
+        bot.setControlState('forward', true); bot.setControlState('sprint', false); bot.setControlState('jump', false);
+        return;
+      }
+      // под люком: стоять и закрыть его (щелчок раз в 0,8 с, пока не закрылся)
+      bot.setControlState('forward', false); bot.setControlState('sprint', false); bot.setControlState('jump', false);
+      const b = bot.blockAt(new Vec3(cc.x, cc.y, cc.z)); if (!b || !/_trapdoor$/.test(b.name)) return;
+      const pr = b.getProperties(), open = pr.open === true || pr.open === 'true';
+      if (!open || Date.now() - closeAt < 800) return;
+      closeAt = Date.now(); tog.set(`${cc.x},${cc.y},${cc.z}`, Date.now());
+      // был открыт - вернуть, как было, когда тело уйдёт из-под него (nav-двери-закрыть)
+      if (!opened.has(`${cc.x},${cc.y},${cc.z}`)) opened.set(`${cc.x},${cc.y},${cc.z}`, { x: cc.x, y: cc.y, z: cc.z, was: true, from: p.clone() });
+      bot._navToggle = true;
+      bot.lookAt(new Vec3(cc.x + 0.5, cc.y + 0.1, cc.z + 0.5), true).then(() => { bot._navToggle = true; return bot.activateBlock(b); }).catch(() => {});
     }));
     // Последнее слово о прыжке (после всех тиков nav.js): клавиша прыжка в конце такта отпущена - прыжка нет.
     // mineflayer ставит нажатие в очередь (jumpQueued) и не снимает её при отпускании, поэтому любой наш тик, что

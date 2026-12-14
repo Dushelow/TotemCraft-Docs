@@ -129,6 +129,8 @@ class TotemBot extends EventEmitter {
       // останавливается за волосок до блока, как настоящий клиент.
       bot.physics.playerHalfWidth = 0.3005;
       this.bodyPoseNow = require('./hitbox').install(bot);   // рост по позе: плывёт лёжа 0,6, присел 1,5 (hitbox.js)
+      require('./windlift').attach(bot, (t) => this.log(t));   // подъём зарядом ветра на уступ (ход m.wind из nav.js)
+      require('./bounce').attach(bot, (t) => this.log(t));   // батут из слизи: отскок на уступ (ход m.bounce), шаг по слизи как в игре
       const mv = new Movements(bot);
       // Ходит как Baritone: по дороге копает природное и подставляет под себя землю/булыжник (без этого 99 застреваний
       // за 15.11: ямы, закрытые проходы, ступенька в два блока). Ломать и ставить - только вдали от чужих построек:
@@ -787,7 +789,8 @@ class TotemBot extends EventEmitter {
     const p = b.entity.position;
     // копает по пути - не стоит, а работает: камень рукой ломается 7,5 с. «Шаг сам» и «застрял» каждые 3-6 с сбивали
     // копание, и из ямы 1x1 без инструмента бот не выходил никогда (playtest pit 06.12, 91 с на дне)
-    if (b.targetDigBlock || (b.pathfinder.isMining && b.pathfinder.isMining())) { if (this.stuck) this.stuck.since = Date.now(); this._nudgeAt = Date.now(); return; }
+    // батут и заряд ветра (bounce.js, windlift.js) замирают у края нарочно: «шаг сам» шагнул бы с края мимо слизи (стенд 14.12)
+    if (b.targetDigBlock || (b.pathfinder.isMining && b.pathfinder.isMining()) || b._jumpMoveAt) { if (this.stuck) this.stuck.since = Date.now(); this._nudgeAt = Date.now(); return; }
     if (!this.stuck || p.distanceTo(this.stuck.at) > 1) { this.stuck = { at: p.clone(), since: Date.now(), tries: this.stuck ? this.stuck.tries : 0 }; return; }
     // путь есть, а ни одна клавиша не нажата: модуль пути решил, что «не пройти» (тело у самого забора, фонаря, угла),
     // и стоит минутами (23.11: у заборов с фонарями, «пройти было изи»). Как игрок: шаг к следующей точке пути руками,
@@ -814,6 +817,10 @@ class TotemBot extends EventEmitter {
       const fl = p.floored(), around = [];
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) around.push(`${dx},${dz}:${(b.blockAt(fl.offset(dx, 0, dz)) || {}).name}/${(b.blockAt(fl.offset(dx, 1, dz)) || {}).name}`);
       this.log(`застрял: я ${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)}, цель ${g ? g.constructor.name : 'нет'}${gp ? ` ${Math.floor(gp.x)},${Math.floor(gp.y)},${Math.floor(gp.z)} до неё ` + gp.distanceTo(p).toFixed(1) : ''}, путь ${lp.status || '?'} ${(lp.path || []).slice(0, 3).map((n) => `${Math.floor(n.x)},${Math.floor(n.y)},${Math.floor(n.z)}`).join(' ')}, под ногами ${(b.blockAt(fl.offset(0, -1, 0)) || {}).name}, вокруг ${around.join(' ')}, земля ${b.entity.onGround}`);
+    }
+    { // поза и признаки ближайшего шага (13-14.12: лёжа между закрытыми люками ходы медленнее - видно, что за шаг ждёт)
+      const m0 = (b._navPath || [])[0], fl = m0 ? Object.keys(m0).filter((k) => /^(sneak|crawl|crawlClose|wind|bounce|leap|hatch|opens|ladder|climb|swim)$/.test(k) && m0[k]).join(',') : '';
+      this.log(`застрял: поза ${this.bodyPoseNow ? this.bodyPoseNow() : '?'} (рост ${b.entity.height}), шаг ${m0 ? `${m0.x},${m0.y},${m0.z}` : '-'} ${fl}, клавиши ${['forward', 'back', 'left', 'right', 'jump', 'sprint', 'sneak'].filter((k) => b.getControlState(k)).join(',') || 'нет'}`);
     }
     this.log('застрял, пробую выбраться (' + this.stuck.tries + ')');
     if (this.stuck.tries >= 2) this.dumpArea('застрял');
@@ -1986,7 +1993,10 @@ class TotemBot extends EventEmitter {
   pushOutTick() {
     const b = this.bot, e = b.entity; if (!e || b.vehicle) return;
     const p = e.position, full = (x, y, z) => { const k = b.blockAt(new Vec3(x, y, z)); const sh = k && k.boundingBox === 'block' && k.shapes; return !!(sh && sh.length === 1 && sh[0][0] === 0 && sh[0][1] === 0 && sh[0][2] === 0 && sh[0][3] === 1 && sh[0][4] === 1 && sh[0][5] === 1); };
-    const fy = Math.floor(p.y + 0.01), stuckAt = (x, z) => full(x, fy, z) || full(x, fy + 1, z);
+    // по росту тела сейчас, как в игре (suffocatesAt берёт коробку тела): лёжа (0,6) потолок лаза над головой - не стена,
+    // иначе бота выталкивало из лаза назад (13.12, стенд)
+    const fy = Math.floor(p.y + 0.01), fy1 = Math.floor(p.y + (e.height || 1.8) - 1e-7);
+    const stuckAt = (x, z) => { for (let y = fy; y <= fy1; y++) if (full(x, y, z)) return true; return false; };
     for (const [ox, oz] of [[-0.21, -0.21], [0.21, -0.21], [-0.21, 0.21], [0.21, 0.21]]) {
       const cx = p.x + ox, cz = p.z + oz, bx = Math.floor(cx), bz = Math.floor(cz);
       if (!stuckAt(bx, bz)) continue;
@@ -2457,11 +2467,16 @@ class TotemBot extends EventEmitter {
     if (budget.n >= 10) return dbg('10 нажатий в минуту');
     // сначала то, до чего достаю рукой с места (кнопка, рычаг до 4,3 бл. от глаз): идти не надо, а проход после нажатия
     // открыт секунду. Стоя у самой секретной стены, выбирал плиту за ней (не дойти) вместо кнопки рядом (стенд 05.12)
-    const far = (this._mechFar = this._mechFar || new Map());   // не дошёл до механизма - 20 с его не выбирать (а не «не помог»)
+    // не дошёл до механизма - 20 с его не выбирать (а не «не помог»), но только отсюда: место, откуда не дошёл, помнится
+    // вместе с ним. Иначе плита в канале, до которой не дошёл изнутри лифта, отбрасывалась и снаружи у самого канала -
+    // и бот уходил частичным путём в тупик (испытание входа 14.12)
+    const far = (this._mechFar = this._mechFar || new Map());
+    const farFrom = (k) => { const f = far.get(k); return !!f && Date.now() - f.at < 20000 && f.from.distanceTo(me) < 4; };
+    const farSet = (k, from) => far.set(k, { at: Date.now(), from: (from || b.entity.position).clone() });
     const eye = me.offset(0, 1.62, 0);
     const reach = (q) => (/_pressure_plate$/.test((b.blockAt(q) || {}).name || '') || eye.distanceTo(q.offset(0.5, 0.5, 0.5)) > 4.3 ? 0 : 1);
     const cands = b.findBlocks({ matching: (bl) => CTRL.test(bl.name), maxDistance: 10, count: 40 })
-      .filter((p) => !tried.set.has(p.toString()) && !(Date.now() - (far.get(p.toString()) || 0) < 20000) && near(p) && (p.distanceTo(gp) < 12 || p.distanceTo(me) < 10))
+      .filter((p) => !tried.set.has(p.toString()) && !farFrom(p.toString()) && near(p) && (p.distanceTo(gp) < 12 || p.distanceTo(me) < 10))
       .sort((u, v) => reach(v) - reach(u) || (u.distanceTo(me) + u.distanceTo(gp) * 0.5) - (v.distanceTo(me) + v.distanceTo(gp) * 0.5));
     // сначала - то, что недавно нажимал хозяин (скрытая дверь: механизм может быть далеко от поршней)
     const own = (this._ownerMech || []).filter((x) => !tried.set.has(x.k) && x.p.distanceTo(me) < 32).sort((u, v) => u.p.distanceTo(me) - v.p.distanceTo(me)).map((x) => x.p);
@@ -2473,7 +2488,7 @@ class TotemBot extends EventEmitter {
     for (const q of cands.slice(0, 4)) {
       if (reach(q) || sees(q)) { pick = q; break; }
       if (this.pathNow(new goals.GoalNear(q.x, q.y, q.z, /_pressure_plate$/.test(b.blockAt(q).name) ? 1 : 2), 300).status === 'success') { pick = q; break; }
-      far.set(q.toString(), Date.now());
+      farSet(q.toString(), me);
     }
     // кнопка люка, в который только что не успел, - снова она, а не ближняя другая (серия 08.12: после промаха жал соседнюю
     // кнопку склада и уходил в сторону)
@@ -2483,7 +2498,7 @@ class TotemBot extends EventEmitter {
     const inHatch = [...this.hatchMemos().values()].some((hm) => me.y < hm.c.y + 0.5 && me.y > hm.c.y - 3 && hm.cells.some((v) => v.x === Math.floor(me.x) && v.z === Math.floor(me.z)));
     let p = own[0] || (wedged || inHatch ? cands.find((q) => reach(q)) : null) || hm0 || pick;
     if (p && budget.keys.size >= 4 && !budget.keys.has(p.toString())) { dbg('4 разных в минуту'); p = null; }
-    if (!p && process.env.TB_DEBUG_BACK) { const all = b.findBlocks({ matching: (bl) => CTRL.test(bl.name), maxDistance: 10, count: 40 }); this.log(`механизм: не выбран (я ${me.x.toFixed(1)} ${me.y.toFixed(1)} ${me.z.toFixed(1)}); рядом ${all.map((q) => `${b.blockAt(q).name.replace(/_.*/, '')} ${q}${tried.set.has(q.toString()) ? ' жал' : ''}${Date.now() - (far.get(q.toString()) || 0) < 20000 ? ' далеко' : ''}${near(q) ? '' : ' без двери'}`).join(', ')}; бюджет ${budget.n}/${budget.keys.size}`); }
+    if (!p && process.env.TB_DEBUG_BACK) { const all = b.findBlocks({ matching: (bl) => CTRL.test(bl.name), maxDistance: 10, count: 40 }); this.log(`механизм: не выбран (я ${me.x.toFixed(1)} ${me.y.toFixed(1)} ${me.z.toFixed(1)}); рядом ${all.map((q) => `${b.blockAt(q).name.replace(/_.*/, '')} ${q}${tried.set.has(q.toString()) ? ' жал' : ''}${farFrom(q.toString()) ? ' далеко' : ''}${near(q) ? '' : ' без двери'}`).join(', ')}; бюджет ${budget.n}/${budget.keys.size}`); }
     if (!p) return '';
     budget.n++; budget.keys.add(p.toString());
     if (process.env.TB_DEBUG_BACK) this.log(`механизм: выбран ${b.blockAt(p).name} у ${p.x} ${p.y} ${p.z}; кандидаты ${cands.map((q) => b.blockAt(q).name.replace(/_.*/, '') + ' ' + q + ' r' + reach(q)).join(', ')}; хозяина ${own.length}; не помогли ${[...tried.set].join(' ')}`);
@@ -2540,7 +2555,7 @@ class TotemBot extends EventEmitter {
         { const q = b.entity.position; this.log(`к плите ${p.x} ${p.y} ${p.z} руками: я ${q.x.toFixed(1)} ${q.y.toFixed(1)} ${q.z.toFixed(1)}`); }
       }
       const fp = b.entity.position.floored();
-      if (fp.x !== p.x || fp.z !== p.z || Math.abs(fp.y - p.y) > 1) { far.set(p.toString(), Date.now()); return ''; }   // не дошёл до плиты (течение, стена) - не «не помогла»
+      if (fp.x !== p.x || fp.z !== p.z || Math.abs(fp.y - p.y) > 1) { farSet(p.toString(), me); return ''; }   // не дошёл до плиты (течение, стена) - не «не помогла»
       // плита: «не помогла» - со второго раза. После первой бот бывает в ямке под ней или его сносит течением, и вход
       // не успел (испытание входа 06.12: упал в ямку у плиты, вылез - а плиту уже не рассматривал)
       { const k = p.toString(); tried.plates = tried.plates || new Map(); const c = (tried.plates.get(k) || 0) + 1; tried.plates.set(k, c); if (c >= 2) tried.set.add(k); }
@@ -2562,7 +2577,7 @@ class TotemBot extends EventEmitter {
       } }
     // дотягиваюсь (до 4 бл. от глаз) - жать с места: шаг к кнопке у лаза уводил обратно в шахту, и бот падал (23.11)
     if (b.entity.position.offset(0, 1.6, 0).distanceTo(p.offset(0.5, 0.5, 0.5)) > 4) await this.goto(new goals.GoalNear(p.x, p.y, p.z, 2), tok, 20000).catch((e) => { if (e instanceof Cancelled) throw e; });
-    if (b.entity.position.distanceTo(p.offset(0.5, 0.5, 0.5)) > 4.5) { far.set(p.toString(), Date.now()); return ''; }
+    if (b.entity.position.distanceTo(p.offset(0.5, 0.5, 0.5)) > 4.5) { farSet(p.toString(), me); return ''; }
     // стою на блоке, в который упирается поршень (люк, стена на поршнях) - сначала сойти на соседнюю клетку, откуда достаю
     // кнопку: люк уходил из-под ног, бот падал в соседний столб с пузырьками, и люк закрывался над ним (склад 12.12)
     { const FV = { east: [1, 0, 0], west: [-1, 0, 0], south: [0, 0, 1], north: [0, 0, -1], up: [0, 1, 0], down: [0, -1, 0] };

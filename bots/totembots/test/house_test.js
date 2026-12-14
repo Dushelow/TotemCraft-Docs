@@ -55,7 +55,7 @@ check('забор не перепрыгнуть', (set) => { for (let z = -6; z 
 check('калитка в заборе - открыть', (set) => { for (let z = -6; z <= 6; z++) set(3, 65, z, 'oak_fence', FENCE); set(3, 65, 0, 'oak_fence_gate', { facing: 'east', in_wall: false, open: false, powered: false }); }, [0, 65, 0], G(6, 65, 0), true);
 check('деревянная дверь - открыть', (set) => { wall(set, 3); set(3, 65, 0, ...DOOR('oak_door', 'lower')); set(3, 66, 0, ...DOOR('oak_door', 'upper')); }, [0, 65, 0], G(6, 65, 0), true);
 check('железная дверь - рукой не открыть', (set) => { wall(set, 3); set(3, 65, 0, ...DOOR('iron_door', 'lower')); set(3, 66, 0, ...DOOR('iron_door', 'upper')); }, [0, 65, 0], G(6, 65, 0), false);
-check('щель 1,5 под плитой - не пролезть', (set) => { wall(set, 3); set(3, 65, 0, 'air'); set(3, 66, 0, 'oak_slab', { type: 'top', waterlogged: false }); }, [0, 65, 0], G(6, 65, 0), false);
+check('щель 1,5 под плитой - вприсядку (рост 1,5, как в игре с 1.14)', (set) => { wall(set, 3); set(3, 65, 0, 'air'); set(3, 66, 0, 'oak_slab', { type: 'top', waterlogged: false }); }, [0, 65, 0], G(6, 65, 0), true);
 check('угол по диагонали - не срезать', (set) => { for (let x = -6; x <= 12; x++) for (let z = -6; z <= 6; z++) if (!((x === 0 && z === 0) || (x === 1 && z === 1))) { set(x, 65, z, 'stone'); set(x, 66, z, 'stone'); } }, [0, 65, 0], G(1, 65, 1), false);
 check('ступенька 1 блок - прыжком', (set) => { for (let x = 2; x <= 6; x++) set(x, 65, 0, 'stone'); }, [0, 65, 0], G(4, 66, 0), true);
 check('потолок над прыжком - обойти', (set) => { set(2, 65, 0, 'stone'); set(1, 67, 0, 'stone'); set(0, 67, 0, 'stone'); }, [0, 65, 0], G(2, 66, 0), true);
