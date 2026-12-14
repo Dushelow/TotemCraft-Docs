@@ -13,7 +13,7 @@ const out = path.join(root, 'app', 'assets', 'mc');
 (async () => {
   const tex = new McTex(path.join(root, 'local'));
   let jar = tex.findJar(process.argv[2]);
-  if (!jar) { console.log('клиента Minecraft на компьютере нет - скачиваю официальный с серверов Mojang'); jar = await tex.fetchOfficial(process.argv[3] || '26.1', console.log); }
+  if (!jar) { console.log('клиента Minecraft на компьютере нет - скачиваю официальный с серверов Mojang'); jar = await tex.fetchOfficial(process.argv[3] || '26.3', console.log); }
   const stamp = path.join(out, 'from.txt');
   if (fs.existsSync(path.join(out, 'assets', 'minecraft', 'textures', 'item')) && fs.existsSync(stamp) && fs.readFileSync(stamp, 'utf8') === jar) return console.log('текстуры уже в программе:', jar);
   fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true });

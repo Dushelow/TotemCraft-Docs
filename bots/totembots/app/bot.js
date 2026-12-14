@@ -1,6 +1,7 @@
 // Тело бота: mineflayer + pathfinder. Ходит компаньоном, берёт и кладёт вещи в сундуки, отдаёт вещи игрокам,
 // проходит порталы. Блоки не ломает и не ставит (на живом сервере это был бы гриф).
-// Заходит клиентом 26.1 (с 23.11; ViaVersion переводит 26.1 -> 26.3, разница малая). Прежняя 1.21.11 - настройка version у бота.
+// Заходит клиентом 26.3, как сервер TotemCraft, без пересчёта ViaVersion (с 14.12; до того 26.1 через ViaVersion). 26.1 и 1.21.11 -
+// настройка version у бота для других серверов. Данные и протокол 26.3 - наши правки mineflayer и minecraft-data (patches/).
 const mineflayer = require('mineflayer');
 const { pathfinder, Movements, goals } = require('mineflayer-pathfinder');
 const { Skills, NATURAL, BUILT } = require('./skills');
@@ -9,7 +10,7 @@ const { EventEmitter } = require('events');
 const { Guard } = require('./guard');
 const { GoalFollowCalm } = require('./motion');
 
-const VERSION = process.env.TB_VERSION || '26.1';   // основная с 23.11 (стенд: все проверки, кроме элитр); стабильная прежняя - version: '1.21.11' у бота
+const VERSION = process.env.TB_VERSION || '26.3';   // основная с 14.12 (родной протокол сервера); прежние - version: '26.1' или '1.21.11' у бота
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Поиск пути «сразу» (pathNow) идёт без пауз и держит всю программу. Несколько таких подряд в одном заходе (назад по следу,
 // перебор механизмов) складывались в зависания по 5-30 с: 08.12 у владельца сервер отключил бота по таймауту, и программа

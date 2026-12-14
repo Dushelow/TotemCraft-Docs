@@ -10,13 +10,13 @@ const [SX, SY, SZ] = process.argv.length >= 5 ? process.argv.slice(2, 5).map(Num
 (async () => {
   try { rcon('authme register TbAlex Tb12345x'); } catch {}
   rcon('forceload add 180 -610 240 -550'); rcon('forceload add 300 -800 360 -750');
-  const tb = new TotemBot({ name: 'TbAlex', password: 'Tb12345x', host: '127.0.0.1', port: 25566, combat: 'off', version: '26.1' });
+  const tb = new TotemBot({ name: 'TbAlex', password: 'Tb12345x', host: '127.0.0.1', port: 25566, combat: 'off', version: process.env.TB_VERSION || '26.3' });
   { const { Memory } = require('../app/memory'); const d = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'tbmem-')); tb.memory = new Memory(d); }
   // OBST="x y z" - второй игрок стоит на пути (как владелец в проходе)
   let obst = null;
   if (process.env.OBST) {
     try { rcon('authme register TbOwner Tb12345x'); } catch {}
-    obst = new TotemBot({ name: 'TbOwner', password: 'Tb12345x', host: '127.0.0.1', port: 25566, combat: 'off', version: '26.1' });
+    obst = new TotemBot({ name: 'TbOwner', password: 'Tb12345x', host: '127.0.0.1', port: 25566, combat: 'off', version: process.env.TB_VERSION || '26.3' });
     obst.start(); for (let i = 0; i < 160 && !(obst.bot && obst.bot.entity && obst.bot.player); i++) await sleep(250);
     await sleep(4500); obst.mode = 'hold'; obst.bot.physicsEnabled = false;
   }

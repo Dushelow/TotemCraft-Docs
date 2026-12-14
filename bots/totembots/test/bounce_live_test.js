@@ -24,7 +24,7 @@ function build(h, low, slime) {
 (async () => {
   try { rcon('authme register TbAlex Tb12345x'); } catch {}
   rcon('forceload add 180 -610 240 -550');
-  const tb = new TotemBot({ name: 'TbAlex', password: 'Tb12345x', host: '127.0.0.1', port: 25566, combat: 'off', version: '26.1' });
+  const tb = new TotemBot({ name: 'TbAlex', password: 'Tb12345x', host: '127.0.0.1', port: 25566, combat: 'off', version: process.env.TB_VERSION || '26.3' });
   { const { Memory } = require('../app/memory'); const d = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'tbmem-')); tb.memory = new Memory(d); }
   const t0 = Date.now(); let LOG = [];
   tb.on('log', (t) => { const l = ((Date.now() - t0) / 1000).toFixed(1).padStart(6) + ' ' + t.slice(0, 200); LOG.push(l); if (process.env.LIVE) console.log(l); });

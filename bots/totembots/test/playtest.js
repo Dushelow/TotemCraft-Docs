@@ -21,7 +21,7 @@ const report = (name, ok, info) => { const l = `${ok === null ? '~~ ' : ok ? 'Д
 
 async function join(name, opts = {}) {
   rcon(`authme register ${name} Tb12345x`);
-  const tb = new TotemBot({ name, password: 'Tb12345x', host: '127.0.0.1', port: 25566, version: '26.1', ...opts });
+  const tb = new TotemBot({ name, password: 'Tb12345x', host: '127.0.0.1', port: 25566, version: process.env.TB_VERSION || '26.3', ...opts });
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'tbmem-')); const { Memory } = require('../app/memory'); tb.memory = new Memory(d);
   tb.on('log', (t) => fs.appendFileSync(LOG, `${ts().padStart(7)} [${name}] ${String(t).slice(0, 300)}\n`));
   tb.start();

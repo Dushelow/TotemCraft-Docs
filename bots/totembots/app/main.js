@@ -136,8 +136,12 @@ const cfgPath = () => process.env.TOTEMBOTS_CONFIG || path.join(LOCAL, 'config.j
 let cfg = { host: '', port: 25565, masters: [], bots: [], setupDone: false, startOnLaunch: false, birthYear: '2000',
   qwen: { chatMode: 'fast', planMode: 'auto', models: [] }, initiative: { enabled: true, minutes: 1 },
   voice: { enabled: true, provider: 'qwen', fallback: true, local: true, plasmo: true, volume: 0.8 } };
+const MC_VERSIONS = ['26.3', '26.1', '1.21.11'];   // версии игры, которые знает бот (протокол и данные)
 function loadCfg() {
   try { cfg = { ...cfg, ...JSON.parse(fs.readFileSync(cfgPath(), 'utf8')) }; if (cfg.host && cfg.setupDone === false && cfg.bots.length) cfg.setupDone = true; } catch {}
+  // 14.12: основная версия стала 26.3 (родной протокол TotemCraft). 26.1 в настройках - прежнее значение по умолчанию, а не
+  // выбор игрока: один раз перевести на 26.3. 1.21.11 (выбирали руками) оставить.
+  if (!cfg.mcVer263) { if (cfg.mcVersion === '26.1') cfg.mcVersion = '26.3'; for (const b of cfg.bots || []) if (b.version === '26.1') b.version = '26.3'; cfg.mcVer263 = true; }
   // браузер для входа: выбранный в «Аккаунтах», иначе браузер Windows по умолчанию, иначе Chrome, иначе Edge
   process.env.TOTEMBOTS_BROWSER = cfg.browserPath || (() => { try { return require('./chrome-login').defaultBrowser(); } catch { return ''; } })();
   const b = cfg.brains = cfg.brains || {};
@@ -1238,14 +1242,14 @@ ipcMain.handle('bots-start', (_e, names) => {
 });
 ipcMain.handle('bots-stop', () => { for (const l of live.values()) if (l.body && l.body.status !== 'off') l.body.stop(); return true; });
 ipcMain.handle('bot-pick', (_e, { name, pick }) => { const b = cfg.bots.find((x) => x.name === name); if (b) { b.pick = !!pick; saveCfg(); } return true; });
-ipcMain.handle('setup-state', () => ({ done: !!cfg.setupDone && !!cfg.host, host: cfg.host, port: cfg.port, masters: cfg.masters, version: cfg.mcVersion || '26.1' }));
+ipcMain.handle('setup-state', () => ({ done: !!cfg.setupDone && !!cfg.host, host: cfg.host, port: cfg.port, masters: cfg.masters, version: cfg.mcVersion || '26.3' }));
 ipcMain.handle('setup-save', (_e, s) => {
   const host = String(s.host || '').trim(), master = String(s.master || '').trim(), name = String(s.bot || '').trim();
   if (!host) return { error: 'адрес сервера' };
   if (!/^[A-Za-z0-9_]{3,16}$/.test(master)) return { error: 'ваш ник (3-16 латинских букв, цифр, _)' };
   if (name && !/^[A-Za-z0-9_]{3,16}$/.test(name)) return { error: 'ник бота (3-16 латинских букв, цифр, _)' };
   cfg.host = host; cfg.port = +s.port || 25565; cfg.masters = [master];
-  if (s.version === '26.1' || s.version === '1.21.11') cfg.mcVersion = s.version;
+  if (MC_VERSIONS.includes(s.version)) cfg.mcVersion = s.version;
   if (name && !cfg.bots.some((x) => x.name === name)) cfg.bots.push({ name, password: String(s.password || ''), persona: String(s.persona || '').slice(0, 600) });
   cfg.setupDone = true; saveCfg();
   try { qwen.setVisible(true); layout(); } catch {}
@@ -1298,7 +1302,7 @@ ipcMain.handle('browser-pick', async () => {
   if (!r.canceled && r.filePaths[0]) { cfg.browserPath = r.filePaths[0]; process.env.TOTEMBOTS_BROWSER = cfg.browserPath; saveCfg(); }
   return browserChanged();
 });
-ipcMain.handle('mc-version', (_e, v) => { if (v === '26.1' || v === '1.21.11') { cfg.mcVersion = v; saveCfg(); } return cfg.mcVersion || '26.1'; });
+ipcMain.handle('mc-version', (_e, v) => { if (MC_VERSIONS.includes(v)) { cfg.mcVersion = v; saveCfg(); } return cfg.mcVersion || '26.3'; });
 ipcMain.handle('start-on-launch', (_e, on) => { cfg.startOnLaunch = !!on; saveCfg(); return cfg.startOnLaunch; });
 // проверка ушей без игрока с Plasmo Voice: подать боту фразу из WAV (48 кГц моно 16 бит), как её прислал бы аддон
 ipcMain.handle('debug-hear', (_e, { name, from, wav }) => { const l = live.get(name); if (!l || !l.body) return false; l.body.emit('speech', { from, pcm: fs.readFileSync(wav).subarray(44) }); return true; });

@@ -27,7 +27,7 @@ let tb_;
 (async () => {
   try { rcon('authme register TbAlex Tb12345x'); } catch {}
   rcon('forceload add 180 -610 240 -550');
-  const tb = tb_ = new TotemBot({ name: 'TbAlex', password: 'Tb12345x', host: '127.0.0.1', port: 25566, combat: 'off', version: '26.1', life: false });   // без «своего» (прогулки): уходил со старта между заходами
+  const tb = tb_ = new TotemBot({ name: 'TbAlex', password: 'Tb12345x', host: '127.0.0.1', port: 25566, combat: 'off', version: process.env.TB_VERSION || '26.3', life: false });   // без «своего» (прогулки): уходил со старта между заходами
   { const { Memory } = require('../app/memory'); const d = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'tbmem-')); tb.memory = new Memory(d); }
   let t0 = Date.now(); const LOG = [];
   tb.on('log', (t) => { if (process.env.LIVE) console.log('  live ' + ((Date.now() - t0) / 1000).toFixed(1) + ' ' + t.slice(0, 220)); /^(в проём|назад: встал)/.test(t) || LOG.push(((Date.now() - t0) / 1000).toFixed(1).padStart(6) + ' ' + t.slice(0, 220)); });

@@ -9,7 +9,7 @@ const rcon = (c) => execSync(`docker exec tc-up rcon-cli "${c.replace(/"/g, '\\"
 (async () => {
   try { rcon('authme register TbAlex Tb12345x'); } catch {}
   rcon('forceload add 180 -610 300 -550');
-  const tb = new TotemBot({ name: 'TbAlex', password: 'Tb12345x', host: '127.0.0.1', port: 25566, combat: 'off', version: '26.1', life: false });
+  const tb = new TotemBot({ name: 'TbAlex', password: 'Tb12345x', host: '127.0.0.1', port: 25566, combat: 'off', version: process.env.TB_VERSION || '26.3', life: false });
   { const { Memory } = require('../app/memory'); const d = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'tbmem-')); tb.memory = new Memory(d); }
   tb.start();
   for (let i = 0; i < 160 && !(tb.bot && tb.bot.entity && tb.bot.player); i++) await sleep(250);

@@ -200,6 +200,7 @@
 | `scripts/bundle-python.js` | 50 | Перед сборкой установщика: встраиваемый Python 3.12 с пакетами голосов в `app/assets/python` (в git не идёт). |
 | `scripts/bundle-logos.js` | 30 | Перед сборкой установщика: значки нейросетей в `app/assets/logos` (в git не идут). |
 | `test/areas/` | копии мест из журналов игры (`area.*.json`) для проверок без сервера: `leap_house_2026-11-28.json` (яма у дома), `secret_room_2026-11-28.json` (секретная комната) |
-| `package.json` | запуск `npm start`, установщик `npm run dist` (electron-builder, NSIS) |
+| `package.json` | запуск `npm start`, установщик `npm run dist` (electron-builder, NSIS); версии mineflayer, minecraft-protocol, minecraft-data, prismarine-chunk, prismarine-physics закреплены точно (`overrides`): под них сделаны патчи 26.3 |
+| `patches/` | правки 26.3 для библиотек (patch-package, накладываются сами после `npm install`). Взяты из открытых доработок PrismarineJS, только нужное для 26.3: minecraft-data - данные и протокол 26.3 (#1345/#1348/#1353/#1354, папка `pc/26.3`, признаки 26.3); minecraft-protocol - #1553 и #1542; mineflayer 4.39.0 - ответ на телепорт с координатами (#4125), сдвиг существ (#4144), телепорт существ нового вида (#4062), номера действий копания (#4146), удар `punch`, пробуждение, частицы, анимации (#4245); prismarine-chunk - #347; prismarine-physics - только 26.3 в списках признаков. Неопубликованная основная ветка mineflayer и prismarine-physics НЕ взята: с ней бот застревал у двери секретной комнаты (14.12). Убрать, когда 26.3 выйдет в npm |
 | `local/` | данные при запуске из исходников (в git не идёт) |
 | `dist/` | собранный установщик (в git не идёт) |

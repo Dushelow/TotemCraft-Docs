@@ -21,6 +21,11 @@ node test/game_2911_test.js    # игра 29.11: быстрые слова, ст
 
 ## С сервером: tc-up (копия мира владельца)
 
+Живые проверки заходят клиентом 26.3 (как программа, с 14.12); другая версия - `TB_VERSION=26.1` перед командой.
+Сравнение со старой программой: `git archive <коммит> bots/totembots/app bots/totembots/test bots/totembots/package*.json`
+в отдельную папку, там `npm ci --ignore-scripts` и те же команды (старые библиотеки без патчей). Что клиент заходит
+без пересчёта: во время проверки `docker exec tc-up rcon-cli "viaversion list"` - бот в строке [26.3].
+
 Docker-сервер Purpur 26.3 с плагинами боевого (Vulcan, AuthMe...), порт 25566, папка
 `testbed/upgrade` пространства (вне репозитория). Подробно о стенде — `testbed/README.md` пространства.
 
