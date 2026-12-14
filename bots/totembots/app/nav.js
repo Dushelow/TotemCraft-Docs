@@ -57,17 +57,19 @@ function freeSpan(blockAt, x, z, y0, y1) {
  */
 function shaftAssist(blockAt, e, m) {
   const p = e.position, fy = Math.floor(p.y + EPS);
-  const mcx = m.x + 0.5, mcz = m.z + 0.5;
+  // клетка шага - floor: у живого пути точки уже x.5 (у модели - целые). С m.x + 0,5 середина лаза выходила на границе
+  // клеток, и тело прижимало к 210,0 над шахтой с отпущенным «вперёд» - висяк входа в секретную комнату (14.12)
+  const mx = Math.floor(m.x), mz = Math.floor(m.z), mcx = mx + 0.5, mcz = mz + 0.5;
   if (Math.abs(mcx - p.x) > 0.45 || Math.abs(mcz - p.z) > 0.45) return null;   // не над столбом цели
   const up = m.y > p.y + 0.3, down = m.y < p.y - 0.3;
   if (!up && !down) return null;
-  const nameAt = (y) => ((blockAt(new Vec3(m.x, y, m.z)) || {}).name || '');
+  const nameAt = (y) => ((blockAt(new Vec3(mx, y, mz)) || {}).name || '');
   // только лаз: не в воде (там гребок и нырок, 07.12: в канале у плиты секретной комнаты подруливание мешало нырнуть,
   // вход 2 из 6) и в столбе есть лестница или люк
   if (e.isInWater) return null;
   let shaft = false; for (let y = Math.min(fy, m.y) - 1; y <= Math.max(fy, m.y) + 1 && !shaft; y++) { const n = nameAt(y); if (CLIMBABLE.test(n) || /_trapdoor$/.test(n)) shaft = true; }
   if (!shaft) return null;
-  const ladderBelow = blockAt(new Vec3(m.x, fy - 1, m.z));
+  const ladderBelow = blockAt(new Vec3(mx, fy - 1, mz));
   // только когда выше в этом столбе снова лестница (лезем к ней через люк), а не обычный шаг вверх с верха лестницы
   let ladAbove = false; for (let y = fy + 1; y <= m.y; y++) if (CLIMBABLE.test(nameAt(y))) ladAbove = true;
   if (up && ladAbove && !CLIMBABLE.test(nameAt(fy)) && ladderBelow && ladderBelow.name === 'ladder') {
@@ -79,7 +81,7 @@ function shaftAssist(blockAt, e, m) {
       return { forward: false, jump: true };
     }
   }
-  const sp = freeSpan(blockAt, m.x, m.z, Math.min(fy, m.y) - 1, Math.max(fy, m.y) + 1);
+  const sp = freeSpan(blockAt, mx, mz, Math.min(fy, m.y) - 1, Math.max(fy, m.y) + 1);
   // не тесно - как раньше. В пустом столбе запас 0,2 (1 - 0,6 тела, пополам); тесно - стенка забрала больше 0,1
   // (07.12: порог стоял 0,25 - выше любого запаса, подруливание включалось на каждом шаге вверх-вниз)
   if (sp.sx >= 0.1 && sp.sz >= 0.1) return null;
@@ -1118,6 +1120,9 @@ function install(mv, bot) {
       // считал себя над шахтой, отпускал «вперёд» и стоял - вход в секретную комнату, стенд 14.12)
       if (m.y >= p.y - (onLadder ? 0.05 : 0.9) || Math.abs(Math.floor(m.x) + 0.5 - p.x) > tol || Math.abs(Math.floor(m.z) + 0.5 - p.z) > tol) return;
       bot.setControlState('forward', false); bot.setControlState('sprint', false); bot.setControlState('jump', false);
+      // в воде над шагом вниз - нырнуть, как игрок с shift (своя физика бота тело не опускает, а поплавок swim.js держит
+      // у поверхности): висел над плитой в канале секретной комнаты по 40 с (испытание входа 14.12)
+      if (e.isInWater) e.velocity.y = Math.min(e.velocity.y, -0.12);
     }));
     bot.on('physicsTick', safe('nav-двери', () => {
       const path = bot._navPath, me = bot.entity && bot.entity.position;

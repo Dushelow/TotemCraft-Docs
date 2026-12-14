@@ -11,6 +11,11 @@ const { GoalFollowCalm } = require('./motion');
 
 const VERSION = process.env.TB_VERSION || '26.1';   // основная с 23.11 (стенд: все проверки, кроме элитр); стабильная прежняя - version: '1.21.11' у бота
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Поиск пути «сразу» (pathNow) идёт без пауз и держит всю программу. Несколько таких подряд в одном заходе (назад по следу,
+// перебор механизмов) складывались в зависания по 5-30 с: 08.12 у владельца сервер отключил бота по таймауту, и программа
+// закрылась. Теперь на один заход без пауз - не больше 0,8 с поиска, остальное - «не успел» (как timeout).
+let syncUsed = 0, syncArmed = false;
+function syncLeft() { if (!syncArmed) { syncArmed = true; setImmediate(() => { syncUsed = 0; syncArmed = false; }); } return 800 - syncUsed; }
 const rnd = (a, b) => a + Math.random() * (b - a);
 const FAR_PLAN = 200;   // дальше - путь строит план (travel.js: пешком или через Незер), ближе - обычная ходьба
 
@@ -1908,7 +1913,7 @@ class TotemBot extends EventEmitter {
       // следующий выход повёл обратно через неё - застрял на лестнице, дёргался)
       const PS = this._passed && Date.now() - this._passed.at < 60000 ? this._passed.keys : null;
       for (const q of cand.slice(0, 6)) {
-        try { const r = b.pathfinder.getPathTo(b.pathfinder.movements, new goals.GoalNear(q.x, q.y, q.z, 1), 200); if (r && r.status === 'success' && !(PS && r.path.some((n) => PS.has(n.x + ',' + n.y + ',' + n.z)))) { full = q; break; } } catch {}
+        try { const r = this.pathNow(new goals.GoalNear(q.x, q.y, q.z, 1), 200); if (r && r.status === 'success' && !(PS && r.path.some((n) => PS.has(n.x + ',' + n.y + ',' + n.z)))) { full = q; break; } } catch {}
       }
       // только что прошёл в проход (стена сзади закрылась) - к ближайшему выходу и по неполному пути: назад всё равно не
       // пустит, а стоять на месте - не выйти (23.11 стенд: прошёл стену и встал)
@@ -1941,7 +1946,7 @@ class TotemBot extends EventEmitter {
             if (ladNear) { try { const c = await this.climbLadder({ dir: 'up', toward: { x: best.x, z: best.z } }, tok); if (/поднялся/.test(c)) done.push(c); } catch (e) { if (this.isCancel(e)) throw e; } }
             else {
               let out2 = null;
-              for (const q of cand.slice(0, 4)) { try { const r = b.pathfinder.getPathTo(b.pathfinder.movements, new goals.GoalNear(q.x, q.y, q.z, 1), 150); if (r && r.status === 'success') { out2 = q; break; } } catch {} }
+              for (const q of cand.slice(0, 4)) { try { const r = this.pathNow(new goals.GoalNear(q.x, q.y, q.z, 1), 150); if (r && r.status === 'success') { out2 = q; break; } } catch {} }
               if (out2) { try { await this.goto(new goals.GoalNear(out2.x, out2.y, out2.z, 1), tok, 45000); } catch (e) { if (this.isCancel(e)) throw e; } }
             }
           }
@@ -2487,6 +2492,7 @@ class TotemBot extends EventEmitter {
     let pick = null;
     for (const q of cands.slice(0, 4)) {
       if (reach(q) || sees(q)) { pick = q; break; }
+      await sleep(0);   // пауза между поисками (см. pathNow): без неё четвёртый поиск выходил «не успел» и механизм считался недоступным
       if (this.pathNow(new goals.GoalNear(q.x, q.y, q.z, /_pressure_plate$/.test(b.blockAt(q).name) ? 1 : 2), 300).status === 'success') { pick = q; break; }
       farSet(q.toString(), me);
     }
@@ -2676,9 +2682,13 @@ class TotemBot extends EventEmitter {
    */
   /** Поиск пути до конца за ms (getPathTo думает 40 мс и отвечает «partial» - это «не додумал», а не «нет»). */
   pathNow(goal, ms = 400, from) {
-    const b = this.bot;
+    const b = this.bot, left = syncLeft();
+    if (left < 60) return { status: 'timeout', path: [] };
+    ms = Math.min(ms, left);
+    const t0 = Date.now();
     try { const g = b.pathfinder.getPathFromTo(b.pathfinder.movements, from || b.entity.position, goal, { timeout: ms, tickTimeout: ms }); return g.next().value.result; }
     catch (e) { return { status: 'error', path: [], error: e.message }; }
+    finally { syncUsed += Date.now() - t0; }
   }
   async backOut(goal, tok, ms) {
     const b = this.bot, until = Date.now() + ms;
@@ -2697,7 +2707,7 @@ class TotemBot extends EventEmitter {
     if (PC.length) for (let j = i - 1; j >= 0; j--) { if (PC.some((c) => Math.hypot(S[j].x - c.x, S[j].z - c.z) < 1.2 && Math.abs(S[j].y - c.y) < 2)) { stop = j + 1; break; } }
     let k = -1;
     for (let j = i - 1, n = 0; j >= stop && n < 14 && Date.now() < until; j -= 6, n++) {
-      this.check(tok);
+      this.check(tok); await sleep(0);   // пауза между поисками: программа не висит (см. pathNow)
       if (this.pathNow(goal, 350, S[j]).status === 'success') { k = j; break; }
     }
     if (k < 0) return '';
@@ -2759,7 +2769,7 @@ class TotemBot extends EventEmitter {
     // частичный путь уводил в пещеру, а механизм искался уже там (23.11 стенд: внутрь через секретную стену)
     if (goal.x !== undefined && !this._preMech && !this._inSkill && far() < 48 && b.pathfinder.movements) {
       try {
-        const pr = b.pathfinder.getPathTo(b.pathfinder.movements, goal, 600);
+        const pr = this.pathNow(goal, 600);
         if (process.env.TB_DEBUG_BACK) this.log(`проверка пути до цели: ${pr && pr.status}`);
         if (pr && pr.status !== 'success') {
           this._preMech = true;
@@ -2772,7 +2782,7 @@ class TotemBot extends EventEmitter {
               this.log(m + ' - путь к цели был закрыт');
               if (this._mechOpened) { const g2 = await this.intoOpening(tok, goal); if (g2) this.log(g2); break; }
               while (Date.now() - (this._mechAt || 0) < 3000) { await sleep(200); this.check(tok); }
-              const pr2 = b.pathfinder.getPathTo(b.pathfinder.movements, goal, 600);
+              const pr2 = this.pathNow(goal, 600);
               if (!pr2 || pr2.status === 'success') break;
             }
           } finally { this._preMech = false; }

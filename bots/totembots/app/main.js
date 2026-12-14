@@ -52,6 +52,15 @@ if (!process.env.TOTEMBOTS_CONFIG) {
   app.setPath('userData', path.join(LOCAL, 'userdata'));
 }
 
+// Вылеты и зависания - в logs/crash.log (08.12 программа у владельца закрылась без следа в журналах: зависла на 30 с,
+// сервер отключил бота, и через секунды её не стало). Зависание - часы раз в секунду опоздали больше чем на 3 с.
+function crashLog(text) { try { const dir = path.join(LOCAL, 'logs'); fs.mkdirSync(dir, { recursive: true }); fs.appendFileSync(path.join(dir, 'crash.log'), `${new Date().toISOString()} ${text}\n`); } catch {} }
+process.on('uncaughtException', (e) => crashLog('сбой: ' + (e && e.stack || e)));
+process.on('unhandledRejection', (e) => crashLog('сбой (обещание): ' + (e && e.stack || e)));
+app.on('render-process-gone', (_e, _w, d) => crashLog('окно упало: ' + JSON.stringify(d)));
+app.on('child-process-gone', (_e, d) => crashLog('процесс упал: ' + JSON.stringify(d)));
+{ let last = Date.now(); setInterval(() => { const now = Date.now(), lag = now - last - 1000; last = now; if (lag > 3000) crashLog(`программа зависла на ${(lag / 1000).toFixed(1)} с, память ${Math.round(process.memoryUsage().heapUsed / 1048576)} МБ`); }, 1000).unref(); }
+
 let win, qwen, dsView, bridge, router, voice, accounts, memory, project, worldMap, travel, passCache;
 // Qwen несколькими аккаунтами (29.11): «Основной» - прежнее окно qwen и мост bridge (проект, модели, распознавание
 // речи, голос); у остальных аккаунтов своё окно persist:qwen~<аккаунт> и свой мост - ими бот думает при лимите.
