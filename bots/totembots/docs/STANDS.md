@@ -10,7 +10,7 @@ node test/structures_test.js   # 16 построек туда-обратно: д
 node test/fuzz_nav.js 150      # 150 случайных миров: 0 «физика не прошла»
 node test/navgraph_test.js     # карта связей и дороги: 7 из 7
 node test/crawl_test.js        # лаз ползком и щель вприсядку: 14 из 14
-node test/wind_test.js         # подъём зарядом ветра: 9 из 9
+node test/wind_test.js         # подъём зарядом ветра: 13 из 13
 node test/bounce_test.js       # батут из слизи: 6 из 6
 node test/leap_area_test.js    # прыжок через яму в месте из журнала (test/areas/), как в игре: 4 из 4
 node test/sphere_test.js       # сферическое восприятие на местах из журналов: 10 из 10

@@ -755,9 +755,12 @@ function install(mv, bot) {
           windCache.set(ck, ok); if (windCache.size > 4000) { const ph = windCache.ph; windCache.clear(); windCache.ph = ph; }
         }
         if (!ok) continue;
+        // бросок в прыжке взлетает выше уступа и падает на него: урон (1 за блок сверх 3) - только при запасе здоровья
+        const dmg = Math.max(0, Math.ceil(ok.fall - 3.2));
+        if (dmg && mv.bot.health !== undefined && mv.bot.health - dmg < 10) continue;
         seen.add(key);
-        const m = new Move(nx, ny, nz, node.remainingBlocks, 12 + (t - fy), [], []);
-        m.feet = t; m.cell = [nx, nz]; m.wind = { from: [node.x, node.z], fy, tx: nx, ty: t, tz: nz, key: ck };
+        const m = new Move(nx, ny, nz, node.remainingBlocks, 12 + (t - fy) + dmg * 4, [], []);
+        m.feet = t; m.cell = [nx, nz]; m.wind = { from: [node.x, node.z], fy, tx: nx, ty: t, tz: nz, key: ck, jump: ok.jump };
         out.push(m);
       }
     }

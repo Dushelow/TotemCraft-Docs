@@ -1,6 +1,7 @@
 // Подъём зарядом ветра на живом сервере (стенд tc-up, 26.3, Vulcan как на боевом). Площадка в небе (камень на y 149),
 // поперёк - уступ из камня во всю ширину, другого пути наверх нет. У бота заряды; задание - встать на уступ. Каждый заход
-// со случайными помехами: высота уступа (3-5 или шахта 1x1 в 5), место старта, иногда толчок в бок перед стартом.
+// со случайными помехами: высота уступа (3-5 - бросок стоя, 6-7 - в прыжке, или шахта 1x1 в 5 и 7), место старта,
+// иногда толчок в бок перед стартом.
 // Итог - «X из N», сколько зарядов ушло, отметки Vulcan. SEED=число - повторить; node test/wind_live_test.js [заходов=10]
 const { execSync } = require('child_process');
 const { TotemBot } = require('../app/bot');
@@ -13,10 +14,11 @@ const Y = 150;
 
 function build(kind) {
   rcon(`fill 196 ${Y - 1} -598 220 ${Y - 1} -582 minecraft:smooth_stone`);
-  rcon(`fill 196 ${Y} -598 220 ${Y + 12} -582 minecraft:air`);
-  if (kind === 'шахта') {   // шахта 1x1 в 5 бл. посреди камня, наверху площадка
-    rcon(`fill 196 ${Y} -598 220 ${Y + 4} -582 minecraft:stone`); rcon(`fill 208 ${Y} -590 208 ${Y + 4} -590 minecraft:air`);
-    return { start: [208, -590], goal: [212, Y + 5, -590], h: 5 };
+  rcon(`fill 196 ${Y} -598 220 ${Y + 15} -582 minecraft:air`);   // бросок в прыжке взлетает до +12
+  if (/^шахта/.test(kind)) {   // шахта 1x1 в 5 или 7 бл. посреди камня, наверху площадка
+    const h = +kind.slice(5) || 5;
+    rcon(`fill 196 ${Y} -598 220 ${Y + h - 1} -582 minecraft:stone`); rcon(`fill 208 ${Y} -590 208 ${Y + h - 1} -590 minecraft:air`);
+    return { start: [208, -590], goal: [212, Y + h, -590], h, shaft: true };
   }
   const h = kind;
   rcon(`fill 206 ${Y} -598 220 ${Y + h - 1} -582 minecraft:stone`);
@@ -39,7 +41,7 @@ function build(kind) {
   const cnt = () => tb.bot.inventory.items().filter((i) => i.name === 'wind_charge').reduce((s, i) => s + i.count, 0);
   let ok = 0, used = 0; const times = [];
   for (let i = 1; i <= N; i++) {
-    const kind = pick([3, 4, 5, 5, 'шахта']);
+    const kind = pick([3, 4, 5, 6, 7, 7, 'шахта', 'шахта7']);
     const L = build(kind);
     rcon('clear TbAlex minecraft:wind_charge'); rcon('give TbAlex minecraft:wind_charge 8'); await sleep(500);
     const [sx, sz] = L.start || [198 + Math.floor(rnd() * 6), -594 + Math.floor(rnd() * 9)];
@@ -58,10 +60,10 @@ function build(kind) {
     const fl = execSync(`docker exec tc-up sh -c "tail -n +${log0} /data/logs/latest.log | grep 'Vulcan\\] TbAlex' || true"`).toString().trim();
     if (!why && fl) why = 'отметки Vulcan:\n' + fl;
     if (!why) ok++;
-    console.log(`${why ? 'НЕТ' : 'ДА '} ${i}: ${L.start ? 'шахта 5' : 'уступ ' + L.h} бл., старт ${sx} ${sz}${push ? ', толчок' : ''}, ${sec.toFixed(1)} с, зарядов ${spent}${why ? ' - ' + why : ''}`);
+    console.log(`${why ? 'НЕТ' : 'ДА '} ${i}: ${L.shaft ? 'шахта ' + L.h : 'уступ ' + L.h} бл., старт ${sx} ${sz}${push ? ', толчок' : ''}, ${sec.toFixed(1)} с, зарядов ${spent}${why ? ' - ' + why : ''}`);
     for (const l of (why ? LOG.slice(-20) : LOG.filter((q) => /заряд/.test(q)))) console.log('     ' + l);
   }
-  rcon(`fill 196 ${Y - 1} -598 220 ${Y + 12} -582 minecraft:air`);
+  rcon(`fill 196 ${Y - 1} -598 220 ${Y + 15} -582 minecraft:air`); rcon('clear TbAlex minecraft:wind_charge');   // остаток зарядов менял бы пути в других испытаниях
   console.log(`--- подъём зарядом на стенде: ${ok} из ${N}, зарядов ${used}, время ${Math.min(...times).toFixed(0)}-${Math.max(...times).toFixed(0)} с, SEED=${SEED}`);
   tb.stop && tb.stop();
   process.exit(0);

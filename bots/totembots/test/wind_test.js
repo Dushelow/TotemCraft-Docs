@@ -1,5 +1,5 @@
 // Подъём зарядом ветра (windlift.js): на уступ, куда иначе не залезть. Путь нашей навигацией и проверка той же физикой
-// (бросок стоя, взрыв через 2 такта, как на стенде). Без зарядов, выше 6 бл. и под навесом пути быть не должно.
+// (бросок стоя до 5 бл., выше - в прыжке, как на стенде). Без зарядов, выше 8 бл. и под навесом пути быть не должно.
 // node test/wind_test.js
 const { world, find, replay, lastCtlOf, goals } = require('./navlib');
 
@@ -15,15 +15,19 @@ const CASES = [
   ['уступ 4 бл., старт в 2 клетках', ledge(4, 4), [0, 65, 0], [6, 69, 0], 4, true],
   ['два уступа по 5 (два заряда)', (set) => { ledge(5)(set); for (let x = 7; x <= 12; x++) for (let z = -6; z <= 6; z++) for (let y = 70; y < 75; y++) set(x, y, z, 'stone'); }, [0, 65, 0], [9, 75, 0], 4, true],
   ['шахта 5 бл.', shaft(5), [1, 65, 0], [3, 70, 0], 4, true],
-  ['уступ 7 бл. (выше броска стоя)', ledge(7), [0, 65, 0], [5, 72, 0], 4, false],
+  ['уступ 6 бл. (в прыжке)', ledge(6), [0, 65, 0], [5, 71, 0], 4, true],
+  ['уступ 7 бл. (в прыжке)', ledge(7), [0, 65, 0], [5, 72, 0], 4, true],
+  ['уступ 8 бл. (худший бросок в прыжке не долетает)', ledge(8), [0, 65, 0], [5, 73, 0], 4, false],
+  ['шахта 7 бл. (в прыжке)', shaft(7), [1, 65, 0], [3, 72, 0], 4, true],
+  ['уступ 7 бл., мало здоровья', ledge(7), [0, 65, 0], [5, 72, 0], 4, false, 9],
   ['уступ 5 бл., зарядов нет', ledge(5), [0, 65, 0], [5, 70, 0], 0, false],
   ['уступ 10 бл. (выше заряда)', ledge(10), [0, 65, 0], [5, 75, 0], 4, false],
   ['уступ 5 бл., над стартом навес', (set) => { ledge(5)(set); for (let x = -6; x <= 2; x++) for (let z = -6; z <= 6; z++) set(x, 68, z, 'stone'); }, [0, 65, 0], [5, 70, 0], 4, false],
 ];
 
 let bad = 0;
-for (const [name, build, from, to, n, want] of CASES) {
-  const w = world(build); w.windCharges = n;
+for (const [name, build, from, to, n, want, hp] of CASES) {
+  const w = world(build); w.windCharges = n; if (hp) w.health = hp;
   let r, why = null;
   try { r = find(w, from, new goals.GoalBlock(...to)); } catch (e) { why = 'поиск упал: ' + e.message; }
   const found = r && r.status === 'success';

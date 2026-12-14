@@ -100,11 +100,11 @@ function replay(bot, from, r, ctl) {
       if (Math.floor(ent.position.x) !== fx || Math.floor(ent.position.z) !== fz) return `не в клетке под люком ${fx},${fz} перед тем, как лечь`;
       bot.toggle(m.crawlClose.x, m.crawlClose.y, m.crawlClose.z, false);
     }
-    if (m.wind) {   // подъём зарядом: та же физика, бросок стоя из середины клетки (тело туда встаёт), взрыв через 2 такта
+    if (m.wind) {   // подъём зарядом: та же физика, бросок из середины клетки (тело туда встаёт): стоя - взрыв через 2 такта, в прыжке - 0,96 на 2-м
       const windlift = require(path.resolve(__dirname, '../app/windlift.js'));
       const getBlock = (q) => bot.blockAt(new Vec3(Math.floor(q.x), Math.floor(q.y), Math.floor(q.z)));
       const ph = Physics(registry, { getBlock });
-      const q = windlift.fly(ph, PlayerState, registry, '1.21.4', getBlock, { x: m.wind.from[0] + 0.5, y: m.wind.fy, z: m.wind.from[1] + 0.5 }, { tx: m.wind.tx + 0.5, ty: m.wind.ty, tz: m.wind.tz + 0.5 }, windlift.DELAYS[0]);
+      const q = windlift.fly(ph, PlayerState, registry, '1.21.4', getBlock, { x: m.wind.from[0] + 0.5, y: m.wind.fy, z: m.wind.from[1] + 0.5 }, { tx: m.wind.tx + 0.5, ty: m.wind.ty, tz: m.wind.tz + 0.5 }, ...(m.wind.jump ? windlift.JUMP_CASES[4] : [windlift.DELAYS[0]]));
       if (!q || Math.floor(q.x) !== m.x || Math.floor(q.z) !== m.z || Math.abs(q.y - m.wind.ty) > 0.01) return `заряд не донёс до ${m.x},${m.y},${m.z} (встал ${q ? q.toString() : 'нигде'})`;
       ent.position = q; continue;
     }
