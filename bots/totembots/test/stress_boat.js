@@ -1,9 +1,11 @@
 // Испытание лодки с помехами (стенд tc-up, открытая вода у корабля: x 352-392, z -788..-868, препятствие у 385 -815).
 // Каждый заход: своя лодка на случайном старте, случайная цель в 30-70 бл., толчок лодки посреди пути (как удар о другую
 // лодку), замирания программы. Провал: не доплыл (дальше 4 бл.), потерял лодку, лодка под водой, кик или отметки Vulcan.
+// Дольше 30 с - тоже провал: 30-70 бл. лодка проходит за 5-15 с, дольше - кружила вокруг цели (19.12).
 // Перед заходом все лодки в округе убираются: раньше проверка садилась в старую затонувшую лодку (19.12, см. STATUS).
 // node test/stress_boat.js [заходов=10]   SEED=число - повторить набор
 const { execSync } = require('child_process');
+const fs = require('fs');
 const { TotemBot } = require('../app/bot');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rcon = (c) => execSync(`docker exec tc-up rcon-cli "${c.replace(/"/g, '\\"')}"`).toString().replace(/\x1b\[[0-9;]*m/g, '').trim();
@@ -50,18 +52,22 @@ const CLEAN = `@e[type=minecraft:oak_boat,x=372,y=55,z=-828,distance=..90]`;
     // толчок: лодку сбило вбок (удар, другая лодка) - скорость в сторону, как у лодки в игре
     if (P.bump) timers.push(setTimeout(() => { const R = tb._ride; if (R) { R.vx += Math.cos(P.ba) * 0.35; R.vz += Math.sin(P.ba) * 0.35; LOG.push(`  ПОМЕХА толчок лодки ${Math.cos(P.ba).toFixed(2)},${Math.sin(P.ba).toFixed(2)}`); } }, P.bump * 1000));
     if (P.lag) { const f = () => { const t = Date.now(); while (Date.now() - t < P.lag[0]) {} timers.push(setTimeout(f, P.lag[1])); }; timers.push(setTimeout(f, P.lag[1])); }
+    // след лодки: запись движения бота в лодке бесполезна (место тела не меняется) - пишем сами
+    const TR = []; const trk = setInterval(() => { const bb = tb.bot, vv = bb && bb.vehicle, R = tb._ride; if (!vv) { TR.push(((Date.now() - t1) / 1000).toFixed(1) + ' без лодки'); return; } const c = (k) => bb.getControlState(k) ? k[0] : '-'; TR.push(`${((Date.now() - t1) / 1000).toFixed(1)} ${vv.position.x.toFixed(1)} ${vv.position.y.toFixed(2)} ${vv.position.z.toFixed(1)} курс ${R && R.yawDeg !== null ? Math.round(R.yawDeg) : '-'} ${c('forward')}${c('left')}${c('right')} v${R ? Math.hypot(R.vx, R.vz).toFixed(2) : '-'}${R && R.blockedAt ? ' упёрлась' : ''} ${tb.mode || ''}`); }, 500);
     let r; const t1 = Date.now();
     if (!v0) r = 'не сел в лодку';
     else { try { r = await tb.run([{ act: 'drive', x: tx, z: tz }], 'тест', 'master'); } catch (e) { r = 'ошибка: ' + e.message; } }
-    timers.forEach(clearTimeout);
+    timers.forEach(clearTimeout); clearInterval(trk);
     const sec = ((Date.now() - t1) / 1000).toFixed(1);
     const v = tb.bot.vehicle, p = (v || tb.bot.entity).position, d = Math.hypot(p.x - tx - 0.5, p.z - tz - 0.5);
     const fl = execSync(`docker exec tc-up sh -c "tail -n +${log0} ${VF} | grep TbAlex || true"`).toString().trim();
-    const ok = !!v && v === v0 && kicks === k0 && !fl && d < 4.5 && p.y > 61.5 && !/ошибка|выкинуло|не получилось/.test(r);
+    const ok = !!v && v === v0 && kicks === k0 && !fl && d < 4.5 && p.y > 61.5 && +sec <= 30 && !/ошибка|выкинуло|не получилось/.test(r);
     const desc = `${sx} ${sz} -> ${tx} ${tz} (${Math.round(Math.hypot(tx - sx, tz - sz))} бл.)${P.bump ? `, толчок на ${P.bump.toFixed(1)} с` : ''}${P.lag ? `, замирания ${P.lag[0]} мс раз в ${(P.lag[1] / 1000).toFixed(1)} с` : ''}`;
     rows.push({ ok, sec });
     console.log(`${ok ? 'ДА ' : 'НЕТ'} #${n} ${sec} с | ${desc}${ok ? '' : ` | ${v ? 'в лодке' : 'БЕЗ ЛОДКИ'} у ${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)}, до цели ${d.toFixed(1)} | ${String(r).slice(0, 160)}${kicks > k0 ? ' | КИК: ' + kickWhy : ''}${fl ? '\n   Vulcan:\n' + fl : ''}`}`);
-    if (!ok || +sec > 25 || process.env.VERBOSE) { console.log('   журнал захода:'); LOG.slice(-20).forEach((l) => console.log('   ' + l)); }
+    // провал или медленный заезд - сохранить запись движения (последние 60 с, 4 раза в секунду): иначе её перезапишет
+    if (!ok) { const L = require('path').join(__dirname, '../local/logs'), to = require('path').join(L, `stress-boat-${SEED}-${n}.move.log`); try { fs.copyFileSync(require('path').join(L, 'TbAlex.move.log'), to); console.log('   запись движения: ' + to); } catch {} }
+    if (!ok || process.env.VERBOSE) { console.log('   журнал захода:'); LOG.slice(-20).forEach((l) => console.log('   ' + l)); console.log('   след лодки:'); TR.forEach((l, i) => (i % 2 === 0 || i > TR.length - 6) && console.log('   ' + l)); }
   }
   if (tb.bot.vehicle) { tb._wantOff = true; await sleep(1500); }
   rcon(`kill ${CLEAN}`);

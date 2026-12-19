@@ -2027,7 +2027,14 @@ class TotemBot extends EventEmitter {
     if (!O || Date.now() - O.at > 4000 || !O.cells.length) return '';
     const me = b.entity.position;
     const cells = O.cells.slice().sort((u, v) => u.y - v.y || u.distanceTo(me) - v.distanceTo(me));
-    const c = cells[0], dir = c.minus(me.floored()), L = Math.hypot(dir.x, dir.z) || 1;
+    const c = cells[0], dir = c.minus(me.floored());
+    // сквозь проём - только в сторону цели. Изнутри шахты кнопка открывает ту же дверь, что плита снаружи: бот бежал
+    // сквозь неё наружу, хотя комната (цель) за спиной, и уходил частичными путями в тупик к 197 48 -590 (вход в
+    // секретную комнату, 1 из 8-16; разобрано 19.12). Стою в самом проёме - сторону выбирает цель
+    const gd = goal && goal.x !== undefined && goal.z !== undefined ? { x: goal.x - (c.x + 0.5), z: goal.z - (c.z + 0.5) } : null;
+    if (gd && !dir.x && !dir.z) { if (Math.abs(gd.x) >= Math.abs(gd.z)) dir.x = Math.sign(gd.x); else dir.z = Math.sign(gd.z); }
+    const L = Math.hypot(dir.x, dir.z) || 1;
+    if (gd && (gd.x * dir.x + gd.z * dir.z) / L < -1) { this._mechOpened = null; return ''; }
     const far = c.offset(Math.round(dir.x / L * 2), 0, Math.round(dir.z / L * 2));
     this._mechOpened = null;
     this._passed = { at: Date.now(), keys: new Set(O.cells.map((v) => v.x + ',' + v.y + ',' + v.z)) };   // назад через них не планировать - закроются

@@ -364,7 +364,12 @@ class Vehicles {
         if (boat && d < 10 && this._ride && this._ride.blockedAt) break;
         const ahead = boat ? this.boatAhead(veh.yaw || 0) : null;
         if (boat && ahead && ahead.d <= 4 && d < 12) { b.clearControlStates(); await sleep(600); return `приплыла к цели: у борта - ${this.obstacleName(ahead.k)} (${Math.round(d)} бл. до точки)`; }
-        const go = (!boat || Math.abs(err) < 1.6) && !(boat && d < 4) && !(ahead && ahead.d <= 3 && Math.abs(err) < 0.5);   // преграда в 3 бл. по курсу - не таранить, накатом
+        // цель внутри круга разворота - сбросить ход и довернуть почти на месте, как игрок. Руль с упреждением на полном
+        // ходу поворачивает лодку ~3° за такт (след 19.12): круг радиусом v/3°, при 0,35 бл./такт ~6,7 бл. Цель ближе
+        // двух радиусов и сбоку - лодка ходила вокруг неё по 40-60 с (испытание stress_boat, 4 заезда из 30)
+        const vNow = boat && this._ride ? Math.hypot(this._ride.vx, this._ride.vz) : 0;
+        const inCircle = boat && Math.abs(err) > 0.6 && d < 2 * vNow / (3 * Math.PI / 180);
+        const go = (!boat || Math.abs(err) < 1.6) && !(boat && d < 4) && !inCircle && !(ahead && ahead.d <= 3 && Math.abs(err) < 0.5);   // преграда в 3 бл. по курсу - не таранить, накатом
         b.setControlState('forward', go);
         b.setControlState('left', turn > 0);
         b.setControlState('right', turn < 0);
