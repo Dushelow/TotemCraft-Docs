@@ -99,34 +99,121 @@ class Mechanics {
   }
 
   // ---------------- лодка в обход островов
-  /** Путь по воде (поверхность), обход в ширину по клеткам до 96 бл.: точки поворота. null - по воде не доплыть. */
-  waterRoute(from, to) {
-    const b = this.bot, V = from.constructor, y = Math.floor(from.y), { boatWater } = require('./vehicles');
-    const water = (x, z) => { const k = b.blockAt(new V(x, y, z), false), u = b.blockAt(new V(x, y + 1, z), false); return k && (boatWater(k) || /^(ice|packed_ice|blue_ice|frosted_ice)$/.test(k.name)) && u && u.boundingBox === 'empty'; };
-    // лодке нужна ширина: клетка и соседи - вода (кроме самой цели у берега)
-    // лодка шире блока (1,375): путь - где вода со всех 8 сторон, иначе цепляет берег на углах (стенд: «упёрлась в берег» у острова)
-    const wide = (x, z) => water(x, z) && [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]].every(([dx, dz]) => water(x + dx, z + dz));
-    const sx = Math.floor(from.x), sz = Math.floor(from.z), tx = Math.floor(to.x), tz = Math.floor(to.z);
-    const key = (x, z) => x + ',' + z, prev = new Map([[key(sx, sz), null]]), q = [[sx, sz]];
+  /**
+   * Где окажется лодка в клетке (x, z), если придёт с уровня y: тот же y - вода или лёд под ней; ниже - спуск в воду
+   * или на лёд с уступа (урона нет, 26.3); null - суша, льдина вровень с водой, лава, пустота, гейзер. Вверх лодка не
+   * поднимается. Одно правило и для «по прямой», и для обхода (19.12: льдины считались водой, лодка упиралась).
+   */
+  boatLevels(ents = false) {
+    const b = this.bot, V = b.entity.position.constructor, { boatWater } = require('./vehicles'), BP = require('./boatphys');
+    const W = new BP.World((xx, yy, zz) => b.blockAt(new V(xx, yy, zz), false)), memo = new Map(), drops = new Map();
+    const free = (k) => k && !(k.boundingBox === 'block' && k.name !== 'lily_pad');
+    const lev = (x, z, y) => {
+      const key = x + ',' + z + ',' + y; if (memo.has(key)) return memo.get(key);
+      let r = null;
+      if (free(W.at(x, y + 1, z)) && !boatWater(W.at(x, y + 1, z))) for (let yy = y; yy >= y - 24; yy--) {
+        const k = W.at(x, yy, z); if (!free(k)) break;
+        if (/lava|fire/.test(k.name)) { drops.set(key, yy === y ? '!лава' : 'лава'); break; }
+        if (boatWater(k)) { r = yy; break; }
+        const d = W.at(x, yy - 1, z); if (d && /^(ice|packed_ice|blue_ice|frosted_ice)$/.test(d.name)) { r = yy; break; }
+        if (yy === y - 24) drops.set(key, 'пустота');
+      }
+      // гейзер под клеткой (извергается раз в 15-60 с и подбрасывает лодку) - обходить
+      if (r !== null && BP.geysersUnder(W, x, x, z, z, r + 1, 7).length) r = null;
+      memo.set(key, r); return r;
+    };
+    /** Обрыв в клетке: 'лава', 'пустота' (ниже 24 бл. ничего) или ''. */
+    lev.drop = (x, z, y) => { lev(x, z, y); return (drops.get(x + ',' + z + ',' + y) || '').replace('!', ''); };
+    /** Уровень лодки с серединой в (px, pz), side - половина ширины; null - нельзя (почему - lev.why: '' или обрыв).
+     *  Стена держит борт, а над обрывом лодка не падает, пока под ней есть хоть край опоры: борт свесить можно, середину
+     *  (с запасом 0,3) - нет. Так проезжи ледяные дороги без стен, и узкие тоже (20.12). Лава вровень с лодкой - нельзя. */
+    lev.at = (px, pz, y, side) => {
+      let top = null; lev.why = '';
+      for (let cx = Math.floor(px - side); cx <= Math.floor(px + side); cx++) for (let cz = Math.floor(pz - side); cz <= Math.floor(pz + side); cz++) {
+        const q = lev(cx, cz, y);
+        if (q === null) {
+          const d = drops.get(cx + ',' + cz + ',' + y) || '', in0 = lev.strict ? side : Math.max(0.3, side - 0.38);
+          if (d && d[0] !== '!' && !(px - in0 < cx + 1 && px + in0 >= cx && pz - in0 < cz + 1 && pz + in0 >= cz)) continue;
+          lev.why = d.replace('!', ''); return null;
+        }
+        top = top === null ? q : Math.max(top, q);
+      }
+      return top;
+    };
+    // чужие лодки и мобы на пути (ents): объехать, если есть где
+    const E = ents ? BP.solidEnts(b, (b.vehicle || b.entity).position, 40) : [];
+    lev.busy = (px, pz, y, side) => E.some((e) => px - side < e.x1 && px + side > e.x0 && pz - side < e.z1 && pz + side > e.z0 && e.y0 < y + 1.6 && e.y1 > y);
+    return lev;
+  }
+
+  /** Чисто ли по прямой для лодки (коробка 1,375 x 1,375 вдоль осей, как в игре): side - половина ширины с запасом, t0/end - сколько не смотреть у начала и
+   *  конца, lev - уже готовая карта уровней. Возвращает уровень лодки в конце или null. */
+  boatLine(from, to, { side = 0.7, t0 = 1.5, end = 3, lev = this.boatLevels() } = {}) {
+    const L = Math.hypot(to.x - from.x, to.z - from.z), ux = (to.x - from.x) / (L || 1), uz = (to.z - from.z) / (L || 1);
+    let y = Math.floor(from.y + 0.01);
+    this._lineBreak = null;
+    for (let t = t0; t <= L - end + 1e-6; t += 0.25) {
+      const px = from.x + ux * t, pz = from.z + uz * t;
+      let top = lev.at(px, pz, y, side);
+      // уже свисает с края дальше запаса - съехать обратно можно (первые 1,5 бл.)
+      if (top === null && lev.why && t < 1.5) top = y;
+      if (top === null) { this._lineBreak = { t, drop: lev.why }; return null; }
+      if (lev.busy(px, pz, top, side)) return null;
+      y = top;
+    }
+    return y;
+  }
+
+  /** Путь по воде или льду (поверхность), обход в ширину по клеткам до 160 бл.: точки поворота. null - по воде не доплыть. */
+  waterRoute(from, to, lev = this.boatLevels()) {
+    // сначала крупный шаг (1 бл.); не нашёл - полшага: щели в 1,5-2 бл. между льдинами
+    // и сперва борт не свешивать за край дороги (по середине), потом - как выйдет
+    for (const strict of [true, false]) for (const h of [1, 0.5]) {
+      lev.strict = strict; const r = this.waterRouteGrid(from, to, h, lev); lev.strict = false; if (r) return r;
+    }
+    return null;
+  }
+  waterRouteGrid(from, to, h, lev) {
+    const N8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]], HW = 0.68;   // чуть уже коробки: прижатая к стене лодка стоит ровно на 0,6875
+    // уровень лодки: на воде она на 0,52 над низом клетки воды, на льду - на верху льда (клетка воздуха над ним)
+    const y0 = Math.floor(from.y + 0.01);
+    // лодка шире блока (1,375): точка годится, если свободны все клетки под коробкой; её уровень - самый высокий из них
+    // (пока край лодки на уступе, она наверху)
+    const at = (x, z, y) => {
+      const top = lev.at(x, z, y, HW);
+      return top === null || lev.busy(x, z, top, HW) ? null : top;
+    };
+    const ox = Math.floor(from.x) + 0.5, oz = Math.floor(from.z) + 0.5, prev = new Map(), q = [];
+    const X = (i) => ox + i * h, Z = (j) => oz + j * h, key = (i, j) => i + ',' + j, lim = 160 / h;   // 19.12: было 96 - ледяная дорога в 98 бл. «не доплыть»
+    // начало - точки рядом, куда лодка с места доедет прямо (прижата к углу льдины - сначала отойти, а не сквозь угол)
+    const r = Math.ceil(2 / h), seeds = [];
+    for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) {
+      const y = this.boatLine(from, { x: X(i), z: Z(j) }, { t0: 0, end: 0, side: HW, lev }); if (y === null) continue;
+      const yy = at(X(i), Z(j), y); if (yy !== null) seeds.push([i, j, yy, Math.hypot(X(i) - from.x, Z(j) - from.z)]);
+    }
+    seeds.sort((a, b) => a[3] - b[3]);
+    for (const [i, j, y] of seeds) { prev.set(key(i, j), null); q.push([i, j, y]); }
     let end = null;
-    while (q.length && prev.size < 30000) {
-      const [x, z] = q.shift();
-      if (Math.hypot(x - tx, z - tz) < 3) { end = [x, z]; break; }
-      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-        const nx = x + dx, nz = z + dz, k = key(nx, nz);
-        if (prev.has(k) || Math.abs(nx - sx) > 96 || Math.abs(nz - sz) > 96) continue;
-        if (!(wide(nx, nz) || Math.hypot(nx - tx, nz - tz) < 3 && water(nx, nz))) continue;
-        if (dx && dz && !(water(x + dx, z) && water(x, z + dz))) continue;
-        prev.set(k, [x, z]); q.push([nx, nz]);
+    for (let n = 0; n < q.length && prev.size < 30000 / h; n++) {
+      const [i, j, y] = q[n];
+      if (Math.hypot(X(i) - to.x, Z(j) - to.z) < 2.5) { end = [i, j]; break; }
+      for (const [dx, dz] of N8) {
+        const ni = i + dx, nj = j + dz, k = key(ni, nj);
+        if (prev.has(k) || Math.abs(ni) > lim || Math.abs(nj) > lim) continue;
+        const ny = at(X(ni), Z(nj), y); if (ny === null) continue;
+        if (dx && dz && (at(X(ni), Z(j), y) === null || at(X(i), Z(nj), y) === null)) continue;
+        prev.set(k, [i, j]); q.push([ni, nj, ny]);
       }
     }
     if (!end) return null;
-    const pts = []; for (let c = end; c; c = prev.get(key(c[0], c[1]))) pts.unshift(c);
-    // оставить точки поворота (направление меняется) и каждую 12-ю
-    const out = [];
-    for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1], c = pts[i], n = pts[i + 1];
-      if (!n || (c[0] - a[0]) !== (n[0] - c[0]) || (c[1] - a[1]) !== (n[1] - c[1]) || i % 12 === 0) out.push({ x: c[0] + 0.5, z: c[1] + 0.5 });
+    const pts = []; for (let c = end; c; c = prev.get(key(c[0], c[1]))) pts.unshift([X(c[0]), Z(c[1])]);
+    // выпрямить: от точки - к самой дальней, куда чисто по прямой (путь по клеткам шёл лесенкой из 20 точек на 50 бл., и
+    // лодка виляла и теряла ход: 25 с вместо 10, льдины 19.12)
+    const out = []; let cur = { x: from.x, y: from.y, z: from.z };
+    for (let i = -1; i < pts.length - 1;) {
+      let best = i + 1, by = null;
+      for (const side of [0.95, HW]) { for (let j = pts.length - 1; j > i; j--) { const y = this.boatLine(cur, { x: pts[j][0], z: pts[j][1] }, { side, t0: 0, end: 0, lev }); if (y !== null) { best = j; by = y; break; } } if (by !== null) break; }
+      const c = pts[best]; cur = { x: c[0], y: by === null ? cur.y : by, z: c[1] }; out.push({ x: cur.x, z: cur.z }); i = best;
     }
     return out;
   }

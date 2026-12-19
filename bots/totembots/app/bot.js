@@ -380,7 +380,7 @@ class TotemBot extends EventEmitter {
     });
     bot.on('blockUpdate', (o, n) => {
       try {
-        if (!n || n.name !== 'lava' || !bot.entity || this.paused) return;
+        if (!n || n.name !== 'lava' || !bot.entity || bot.vehicle || this.paused) return;   // в лодке ногами не убежать (20.12)
         const me = bot.entity.position, d = n.position.offset(0.5, 0, 0.5).distanceTo(me);
         if (d > 3 || Date.now() - (this.lavaFleeAt || 0) < 1500) return;
         this.lavaFleeAt = Date.now();

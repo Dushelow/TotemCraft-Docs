@@ -134,6 +134,7 @@ class Water {
     const feet = b.blockAt(me);
     const wet = feet && /water|bubble_column|kelp|seagrass/.test(feet.name);
     if (this._waterBy === 'воздух') return;   // задыхается - спасается swim.js, к берегу не тянуть
+    if (b.vehicle) { this.wetSince = 0; return; }   // сидит в лодке: «вперёд» к берегу угонял лодку от точки (стенд 19.12)
     if (!wet || this.mode !== 'idle' || b.pathfinder.isMoving()) { this.wetSince = wet ? (this.wetSince || Date.now()) : 0; return; }
     if (!this.wetSince) this.wetSince = Date.now();
     if (Date.now() - this.wetSince < 15000 || Date.now() - (this.shoreTry || 0) < 10000) return;

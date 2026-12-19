@@ -209,5 +209,5 @@ const ok = (name, cond, extra = '') => { results.push(!!cond); console.log(`${co
   }
   global.setTimeout = sleep0;
   console.log(`--- цели: ${results.filter(Boolean).length} из ${results.length}`);
-  if (results.some((x) => !x)) process.exitCode = 1;
+  process.exit(results.some((x) => !x) ? 1 : 0);   // иначе не завершалась (висит таймер бота), и models.js вставал на ней (19.12)
 })();

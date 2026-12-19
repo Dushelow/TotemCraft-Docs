@@ -24,7 +24,7 @@
 | ходьба, лестницы, люки, двери, ямы, паркур | `ARCHITECTURE.md` §Навигация, `PROJECT_STRUCTURE.md` (nav, bot), `STANDS.md` |
 | вода, плавание, течение, всплытие | `ARCHITECTURE.md` §Тело, `STATUS.md` §Вода |
 | секретные проходы, кнопки, плиты, поршни | `STATUS.md` §Механизмы, `STANDS.md` §Секретная комната |
-| лодка, лошадь | `../MECHANICS.md`, `STATUS.md` §Лодка и §Античит |
+| лодка, лошадь | `MECHANICS.md` §Лодка, `STATUS.md` §Лодка и §Античит |
 | бой, защита, крипер | `PROJECT_STRUCTURE.md` (guard), `STATUS.md` §Бой |
 | следование за хозяином, порталы | `ARCHITECTURE.md` §Следование, `STATUS.md` |
 | понимание места (внутри/снаружи, выходы, края) | `ARCHITECTURE.md` §Понимание места |

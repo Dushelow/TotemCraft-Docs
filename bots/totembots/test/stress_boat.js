@@ -14,7 +14,8 @@ let st = SEED; const rnd = () => { st = (st + 0x6D2B79F5) | 0; let t = Math.imul
 const X0 = 352, X1 = 392, Z0 = -868, Z1 = -788, WY = 63;   // вода до y 62 включительно
 const free = (x, z) => Math.hypot(x - 385, z + 815) > 5;
 const randPt = () => { for (;;) { const x = Math.floor(X0 + rnd() * (X1 - X0)), z = Math.floor(Z0 + rnd() * (Z1 - Z0)); if (free(x, z)) return [x, z]; } };
-const CLEAN = `@e[type=minecraft:oak_boat,x=372,y=55,z=-828,distance=..90]`;
+const KIND = process.env.BOAT_KIND || 'oak_boat';   // oak_chest_boat - с сундуком, bamboo_raft - плот
+const CLEAN = `@e[type=minecraft:${KIND},x=372,y=55,z=-828,distance=..90]`;
 
 (async () => {
   try { rcon('authme register TbAlex Tb12345x'); } catch {}
@@ -36,13 +37,14 @@ const CLEAN = `@e[type=minecraft:oak_boat,x=372,y=55,z=-828,distance=..90]`;
     for (let i = 0; i < 120 && !(tb.bot && tb.bot.entity && tb.bot.player); i++) await sleep(250);
     watch(); const k0 = kicks;
     try { await tb.run([{ act: 'stand' }], 'стоять', 'master'); } catch {}
+    tb.mode = 'hold'; tb.sandbox = null; try { tb.bot.pathfinder.setGoal(null); } catch {}   // без дела бот сам идёт гулять и сходил с узкой дороги до посадки (20.12)
     const [sx, sz] = randPt(); let tx, tz; do { [tx, tz] = randPt(); } while (Math.hypot(tx - sx, tz - sz) < 30 || Math.hypot(tx - sx, tz - sz) > 70);
     const P = { bump: rnd() < 0.6 ? 2 + rnd() * 5 : 0, lag: rnd() < 0.5 ? [150 + Math.floor(rnd() * 350), 1500 + Math.floor(rnd() * 3000)] : null, ba: rnd() * Math.PI * 2 };
     if (tb.bot.vehicle) { tb._wantOff = true; await sleep(1500); tb._wantOff = false; }
-    rcon(`kill ${CLEAN}`);
+    rcon(`minecraft:kill ${CLEAN}`);
     rcon(`execute in minecraft:overworld run tp TbAlex ${sx + 0.5} ${WY} ${sz + 0.5}`); await sleep(1500);
-    rcon(`execute in minecraft:overworld run summon minecraft:oak_boat ${sx + 0.5} ${WY - 0.4} ${sz + 0.5}`); await sleep(800);
-    rcon(`execute in minecraft:overworld positioned ${sx + 0.5} ${WY} ${sz + 0.5} run ride TbAlex mount @e[type=minecraft:oak_boat,limit=1,sort=nearest,distance=..4]`);
+    rcon(`execute in minecraft:overworld run summon minecraft:${KIND} ${sx + 0.5} ${WY - 0.4} ${sz + 0.5}`); await sleep(800);
+    rcon(`execute in minecraft:overworld positioned ${sx + 0.5} ${WY} ${sz + 0.5} run ride TbAlex mount @e[type=minecraft:${KIND},limit=1,sort=nearest,distance=..4]`);
     for (let i = 0; i < 20 && !tb.bot.vehicle; i++) await sleep(150);
     const v0 = tb.bot.vehicle;
     const VF = '/data/plugins/Vulcan/violations.txt';   // отметки Vulcan - в его файле, не в журнале сервера
@@ -70,7 +72,7 @@ const CLEAN = `@e[type=minecraft:oak_boat,x=372,y=55,z=-828,distance=..90]`;
     if (!ok || process.env.VERBOSE) { console.log('   журнал захода:'); LOG.slice(-20).forEach((l) => console.log('   ' + l)); console.log('   след лодки:'); TR.forEach((l, i) => (i % 2 === 0 || i > TR.length - 6) && console.log('   ' + l)); }
   }
   if (tb.bot.vehicle) { tb._wantOff = true; await sleep(1500); }
-  rcon(`kill ${CLEAN}`);
+  rcon(`minecraft:kill ${CLEAN}`);
   const ok = rows.filter((x) => x.ok);
   console.log(`--- лодка с помехами: ${ok.length} из ${N}, время ${ok.length ? Math.min(...ok.map((x) => +x.sec)).toFixed(0) + '-' + Math.max(...ok.map((x) => +x.sec)).toFixed(0) : '-'} с, SEED=${SEED}`);
   tb.stop && tb.stop();
