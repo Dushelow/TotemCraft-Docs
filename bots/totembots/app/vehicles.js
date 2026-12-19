@@ -6,6 +6,10 @@ const { BUILT } = require('./skills');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rnd = (a, b) => a + Math.random() * (b - a);
 const isCancel = (e) => e && e.constructor && e.constructor.name === 'Cancelled';
+// Вода для лодки: вода, пузырьковый столб, водоросли (kelp, seagrass) и затопленные (waterlogged) блоки без
+// коробки - в игре это тоже вода, лодка по ней плывёт. Раньше водоросли считались пустотой: лодка над ними
+// «проваливалась» вниз, сервер видел её под водой и через 3 с высаживал (19.12, стенд: «меня выкинуло из лодки»)
+const boatWater = (k) => !!k && (/^(water|bubble_column|kelp|kelp_plant|seagrass|tall_seagrass)$/.test(k.name) || k.boundingBox !== 'block' && String((k.getProperties && k.getProperties() || {}).waterlogged) === 'true');
 const RIDE_RE = /boat|raft|^(horse|donkey|mule|camel|pig|strider|llama|skeleton_horse|zombie_horse|minecart|happy_ghast)$/;
 
 class Vehicles {
@@ -256,7 +260,7 @@ class Vehicles {
       R.vx += Math.sin(-ry) * f; R.vz += Math.cos(ry) * f;
       const p = v.position, V = p.constructor;
       const under = b.blockAt(new V(Math.floor(p.x), Math.floor(p.y - 0.1), Math.floor(p.z)));
-      const inv = under && /blue_ice/.test(under.name) ? 0.989 : under && /ice/.test(under.name) ? 0.98 : under && /water/.test(under.name) ? 0.9 : 0.5;
+      const inv = under && /blue_ice/.test(under.name) ? 0.989 : under && /ice/.test(under.name) ? 0.98 : boatWater(under) ? 0.9 : 0.5;
       // столкновение как у лодки в игре: коробка 1,375 x 0,5625 и сидящие над ней (до 2,4 бл. вверх) - в блок не
       // въезжать (22.11: упёрлись в борт корабля, лодка продолжала «плыть» в стену, обоих задавило в блоках)
       const hits = (x, z) => { const h = 0.6875; for (let yy = Math.floor(p.y); yy <= Math.floor(p.y + 2.4); yy++) for (const ox of [-h, 0, h]) for (const oz of [-h, 0, h]) { const k = b.blockAt(new V(Math.floor(x + ox), yy, Math.floor(z + oz))); if (k && k.boundingBox === 'block' && !/water/.test(k.name)) return true; } return false; };
@@ -270,15 +274,15 @@ class Vehicles {
       // воду - стоит на них. Раньше высота не менялась никогда: лодка висела в воздухе, античит кикнул за Boat Fly
       // (25.11, ледяная дорога в аду)
       {
-        const solidUnder = (yy) => { const k = b.blockAt(new V(Math.floor(p.x), Math.floor(yy), Math.floor(p.z))); return k && (k.boundingBox === 'block' || /water|lava/.test(k.name)); };
-        const topOf = (yy) => { const k = b.blockAt(new V(Math.floor(p.x), Math.floor(yy), Math.floor(p.z))); if (!k) return Math.floor(yy) + 1; if (/water/.test(k.name)) return Math.floor(yy) + 0.9; const sh = k.shapes && k.shapes.length ? Math.max(...k.shapes.map((q) => q[4])) : 1; return Math.floor(yy) + sh; };
+        const solidUnder = (yy) => { const k = b.blockAt(new V(Math.floor(p.x), Math.floor(yy), Math.floor(p.z))); return k && (k.boundingBox === 'block' || boatWater(k) || k.name === 'lava'); };
+        const topOf = (yy) => { const k = b.blockAt(new V(Math.floor(p.x), Math.floor(yy), Math.floor(p.z))); if (!k) return Math.floor(yy) + 1; if (boatWater(k) && k.boundingBox !== 'block') return Math.floor(yy) + 0.9; const sh = k.shapes && k.shapes.length ? Math.max(...k.shapes.map((q) => q[4])) : 1; return Math.floor(yy) + sh; };
         R.vy = R.vy || 0;
         if (!solidUnder(p.y - 0.05)) { R.vy = Math.max(-3.9, (R.vy - 0.04) * 0.98); const ny = p.y + R.vy; if (solidUnder(ny)) { p.y = topOf(ny); R.vy = 0; } else p.y = ny; }
         else { R.vy = 0; const t = topOf(p.y - 0.05); if (t > p.y - 0.06 && t <= p.y + 0.01) p.y = t; }
       }
       v.yaw = (180 - R.yawDeg) * Math.PI / 180;
       R.own = p.clone();
-      b._client.write('vehicle_move', { x: p.x, y: p.y, z: p.z, yaw: R.yawDeg, pitch: 0, onGround: R.vy === 0 && !/water/.test(((b.blockAt(new V(Math.floor(p.x), Math.floor(p.y - 0.05), Math.floor(p.z))) || {}).name) || '') });
+      b._client.write('vehicle_move', { x: p.x, y: p.y, z: p.z, yaw: R.yawDeg, pitch: 0, onGround: R.vy === 0 && !boatWater(b.blockAt(new V(Math.floor(p.x), Math.floor(p.y - 0.05), Math.floor(p.z)))) });
       try { b._client.write('steer_boat', { leftPaddle: c('forward') || c('right'), rightPaddle: c('forward') || c('left') }); } catch {}
     }
     // взгляд седока - серверу (пока сидит, физика mineflayer молчит и поворот не уходил): вагонетка толкается «вперёд»
@@ -322,7 +326,7 @@ class Vehicles {
     if (boat && !a._leg && this.waterRoute) {
       const vp = b.vehicle.position, L = Math.hypot(x - vp.x, z - vp.z);
       let land = false;
-      for (let t = 2; t < L - 3 && !land; t += 2) { const k = b.blockAt(new Vec3(Math.floor(vp.x + (x - vp.x) * t / L), Math.floor(vp.y), Math.floor(vp.z + (z - vp.z) * t / L)), false); if (k && !/water|ice|air/.test(k.name)) land = true; }
+      for (let t = 2; t < L - 3 && !land; t += 2) { const k = b.blockAt(new Vec3(Math.floor(vp.x + (x - vp.x) * t / L), Math.floor(vp.y), Math.floor(vp.z + (z - vp.z) * t / L)), false); if (k && !boatWater(k) && !/^(air|cave_air|ice|packed_ice|blue_ice|frosted_ice)$/.test(k.name)) land = true; }
       if (land) {
         const route = this.waterRoute(vp, { x, z });
         if (route && route.length > 1) {
@@ -344,7 +348,9 @@ class Vehicles {
         if (this._ride && this._ride.blockedAt && Date.now() - this._ride.blockedAt > 1500) { const left = Math.round(d); b.clearControlStates(); const ob = this.boatAhead(b.vehicle.yaw || 0); if (left < 12) return `приплыла: упёрлась в ${this.obstacleName(ob && ob.k)} у цели (${left} бл.)`; return `упёрлась в ${this.obstacleName(ob && ob.k)} в ${left} бл. от цели - дальше по воде не проплыть`; }
         const want = Math.atan2(-(x - v.x), -(z - v.z));
         await b.look(want, 0, true);
-        let err = want - (b.vehicle.yaw || 0); while (err > Math.PI) err -= 2 * Math.PI; while (err < -Math.PI) err += 2 * Math.PI;
+        // лодка могла исчезнуть, пока ждали поворота головы (сломали, высадил сервер): раньше падало «reading 'yaw'»
+        const veh = b.vehicle; if (!veh) throw new Error('меня выкинуло из ' + (boat ? 'лодки' : 'седла'));
+        let err = want - (veh.yaw || 0); while (err > Math.PI) err -= 2 * Math.PI; while (err < -Math.PI) err += 2 * Math.PI;
         // курс лодки считаем сами (rideTick): ошибка за 2 с выросла - поворачиваем в другую сторону (страховка знака)
         // курс лодки считаем сами (rideTick), знак поворота известен - без «переворотов», от них лодка петляла и тормозила
         if (!boat && Date.now() - errAt > 2000) { if (lastErr !== null && Math.abs(err) > Math.abs(lastErr) + 0.2) flip = -flip; lastErr = err; errAt = Date.now(); }
@@ -356,7 +362,7 @@ class Vehicles {
         // у цели - отпустить «вперёд» заранее: лодка катится по инерции ~3-4 бл. (22.11: плыл, пока не упрётся в борт);
         // упёрлись у цели - приплыли
         if (boat && d < 10 && this._ride && this._ride.blockedAt) break;
-        const ahead = boat ? this.boatAhead(b.vehicle.yaw || 0) : null;
+        const ahead = boat ? this.boatAhead(veh.yaw || 0) : null;
         if (boat && ahead && ahead.d <= 4 && d < 12) { b.clearControlStates(); await sleep(600); return `приплыла к цели: у борта - ${this.obstacleName(ahead.k)} (${Math.round(d)} бл. до точки)`; }
         const go = (!boat || Math.abs(err) < 1.6) && !(boat && d < 4) && !(ahead && ahead.d <= 3 && Math.abs(err) < 0.5);   // преграда в 3 бл. по курсу - не таранить, накатом
         b.setControlState('forward', go);
@@ -412,4 +418,4 @@ class Vehicles {
 
 }
 
-module.exports = { Vehicles };
+module.exports = { Vehicles, boatWater };

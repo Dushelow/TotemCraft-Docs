@@ -101,8 +101,8 @@ class Mechanics {
   // ---------------- лодка в обход островов
   /** Путь по воде (поверхность), обход в ширину по клеткам до 96 бл.: точки поворота. null - по воде не доплыть. */
   waterRoute(from, to) {
-    const b = this.bot, V = from.constructor, y = Math.floor(from.y);
-    const water = (x, z) => { const k = b.blockAt(new V(x, y, z), false), u = b.blockAt(new V(x, y + 1, z), false); return k && /water|ice/.test(k.name) && u && u.boundingBox === 'empty'; };
+    const b = this.bot, V = from.constructor, y = Math.floor(from.y), { boatWater } = require('./vehicles');
+    const water = (x, z) => { const k = b.blockAt(new V(x, y, z), false), u = b.blockAt(new V(x, y + 1, z), false); return k && (boatWater(k) || /^(ice|packed_ice|blue_ice|frosted_ice)$/.test(k.name)) && u && u.boundingBox === 'empty'; };
     // лодке нужна ширина: клетка и соседи - вода (кроме самой цели у берега)
     // лодка шире блока (1,375): путь - где вода со всех 8 сторон, иначе цепляет берег на углах (стенд: «упёрлась в берег» у острова)
     const wide = (x, z) => water(x, z) && [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]].every(([dx, dz]) => water(x + dx, z + dz));
