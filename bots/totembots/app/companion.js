@@ -65,7 +65,7 @@ class Companion {
     }
     // хозяин сидит (на ступеньке, подушке, у костра) - сесть рядом скоро, без жеребьёвки; жест «сел» мог не
     // засчитаться (бот подходил, был далеко), поэтому смотрим и сами
-    if (owner && this.mode === 'follow' && this.sitNear && !this.sandbox && owner.vehicle && owner.position.distanceTo(b.entity.position) < 12) {
+    if (owner && this.mode === 'follow' && this.sitNear && !this.sandbox && owner.vehicle && !/boat|raft|horse|donkey|mule|camel|pig|strider|llama|ghast|minecart/.test(owner.vehicle.name || '') && owner.position.distanceTo(b.entity.position) < 12) {
       C.ownerSatAt = C.ownerSatAt || now;
       if (now - C.ownerSatAt > 2000 && now - (C.sitTry || 0) > 12000) { C.sitTry = now; this.sitNear(owner.position).catch(() => {}); }
     } else if (owner && !owner.vehicle) C.ownerSatAt = 0;
@@ -73,7 +73,7 @@ class Companion {
     if (owner && this.mode === 'follow' && this.sitNear && !this.sandbox && now - C.stillSince > 20000 && now - (C.sitTry || 0) > 60000 && Math.random() < 0.1) {
       C.sitTry = now; this.sitNear(owner.position).catch(() => {});
     }
-    const busy = this.mode === 'task' || this.mode === 'life' || this.mode === 'hold' || this._errandBusy || this.travelling || this.eating || b.isSleeping || b.vehicle
+    const busy = this.mode === 'task' || this.mode === 'life' || this.mode === 'hold' || this.mode === 'patrol' || this._errandBusy || this.travelling || this.eating || b.isSleeping || b.vehicle
       || (this.guard && (this.guard.fighting || this.guard.fleeing)) || (this.threat && this.threat().level === 'опасно') || b.entity.isInWater;
     // «осторожно» занятиям не мешает: туда попадают мобы в пещерах под ногами и ночь (22.11: в городе у спавна
     // криперы на глубине 30 бл. держали её «насторожённой», и она стояла истуканом); враг рядом и виден - не время

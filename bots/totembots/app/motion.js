@@ -249,7 +249,7 @@ function keepRunning(bot, tb, st) {
   if (bot.pathfinder.isMoving() && !st.drive) st.ourFwd = false;
   st.idle = st.ourFwd && bot.getControlState('forward') && !bot.pathfinder.isMoving() && !st.hop && !st.drive ? (st.idle || 0) + 1 : 0;
   if (st.idle >= 3) { st.setCS('forward', false); st.setCS('sprint', false); st.setCS('jump', false); st.ourFwd = false; st.idle = 0; }
-  if (!pre || !pre.fwd || !(g instanceof GoalFollowCalm) || !tb || tb.mode !== 'follow' || bot.pathfinder.isMoving()) return;
+  if (!pre || !pre.fwd || !(g instanceof GoalFollowCalm) || g.spot || !tb || tb.mode !== 'follow' || bot.pathfinder.isMoving()) return;
   if (e.velocity.x !== 0 || e.velocity.z !== 0 || (!pre.vx && !pre.vz) || e.isInWater) return;
   const o = g.entity, sp = o && o._tbSpd; if (!o || !o.position || speedOf(o) < 1 || !sp || sp.dx === undefined) return;
   const rx = o.position.x - e.position.x, rz = o.position.z - e.position.z, d = Math.hypot(rx, rz);
@@ -322,7 +322,7 @@ function smoothFollow(bot, tb) {
   const st = bot._motion, was = st.drive, pf = bot.pathfinder || { isMoving: () => false }; st.drive = false;
   const end = () => { if (was && !pf.isMoving()) { st.setCS('forward', false); st.setCS('sprint', false); st.setCS('jump', false); } };
   if (!tb || tb.mode !== 'follow' || !tb.followName) return end();
-  const o = tb.player && tb.player(tb.followName), g = pf.goal; if (!o) return end();
+  const o = tb.player && tb.player(tb.followName), g = pf.goal; if (!o || (g && g.spot)) return end();
   const e = bot.entity, d = o.position.distanceTo(e.position), run = ownerRunning(o), P = st.path;
   const fd = +(tb.opts && tb.opts.followDist) || 3, range = g instanceof GoalFollowCalm ? Math.sqrt(g.rangeSq) : fd;
   const sprint0 = bot.getControlState('sprint');
@@ -377,6 +377,16 @@ function smoothFollow(bot, tb) {
  */
 class GoalFollowCalm extends goals.GoalFollow {
   constructor(entity, range, bot, band = 2.5) { super(entity, range); this.bot = bot; this.calmSq = (range + band) * (range + band); }
+  /** Постоять в этой клетке (уступил дорогу, отошёл из дверей), не бросая «за мной»: держать не меньше ms и пока хозяин не
+   *  ушёл от прежнего места дальше 2,5 бл. (escort.js, 20.12). */
+  stay(s, ms = 0) { const o = this.entity.position; this.spot = { x: s.x, y: s.y, z: s.z, ox: o.x, oz: o.z, until: Date.now() + ms }; this.renew = true; }
+  spotNow() {
+    const s = this.spot; if (!s) return null;
+    const o = this.entity && this.entity.position, gone = o ? Math.hypot(o.x - s.ox, o.z - s.oz) : 99, far = o ? Math.hypot(o.x - s.x - 0.5, o.z - s.z - 0.5) : 99;
+    if (Date.now() > s.until && (gone > 2.5 || far * far > this.calmSq)) { this.spot = null; this.renew = true; return null; }
+    return s;
+  }
+  heuristic(node) { const s = this.spot; if (!s) return super.heuristic(node); return Math.hypot(s.x - node.x, s.z - node.z) + Math.abs(s.y - node.y); }
   /** Хозяин идёт: быстрее ~1 бл/с за последние ~0,25 с (скорость игроков из пакетов не приходит). */
   ownerWalking() {
     const o = this.entity; if (!o || !o.position) return false;
@@ -399,10 +409,21 @@ class GoalFollowCalm extends goals.GoalFollow {
     if (D < Math.sqrt(this.rangeSq) + 1 && !(D > 1.5 && (rx * s.dx + rz * s.dz) / D > 0.3)) return o.floored();
     const k = Math.min(4, v * 0.6), t = o.offset(s.dx * k, 0, s.dz * k).floored();
     const ok = (dy) => { const f = this.bot.blockAt(t.offset(0, dy - 1, 0)), a = this.bot.blockAt(t.offset(0, dy, 0)); return f && f.boundingBox === 'block' && a && a.boundingBox === 'empty'; };
-    for (const dy of [0, 1, -1]) if (ok(dy)) { this.lead = true; return t.offset(0, dy, 0); }
+    for (const dy of [0, 1, -1]) if (ok(dy)) {
+      this.lead = true; const c = t.offset(0, dy, 0);
+      // строй (team.js): сбоку от хода хозяина на 1-2 клетки, если там свободно на той же высоте; в узком месте - друг за другом
+      if (this.side) {
+        const free = (q) => { const f = this.bot.blockAt(q.offset(0, -1, 0)), a = this.bot.blockAt(q), h = this.bot.blockAt(q.offset(0, 1, 0)); return f && f.boundingBox === 'block' && a && a.boundingBox === 'empty' && h && h.boundingBox === 'empty'; };
+        const px = Math.abs(s.dx) > Math.abs(s.dz) ? 0 : this.side * Math.sign(s.dz), pz = Math.abs(s.dx) > Math.abs(s.dz) ? -this.side * Math.sign(s.dx) : 0;
+        const q1 = c.offset(px, 0, pz), q2 = c.offset(px * 2, 0, pz * 2);
+        if (free(q1)) return free(q2) ? q2 : q1;
+      }
+      return c;
+    }
     return o.floored();
   }
   hasChanged() {
+    if (this.spotNow()) { const r = !!this.renew; this.renew = false; return r; }
     const wasLead = this.lead, p = this.aim(), e = this.bot && this.bot.entity;
     if (this.renew) { this.renew = false; this.x = p.x; this.y = p.y; this.z = p.z; return true; }
     const dx = this.x - p.x, dy = this.y - p.y, dz = this.z - p.z;
@@ -425,6 +446,7 @@ class GoalFollowCalm extends goals.GoalFollow {
   }
   isEnd(node) {
     const b = this.bot, e = b && b.entity;
+    if (this.spot) return node.x === this.spot.x && node.y === this.spot.y && node.z === this.spot.z;
     // «стою рядом - не трогаюсь» только пока хозяин сам стоит: путь при каждом его шаге строится заново, бот в этот миг
     // «не идёт» - и правило гасило ход, когда хозяин уходил (рывки «за мной», замер на стенде 12.12: 3 остановки за проход)
     if (e && !b.pathfinder.isMoving() && !this.ownerWalking() && Math.abs(node.x - Math.floor(e.position.x)) <= 1 && Math.abs(node.z - Math.floor(e.position.z)) <= 1 && Math.abs(node.y - Math.floor(e.position.y)) <= 1) {

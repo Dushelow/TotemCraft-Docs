@@ -13,6 +13,8 @@ const boatWater = (k) => !!k && (/^(water|bubble_column|kelp|kelp_plant|seagrass
 const BP = require('./boatphys');
 const RIDE_RE = /boat|raft|^(horse|donkey|mule|camel|pig|strider|llama|skeleton_horse|zombie_horse|minecart|happy_ghast)$/;
 
+const HOOF = /^(horse|donkey|mule|camel|skeleton_horse|zombie_horse|pig|strider)$/;
+
 class Vehicles {
   // --- транспорт: лодка, лошадь и прочее, на чём ездят (раньше команды не было: «не умею садиться в лодку», 15.11)
 
@@ -29,9 +31,12 @@ class Vehicles {
     if (a.who && !this.player(a.who) && /boat|raft|horse|donkey|mule|camel|pig|strider|llama|лодк|лошад/i.test(a.who)) { kind = kind || String(a.who).toLowerCase(); a = { ...a, who: '' }; }
     let target = null;
     // без ника - сначала лодка хозяина рядом (в которой он сидит или у которой стоит), а не ближайшая к боту
-    const owner = !a.who && (this.opts.masters || [this.followName]).map((n) => n && this.player(n)).find((e) => e && e.position.distanceTo(me) < 24);
+    const owner = !a.who && !a.own && (this.opts.masters || [this.followName]).map((n) => n && this.player(n)).find((e) => e && e.position.distanceTo(me) < 24);
     const who = a.who ? this.player(a.who) : owner && (owner.vehicle || Object.values(b.entities).some((e) => RIDE.test(e.name || '') && e.position.distanceTo(owner.position) < 3)) ? owner : null;
-    if (who) {
+    if (a.own) {   // следом за хозяином на своём (escort.js): эта лодка или лошадь, а нет её - поставить из инвентаря
+      target = a.id && b.entities[a.id] || await this.placeBoat(tok);
+      if (!target) throw new Error('ехать не на чем');
+    } else if (who) {
       target = who.vehicle || Object.values(b.entities).filter((e) => RIDE.test(e.name || '') && e.position.distanceTo(who.position) < 4)
         .sort((x, y) => x.position.distanceTo(who.position) - y.position.distanceTo(who.position))[0];
       if (!target) throw new Error(`${a.who} ни на чём не сидит, и рядом с ним нет лодки`);
@@ -59,6 +64,8 @@ class Vehicles {
     }
     if (!b.vehicle) throw new Error(`не сел в ${target.name}${/horse|donkey|mule|camel/.test(target.name) ? ' (лошадь должна быть приручена и под седлом)' : ''}`);
     if (this.mode !== 'task') this.mode = 'ride';
+    // на чём ездил - своё: за хозяином верхом сядет на эту же лошадь, а не на чужую (escort.js)
+    if (HOOF.test(b.vehicle && b.vehicle.name || '') && b.vehicle.uuid && this.memory) { try { this.memory.bot(this.opts.name).steed = b.vehicle.uuid; this.memory.save(); } catch {} }
     // за рулём первый седок; игрок садится первым и в лодку, где уже сидит моб (Entity.addPassenger) - моб не рулит (19.12)
     await sleep(150);
     const pl = (b.vehicle && b.vehicle.passengers) || [];
@@ -83,6 +90,8 @@ class Vehicles {
     } finally { b._client.removeListener('packet', spy); this._interactQ = null; }
     return seen.join(', ');
   }
+  /** Своя ли лошадь: та, на которой бот ездил (номер существа в памяти бота). */
+  mySteed(e) { try { return !!(e && e.uuid && this.memory && this.memory.bot(this.opts.name).steed === e.uuid); } catch { return false; } }
   /** Из тика физики (bot.js): отправить клик по существу, если ждёт. */
   interactTick() {
     const q = this._interactQ, b = this.bot;
@@ -156,13 +165,20 @@ class Vehicles {
     const before = new Set(Object.keys(b.entities));
     const isNew = (x) => !before.has(String(x.id)) && /boat|raft/.test(x.name || '') && x.position.distanceTo(spot.position) < 4;
     this.log(`ставлю лодку на ${spot.name} ${spot.position.x} ${spot.position.y} ${spot.position.z} (я у ${Math.floor(me.x)} ${Math.floor(me.y)} ${Math.floor(me.z)}, мест ${cand.length})`);
-    try {
-      await b.lookAt(spot.position.offset(0.5, 0.9, 0.5), true);
-      await sleep(100);
-      b.activateItem();
-    } finally { this.busyLook = false; }
     let e = null;
-    for (let i = 0; i < 20 && !e; i++) { await sleep(100); e = Object.values(b.entities).find(isNew) || null; }
+    // до трёх раз: толкнули, снесло волной или зависла программа - взгляд ушёл с воды, и сервер лодку не ставил (стенд 20.12)
+    for (let k = 0; k < 3 && !e; k++) {
+      this.busyLook = true;
+      try {
+        await b.lookAt(spot.position.offset(0.5, 0.9, 0.5), true);
+        await sleep(100);
+        await b.lookAt(spot.position.offset(0.5, 0.9, 0.5), true);
+        b.activateItem();
+      } finally { this.busyLook = false; }
+      for (let i = 0; i < 12 && !e; i++) { await sleep(100); e = Object.values(b.entities).find(isNew) || null; }
+      this.check(tok);
+      if (!e) this.log(`лодка не встала (попытка ${k + 1}): я ${b.entity.position.x.toFixed(1)} ${b.entity.position.y.toFixed(1)} ${b.entity.position.z.toFixed(1)}, взгляд ${(b.entity.yaw * 57.3).toFixed(0)} ${(b.entity.pitch * 57.3).toFixed(0)}, в руке ${b.heldItem && b.heldItem.name}`);
+    }
     if (!e) throw new Error('лодка не встала (сервер её не поставил)');
     if (e) this.log(`поставил лодку на ${spot.position.x} ${spot.position.y} ${spot.position.z}`);
     return e || null;
@@ -205,6 +221,10 @@ class Vehicles {
           const i = (v.passengers || []).indexOf(bot.entity); if (i >= 0) v.passengers.splice(i, 1);
           bot.entity.vehicle = null; bot.vehicle = null; bot.emit('dismount', v);
         }
+        // и для всех остальных: список седоков - ровно тот, что прислал сервер. mineflayer вышедшего не снимал, и хозяин
+        // «сидел в лодке» вечно, а место в ней было «занято» (стенд 20.12: вышел на берег - бот остался в лодке)
+        const veh = bot.entities[entityId];
+        if (veh) { for (const e of Object.values(bot.entities)) if (e !== bot.entity && e.vehicle === veh && !passengers.includes(e.id)) e.vehicle = null; veh.passengers = passengers.map((id) => bot.entities[id]).filter(Boolean); for (const e of veh.passengers) e.vehicle = veh; }
       } catch {}
     });
   }
@@ -274,6 +294,8 @@ class Vehicles {
     const b = this.bot, v = b && b.vehicle, R = this._ride;
     if (!b || !v || !R) { this.rideStop(); return; }
     R.n = (R.n || 0) + 1;
+    b.entity.position.set(v.position.x, v.position.y + 0.2, v.position.z);   // тело там же, где лодка: иначе бот считал себя на берегу, где сел
+    if (R.n % 2 && this.ridersTick) this.ridersTick();   // физики тела в седле нет - места других седоков держим отсюда
     const c = (k) => !!b.getControlState(k);
     const ps = v.passengers || [];
     const driver = /boat|raft/.test(v.name || '') && (!ps.length || ps[0] === b.entity);

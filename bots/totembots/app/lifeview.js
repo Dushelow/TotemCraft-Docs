@@ -111,7 +111,7 @@ class LifeView {
     try { skin = (me && me.skinData && me.skinData.url) || ''; } catch {}
     const t = b.time && b.time.timeOfDay;
     const doing = (this.sandbox && this.sandbox.phase === 'at' && this.sandbox.what) || (this.seat && 'сидит рядом') || this.task
-      || (this.mode === 'follow' ? `идёт за ${this.followName}` : this.mode === 'hold' ? 'ждёт на месте' : this.mode === 'life' ? byGender(this, 'занята своим') : 'стоит, смотрит по сторонам');
+      || (this.mode === 'follow' ? `идёт за ${this.followName}` : this.mode === 'hold' ? (this._duty && this._duty.guard ? 'охраняет место' : 'ждёт на месте') : this.mode === 'patrol' ? 'ходит в патруле' : this.mode === 'life' ? byGender(this, 'занята своим') : 'стоит, смотрит по сторонам');
     const A = (this.memory && this.memory.data.affinity) || {};
     const rel = Object.entries(A).map(([n, e]) => ({ n, v: e.v, last: e.last })).sort((a, c) => Math.abs(c.v) - Math.abs(a.v)).slice(0, 8);
     let where = '';

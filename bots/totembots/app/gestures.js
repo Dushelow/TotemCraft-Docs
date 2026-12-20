@@ -80,7 +80,7 @@ class Gestures {
       if (g.armor !== null && armor < g.armor) g.armorOffAt = now;
       if (g.armor !== null && armor > g.armor) g.armorOnAt = now;
       g.armor = armor;
-      g.sitting = !!p.vehicle;
+      g.sitting = !!p.vehicle && !/boat|raft|horse|donkey|mule|camel|^pig$|strider|llama|ghast|minecart/.test(p.vehicle.name || '');   // едет - не «сел отдохнуть» (20.12: хозяин сел в лодку, а бот присел на берегу)
       if (g.sitting && !g.satAt) g.satAt = now; else if (!g.sitting) g.satAt = 0;
       const k = this.readGesture(pl.username, g, p, now) || this.readFollowMe(pl.username, g, p, now);
       if (k) this.onGesture(pl.username, k, p, now);

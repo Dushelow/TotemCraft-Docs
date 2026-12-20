@@ -577,7 +577,7 @@ function meter(ic, val, label) {
 }
 function doingText(s, on) {
   return s.mode === 'follow' ? `идёт за ${s.follow}` : s.mode === 'task' ? `занят: ${s.task}` : s.mode === 'ride' ? 'едет' : s.mode === 'life' ? 'своё: ' + s.task
-    : s.mode === 'hold' ? 'ждёт на месте' : s.mode === 'paused' ? 'пауза' : on ? 'свободен' : '';
+    : s.mode === 'hold' ? 'ждёт на месте' : s.mode === 'patrol' ? 'ходит в патруле' : s.mode === 'paused' ? 'пауза' : on ? 'свободен' : '';
 }
 function botCard(b) {
   const s = b.state || {};
@@ -588,7 +588,7 @@ function botCard(b) {
   const head = `<div class="bothead"><div class="ava">${esc(b.name[0] || '?').toUpperCase()}<span class="dot ${on ? 'ok' : conn ? 'warn pulse' : ''}"></span></div>
     <div class="grow"><div class="nm">${esc(b.name)}</div><div class="sub">${esc(where)}</div></div>${power}<label class="sw" title="${b.pick ? 'Запускается кнопкой «Старт» и при автозапуске' : 'Кнопкой «Старт» не запускается: включить можно в карточке'}"><input type="checkbox" data-pick="${esc(b.name)}" ${b.pick ? 'checked' : ''}><span class="tr"><span class="th"></span></span><span class="sl">Запускать</span></label><button class="quiet icon sm bchev" data-a="toggle" aria-expanded="${b.name === selected}" aria-label="${b.name === selected ? 'Свернуть' : 'Развернуть'}" title="${b.name === selected ? 'Свернуть' : 'Развернуть'}">${icon(b.name === selected ? 'chevron-up' : 'chevron-down', 16)}</button></div>`;
   const stats = on ? `<div class="meters">${meter('heart', s.health, 'здоровье')}${meter('drumstick', s.food, 'еда')}
-    <div class="doing">${icon(s.mode === 'paused' ? 'circle-pause' : s.mode === 'hold' ? 'hand' : s.mode === 'follow' ? 'footprints' : 'activity', 14)}<b>${esc(doingText(s, on))}</b></div></div>` : '';
+    <div class="doing">${icon(s.mode === 'paused' ? 'circle-pause' : s.mode === 'hold' ? 'hand' : s.mode === 'follow' || s.mode === 'patrol' ? 'footprints' : 'activity', 14)}<b>${esc(doingText(s, on))}</b></div></div>` : '';
   // поручение: шаги с отметками - видно, где бот и что не вышло; продолжить и отменить - тут же
   const E = s.errand;
   const errand = E ? `<div class="errand ${E.state}">

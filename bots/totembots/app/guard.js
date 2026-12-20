@@ -44,7 +44,7 @@ class Guard {
 
   attach() {
     const b = this.bot;
-    b.on('physicsTick', () => { this.tick++; if (this.tick % 2 === 0) this.step().catch(() => {}); });
+    b.on('physicsTick', () => { this.tick++; if (this.tick % 2 === 0) this.step().catch((e) => { if (this._stepErr !== e.message) { this._stepErr = e.message; this.tb.log('бой: сбой ' + e.message); } }); });   // сбой не молчит: 20.12 опечатка выключила защиту, и бот стоял под ударами
     b.on('entityHurt', (e) => { if (e === b.entity) this.onHurt(); });
     this.gearTimer = setInterval(() => this.gear().catch(() => {}), 3000);
     b.once('end', () => clearInterval(this.gearTimer));
@@ -137,7 +137,10 @@ class Guard {
       const nearOwner = own && e.position.distanceTo(own.position) < 6;
       // не видно (за стеной, под землёй) и не бьёт, не у хозяина - не гнаться: человек бы о нём не знал, а путь к нему - копать
       if (!angry && !nearOwner && d > 3 && this.tb.seesEntity && !this.tb.seesEntity(e)) continue;
-      if (d > 8 && !nearOwner && !angry) continue;
+      const tb = this.tb, watch = tb._duty && tb.mode === tb._duty.kind && (tb._duty.guard || tb.mode === 'patrol');   // караул: врага встречать, а не ждать
+      if (d > (watch ? 13 : 8) && !nearOwner && !angry) continue;
+      // пост и патруль: за врагом не дальше поводка, иначе моб уводит с места (Sentinel: chase range)
+      if (tb.dutyFar && this.prey !== e.id && tb.dutyFar(e.position) && !(angry && d < 4)) continue;
       // идём за хозяином и он отошёл - драться только с тем, кто бьёт сейчас (5 с) или рядом с хозяином
       if (this.tb.mode === 'follow' && own && own.position.distanceTo(me) > 6 && !nearOwner && !((this.hurtBy.get(e.id) || 0) > Date.now() - 5000) && this.prey !== e.id) continue;
       const score = d - (angry ? 4 : 0) - (nearOwner ? 2 : 0);
@@ -458,7 +461,7 @@ class Guard {
     } catch {} finally { this.tb.eating = false; await this.equipWeapon().catch(() => {}); }
   }
 
-  // после боя вернуться к тому, что делали: идти за хозяином
+  // после боя вернуться к тому, что делали: идти за хозяином, на пост, на маршрут патруля
   resume() {
     const b0 = this.bot;
     if (this.strafing) { this.strafing = false; try { b0.setControlState('left', false); b0.setControlState('right', false); } catch {} }
@@ -466,7 +469,9 @@ class Guard {
     const tb = this.tb, b = this.bot;
     if (tb.mode === 'follow') {
       const own = this.owner();
-      if (own) b.pathfinder.setGoal(new goals.GoalFollow(own, 2.8), true);
+      if (own) b.pathfinder.setGoal(tb.followGoal ? tb.followGoal(own) : new goals.GoalFollow(own, 2.8), true);
+    } else if (tb._duty && tb.mode === tb._duty.kind) {
+      b.pathfinder.setGoal(null); tb.dutyTick();
     } else if (tb.mode === 'idle') {
       b.pathfinder.setGoal(null);
     }

@@ -68,6 +68,7 @@ class TotemBot extends EventEmitter {
 
   start() {
     if (this.bot) return;
+    this.teamJoin();   // свои боты этого приложения (team.js)
     this.manual = false;
     clearTimeout(this.reconnectTimer);
     const { name, host, port } = this.opts;
@@ -248,6 +249,7 @@ class TotemBot extends EventEmitter {
       this.log('на сервере');
       this.event('вход на сервер');
       this.loops();
+      setTimeout(() => { try { if (this.status === 'online') this.dutyRestore(); } catch (e) { this.log('пост не вспомнился: ' + e.message); } }, 3000);
     });
     bot.on('spawn', () => {
       setTimeout(() => { const e = this.errand && this.errand(); if (e && e.state === 'run' && !this._errandBusy) { this.log('продолжаю поручение'); this.errandLoop().catch(() => {}); } }, 12000);
@@ -289,7 +291,12 @@ class TotemBot extends EventEmitter {
         if (this._mechBusy || this._trailBusy || this.mode !== 'follow' || !/^(partial|noPath)$/.test(r.status) || !this._followEnt) return;
         const own = this._followEnt.position, me = bot.entity.position, end = r.path.length ? r.path[r.path.length - 1] : me;
         if (!own || me.distanceTo(own) > 24 || end.distanceTo(own) <= 4) return;
-        if (r.path.length && end.distanceTo(own) < me.distanceTo(own) - 2) return;   // частичный, но ведёт ближе - пусть идёт
+        if (r.path.length && end.distanceTo(own) < me.distanceTo(own) - 2) { this._partAt = 0; return; }   // частичный, но ведёт ближе - пусть идёт
+        // «частичный» - поиск ещё идёт (модуль пути думает по 40 мс за такт), а не «прохода нет». Первый же пустой ответ снимал
+        // цель, механизма рядом не находилось, и бот оставался стоять, пока хозяин не позовёт снова (стенд 20.12: телепорт,
+        // вход в комнату). Судить - когда поиск кончился или полторы секунды не может подойти ближе
+        if (r.status === 'partial') { const n = Date.now(); if (!this._partAt || n - (this._partLast || 0) > 700) this._partAt = n; this._partLast = n; if (n - this._partAt < 1500) return; }
+        this._partAt = 0;
         bot.pathfinder.setGoal(null);
         // сначала механизм у входа (плита в воде, кнопка) - с подходом по дну и нырком; после него снова за хозяином
         // (23.11 у друга: «за мной» через секретный вход - шёл следом руками и всплывал, плиту не нажал)
@@ -407,7 +414,7 @@ class TotemBot extends EventEmitter {
   }
 
   stop() {
-    this.manual = true;
+    this.manual = true; this.teamLeave();
     clearTimeout(this.reconnectTimer);
     this.cancel();
     if (this.bot) this.bot.quit();
@@ -606,6 +613,7 @@ class TotemBot extends EventEmitter {
         const q = b.entity.position, S = (this._steps = this._steps || []), l = S[S.length - 1];
         if (!l || q.distanceTo(l) >= 0.7) { if (l && q.distanceTo(l) > 6) S.length = 0; S.push(q.clone()); if (S.length > 700) S.splice(0, 100); }
       } catch {}
+      try { this.yieldTick(); } catch (e) { if (!this._yErr) { this._yErr = 1; this.log('уступить дорогу: ' + e.message); } }   // escort.js
       this.lookTick();
       if (this.guard) this.guard.combatTick();
       // своё плавание (swim.js); не взялось (суша впереди, нет пути) - старая логика воды и выхода на берег
@@ -669,6 +677,7 @@ class TotemBot extends EventEmitter {
     this.tick('kit', () => this.kitTick());     // быстрый доступ, починка опытом   // запретные и опасные зоны (zones.js)
     this.tick('water', () => this.shoreTick());
     this.tick('companion', () => this.companionTick());
+    this.tick('duty', () => this.dutyTick());   // пост и патруль (duty.js)
     this.tick('lifeview', () => this.lifeTick());   // песочница, жесты, реплики (companion.js)
     // взгляд: на того, за кем идём, иногда по сторонам
     const owner = this.followName ? this.player(this.followName) : null;
@@ -737,9 +746,12 @@ class TotemBot extends EventEmitter {
     // хозяин на дно - бот за ним не поплыл). Как человек: идти туда, где видел последний раз (и под воду), минуту;
     // появился снова - опять следом (новый объект игрока - новая цель).
     if (this.mode === 'follow') {
+      // иду следом, хозяин виден, а цели нет и заняться нечем - не стоять: цель снова (кто бы её ни снял, 20.12)
+      const G = this.guard, idleF = owner && !b.pathfinder.goal && !this._mechBusy && !this._trailBusy && !this.sandbox && !this.seat && !this.busyLook && !this.eating && !b.vehicle && !b.isSleeping && !this._escortBusy && !(G && (G.fighting || G.fleeing));
+      if (!idleF) this._noGoalAt = 0; else if (!this._noGoalAt) this._noGoalAt = Date.now(); else if (Date.now() - this._noGoalAt > 1500) { this._noGoalAt = 0; b.pathfinder.setGoal(this.followGoal(owner), true); }
       if (owner) {
         this.lastSeen = { name: this.followName, pos: owner.position.clone(), at: Date.now(), dim: b.game.dimension };
-        if (this.lostReported || this._followEnt !== owner) { this.lostReported = false; this._seekLast = false; this._followEnt = owner; b.pathfinder.setGoal(this.followGoal(owner), true); }
+        if (this.lostReported || this._followEnt !== owner || this.followRank !== this.formationRank()) { this.lostReported = false; this._seekLast = false; this._followEnt = owner; b.pathfinder.setGoal(this.followGoal(owner), true); }
       } else {
         const L = this.lastSeen;
         // исчез у портала - ушёл в портал: за ним, в тот же портал (24.11: «я в портал зашёл, ты не видел?» - бот бежал
@@ -748,7 +760,11 @@ class TotemBot extends EventEmitter {
           const portal = b.findBlocks({ point: L.pos, matching: (bl) => bl.name === 'nether_portal' || bl.name === 'end_portal', maxDistance: 3, count: 1 })[0];
           if (portal) {
             this._portalChase = true; this.log(`${this.followName} ушёл в портал - иду следом`);
-            this.run([{ act: 'portal', x: portal.x, y: portal.y, z: portal.z }, { act: 'follow', who: this.followName }], 'за хозяином в портал', 'master').catch(() => {}).finally(() => { this._portalChase = false; });
+            this.run([{ act: 'portal', x: portal.x, y: portal.y, z: portal.z }, { act: 'follow', who: this.followName }], 'за хозяином в портал', 'master').catch(() => {}).finally(() => {
+              this._portalChase = false;
+              // портал не взял (сбили с места) - остаться при хозяине: вернётся - снова следом, а не «без дела»
+              if (this.mode === 'idle' && this.bot && this.bot.game && this.bot.game.dimension === L.dim && L.name) { this.mode = 'follow'; this.followName = L.name; this.lostReported = false; this._followEnt = null; }
+            });
             return;
           }
         }
@@ -2917,6 +2933,7 @@ class TotemBot extends EventEmitter {
 
   follow(name) {
     const e = this.player(name);
+    this.dutyDrop();   // «за мной» снимает пост и патруль
     this.cancel();
     const L = this.lastSeen;
     if (!e && !(L && L.name === name && Date.now() - L.at < 60000 && (!L.dim || L.dim === this.bot.game.dimension))) return `не вижу ${name} рядом (жду здесь)`;
@@ -2944,7 +2961,8 @@ class TotemBot extends EventEmitter {
   /** Как близко идти следом (блоков): настройка бота «Поведение», меняется и словами («ближе», «подальше»). */
   // удобная дистанция (presence.js): теснее в доме, пещере и опасности, свободнее на просторе и когда хозяин бежит; не ближе 1,6
   // цель «за хозяином» с гистерезисом (motion.js): стоит рядом - не трогается от каждого его шага (05.12: «дёргается как робот»)
-  followGoal(e) { return new GoalFollowCalm(e, this.followDist(), this.bot); }
+  // несколько ботов за одним хозяином - строй (team.js): каждый следующий на 1,2 бл. дальше и со своей стороны, а не в одной точке
+  followGoal(e) { const r = this.followRank = this.formationRank(); const g = new GoalFollowCalm(e, this.followDist() + r * 1.2, this.bot); g.side = this.formationSize() < 2 ? 0 : r % 2 ? -1 : 1; return g; }
   followDist() { const d = +this.opts.followDist || 3; const k = this.comfortShift ? this.comfortShift() : 0; return Math.max(1.6, d + k + rnd(-0.3, 0.3)); }
   setFollowDist(d) {
     this.opts.followDist = Math.max(1.5, Math.min(12, +d || 3));
@@ -2991,14 +3009,18 @@ class TotemBot extends EventEmitter {
     sides.sort((p1, p2) => p1.distanceTo(me0) - p2.distanceTo(me0));
     const front = sides[0] || null;
     this.log(`к порталу ${target.x} ${target.y} ${target.z}: встаю перед ним ${front ? front.x + ' ' + front.y + ' ' + front.z : '(места перед ним не вижу)'}`);
-    if (front) await this.goto(new goals.GoalBlock(front.x, front.y, front.z), tok, 90000);
-    else await this.goto(new goals.GoalNear(target.x, target.y, target.z, 2), tok, 90000);
+    const toFront = async (ms) => { if (front) await this.goto(new goals.GoalBlock(front.x, front.y, front.z), tok, ms); else await this.goto(new goals.GoalNear(target.x, target.y, target.z, 2), tok, ms); };
+    await toFront(90000);
     const inside = () => { const at = b.blockAt(b.entity.position); return at && at.name === 'nether_portal'; };
     // только что вышел из этого портала (стоит в нём) - сервер не перенесёт снова, пока не выйдешь: шаг наружу и пауза
     if (inside() || Date.now() - (this.arrivedAt || 0) < 5000) {
       if (front) { try { await this.goto(new goals.GoalBlock(front.x, front.y, front.z), tok, 10000); } catch (e) { if (e instanceof Cancelled) throw e; } }
       await sleep(2500);
     }
+    // портал переносит через 4 с стояния внутри. Вытолкнули (удар, моб, игрок) - встать снова, до трёх раз, а не ждать снаружи
+    // 15 с впустую (стенд 20.12: удар у портала - «портал не сработал», хозяин ушёл один)
+    for (let go = 0; go < 4 && b.game.dimension === from; go++) {
+    if (go) { this.log('вытолкнули из портала - встаю снова'); try { await toFront(10000); } catch (e) { if (e instanceof Cancelled) throw e; } }
     try { await this.goto(new goals.GoalBlock(target.x, target.y, target.z), tok, 8000); } catch (e) { if (e instanceof Cancelled) throw e; try { b.pathfinder.setGoal(null); } catch {} }
     this.busyLook = true;
     try {
@@ -3012,8 +3034,9 @@ class TotemBot extends EventEmitter {
         b.clearControlStates();
         await sleep(700);
       }
-      for (let i = 0; i < 30 && b.game.dimension === from; i++) { await sleep(500); this.check(tok); }
+      for (let i = 0, out = 0; i < 30 && b.game.dimension === from; i++) { await sleep(500); this.check(tok); out = inside() ? 0 : out + 1; if (out >= 2 && go < 3) break; }
     } finally { b.clearControlStates(); this.busyLook = false; }
+    }
     if (b.game.dimension === from) throw new Error('портал не сработал');
     await sleep(2000);
     return `прошёл портал, теперь ${this.dimName()}`;
@@ -3033,10 +3056,10 @@ class TotemBot extends EventEmitter {
     let got = 0;
     for (let round = 0; round < 40; round++) {
       this.check(tok);
-      const items = Object.values(b.entities).filter((e) => e.name === 'item' && e.isValid && e.position.distanceTo(center) <= r)
+      const items = Object.values(b.entities).filter((e) => e.name === 'item' && e.isValid && !this.takenThing(e.id) && e.position.distanceTo(center) <= r)
         .sort((x, y) => x.position.distanceTo(b.entity.position) - y.position.distanceTo(b.entity.position));
       if (!items.length) break;
-      const it = items[0];
+      const it = items[0]; this.claimThing(it.id, 12000);   // к одной вещи двое не бегут (team.js)
       try {
         if (!pickReach(it.position).isEnd(b.entity.position.floored())) await this.goto(pickReach(it.position), tok, 12000);
       } catch (e) { if (e instanceof Cancelled) throw e; }
@@ -3126,11 +3149,11 @@ class TotemBot extends EventEmitter {
       this.check(tok);
       const skip = (this._cropSkip = this._cropSkip || new Map());
       const pos = b.findBlocks({ matching: ids, maxDistance: r, count: 200 })
-        .map((p) => b.blockAt(p)).filter((bl) => bl && CROPS[bl.name] && ready(bl) && !(Date.now() - (skip.get(bl.position.toString()) || 0) < 10 * 60000))
+        .map((p) => b.blockAt(p)).filter((bl) => bl && CROPS[bl.name] && ready(bl) && !this.takenThing(bl.position) && !(Date.now() - (skip.get(bl.position.toString()) || 0) < 10 * 60000))
         .sort((x, y) => x.position.distanceTo(b.entity.position) - y.position.distanceTo(b.entity.position))[0];
       if (!pos) break;
       const [, seed] = CROPS[pos.name];
-      const p = pos.position;
+      const p = pos.position; this.claimThing(p);
       // не дойти (за забором, на крыше, чужой огород за стеной) - эту грядку пропустить на 10 мин, собирать другие
       // (23.11: «No path to the goal!» на одной грядке валил весь квест, и хозяину в личку уходила английская ошибка)
       try { await this.goto(new goals.GoalNear(p.x, p.y, p.z, 2), tok, 30000); }
@@ -3491,7 +3514,7 @@ class TotemBot extends EventEmitter {
       const boat = o && (o.vehicle || Object.values(this.bot.entities).some((e) => /boat|raft/.test(e.name || '') && e.position.distanceTo(o.position) < 3));
       plain[0] = boat ? { act: 'mount', who: plain[0].who } : { act: 'sit' };
     }
-    if (plain.length === 1 && plain[0].act === 'stop') { this.cancel(); return 'остановился'; }
+    if (plain.length === 1 && plain[0].act === 'stop') { this.dutyDrop(); this.cancel(); return 'остановился'; }
     // жест и «встать» - не дело: текущее не прерывают
     if (plain.length && plain.every((a) => a.act === 'zone')) return plain.map((a) => this.zoneAct(a)).join('; ');   // зона - не дело, текущее не прерывает
     if (plain.length === 1 && plain[0].act === 'quiet') { this.opts.quiet = plain[0].on !== false; if (this.onQuiet) this.onQuiet(this.opts.quiet); return this.opts.quiet ? 'тихий режим: в чат не пишу' : 'снова могу говорить в чат'; }
@@ -3501,6 +3524,15 @@ class TotemBot extends EventEmitter {
     // бой тоже: «атакуй» посреди похода - убить и снова за хозяином (29.11 23:38: убил скелета и встал, «иди сюда, че встал»)
     // сундуки рядом тоже (05.12 akirei: «возьми из сундуков» не вышло - бот бросил слежку, гулял и убегал от зомби в 13 бл.)
     const LIGHT = new Set(['combat', 'attack', 'come', 'signs', 'followDist', 'look', 'plan', 'craftable', 'lesson', 'remember', 'forget', 'equip', 'eat', 'cmd', 'wait', 'toss', 'discardAll', 'findSpot', 'craft', 'pickup', 'sleep', 'mount', 'dismount', 'give', 'take', 'put', 'undoPut', 'use', 'sortChests']);
+    // пост и патруль (duty.js): короткое дело их не снимает - сделал и назад; другое дело снимает только тот, кто главнее или
+    // равен поставившему (сам себе мозг с поста не уходит, 20.12)
+    if (plain.every((a) => a.act === 'patrolMark')) return plain.map((a) => this.dutyMark(a)).join('; ');   // отметка - не дело
+    if (this._duty && !plain.every((a) => LIGHT.has(a.act) && !/^(come|mount|findSpot)$/.test(a.act))) {
+      if (({ master: 3, player: 2, self: 1, life: 0 }[source] ?? 2) < this._duty.rank) return this._duty.kind === 'hold' ? 'мне велено ждать здесь - с места не ухожу' : 'мне велено патрулировать - маршрут не бросаю';
+      if (!/^(hold|patrol)$/.test(plain[0].act)) this.dutyDrop();
+    }
+    // дело, которое вдвоём не делают, уже делает другой бот (team.js)
+    { const who = this.soloBusy(plain); if (who) return `этим уже занят бот ${who} - не мешаю`; }
     const resume = this.mode === 'follow' && plain.every((a) => LIGHT.has(a.act)) ? this.followName : '';
     // то же дело уже идёт (мозг на каждый итог и реплику отвечает той же цепочкой) - не начинать заново
     // (22.11: «собери урожай и поторгуйся» - каждый новый ответ отменял прежний, «задание отменено» снова будило
@@ -3658,7 +3690,9 @@ class TotemBot extends EventEmitter {
           case 'cmd': r = await this.serverCommand(a); break;
           case 'attack': r = await this.attackMob(a, tok); break;
           case 'sleep': r = await this.goSleep(tok); break;
-          case 'hold': this.cancel(); this.mode = 'hold'; return done.concat('стою на месте и жду').join('; ');
+          case 'hold': return done.concat(await this.dutyHold(a)).join('; ');   // пост: держится, возвращается, переживает перезаход (duty.js)
+          case 'patrol': return done.concat(await this.dutyPatrol(a)).join('; ');
+          case 'patrolMark': r = this.dutyMark(a); break;
           case 'combat': { const m = { defend: 'defend', flee: 'flee', off: 'off', защищать: 'defend', убегать: 'flee', нет: 'off' }[String(a.mode || '').toLowerCase()]; if (!m || !this.guard) throw new Error('режим боя: defend, flee или off'); this.guard.mode = m; this.opts.combat = m; if (this.onCombat) this.onCombat(m); r = 'режим боя: ' + { defend: 'защищаю', flee: 'убегаю к хозяину', off: 'мобов не трогаю' }[m]; break; }
           case 'signs': r = this.readSigns(); break;
           case 'use': r = await require('./objects').use(this, a, tok); break;
@@ -3715,7 +3749,7 @@ class TotemBot extends EventEmitter {
           case 'build': r = await this.skills.build(a, tok); break;
           case 'look': r = 'посмотрел'; break;
           case 'follow': done.push(this.follow(a.who)); return done.join('; ');
-          case 'stop': this.cancel(); return done.concat('остановился').join('; ');
+          case 'stop': this.dutyDrop(); this.cancel(); return done.concat('остановился').join('; ');
           default: r = `не знаю действие ${a.act}`;
         }
         // проверка итога: что реально изменилось в инвентаре (мозг видит правду, а не «вроде положила»)
@@ -3742,7 +3776,7 @@ class TotemBot extends EventEmitter {
 }
 
 // методы из отдельных модулей (разбивка bot.js): транспорт, дом
-for (const M of [require('./scene').Scene, require('./sphere').Sphere, require('./pose').Pose, require('./vehicles').Vehicles, require('./house').House, require('./perception').Perception, require('./water').Water, require('./containers').Containers, require('./errand').Errands, require('./goals').Goals, require('./atlas').Atlas, require('./trade').Trade, require('./hearing').Hearing, require('./senses').Senses, require('./marks').Marks, require('./health').Health, require('./portals').Portals, require('./steer').Steer, require('./obtain').Obtain, require('./companion').Companion, require('./gestures').Gestures, require('./presence').Presence, require('./lifeview').LifeView, require('./placesense').PlaceSense, require('./mood').Mood, require('./zones').Zones, require('./chores').Chores, require('./stroll').Stroll, require('./loadout').Loadout, require('./features').Features, require('./navgraph').NavGraph, require('./survey').Survey, require('./mechanics').Mechanics, require('./storage').Storage]) {
+for (const M of [require('./scene').Scene, require('./sphere').Sphere, require('./pose').Pose, require('./vehicles').Vehicles, require('./house').House, require('./perception').Perception, require('./water').Water, require('./containers').Containers, require('./errand').Errands, require('./goals').Goals, require('./atlas').Atlas, require('./trade').Trade, require('./hearing').Hearing, require('./senses').Senses, require('./marks').Marks, require('./health').Health, require('./portals').Portals, require('./steer').Steer, require('./obtain').Obtain, require('./companion').Companion, require('./gestures').Gestures, require('./presence').Presence, require('./lifeview').LifeView, require('./placesense').PlaceSense, require('./mood').Mood, require('./zones').Zones, require('./chores').Chores, require('./stroll').Stroll, require('./loadout').Loadout, require('./features').Features, require('./navgraph').NavGraph, require('./survey').Survey, require('./mechanics').Mechanics, require('./storage').Storage, require('./team').Team, require('./duty').Duty, require('./escort').Escort]) {
   for (const k of Object.getOwnPropertyNames(M.prototype)) if (k !== 'constructor') Object.defineProperty(TotemBot.prototype, k, Object.getOwnPropertyDescriptor(M.prototype, k));
 }
 

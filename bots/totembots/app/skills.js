@@ -93,6 +93,11 @@ class Skills {
 
   /** Добыть count блоков такого вида поблизости (дерево - целиком снизу вверх). */
   async gather(a, tok) {
+    // одну просьбу на двоих боты делят: добытое считается вместе (team.js)
+    const J = this.tb.sharedJob(`gather|${a.block || a.item}|${a.count || 8}`, Math.max(1, Math.min(64, +a.count || 8)));
+    try { return await this.gatherJob(a, tok, J); } finally { J.end(); }
+  }
+  async gatherJob(a, tok, J) {
     const b = this.b, tb = this.tb;
     let q = String(a.block || a.item || '').toLowerCase().replace(/^minecraft:/, '');
     // просят то, что выпадает, а не блок в мире: булыжник - это камень, сланцевый булыжник - глубинный сланец
@@ -107,7 +112,8 @@ class Skills {
     // в инвентаре +4). Сломал нужное, а в руках меньше - подобрать шире; не хватает - рубить дальше
     const invN = () => b.inventory.items().filter((it) => ids.some((id) => b.registry.blocks[id].name === it.name || (b.registry.blocks[id].drops || []).includes(it.type))).reduce((s, it) => s + it.count, 0);
     const base = invN(), gain = () => invN() - base;
-    for (let round = 0; gain() < want && round < want * 3; round++) {
+    const need = () => { J.add(gain()); return J.left() > 0; };
+    for (let round = 0; need() && round < want * 3; round++) {
       tb.check(tok);
       if (got >= want) {
         await tb.pickup({ radius: 10 }, tok).catch((e) => { if (tb.isCancel(e)) throw e; });
@@ -115,7 +121,7 @@ class Skills {
       }
       const me = b.entity.position;
       const cands = b.findBlocks({ matching: ids, maxDistance: radius, count: 60 })
-        .filter((p) => !skipped.has(p.toString()))
+        .filter((p) => !skipped.has(p.toString()) && !tb.takenThing(p))   // за этот блок взялся другой бот
         // не под своими ногами (так копают ямы), руду - ближнюю, остальное (песок, гравий, земля) - сверху, слой за слоем:
         // 29.11 хозяин: «аккуратно слой за слоем, не оставляй дырок»; бот начал с блока под собой
         .filter((p) => !(Math.abs(p.x + 0.5 - me.x) < 0.9 && Math.abs(p.z + 0.5 - me.z) < 0.9 && p.y < me.y))
@@ -128,14 +134,18 @@ class Skills {
         const fakeable = /_ore$|ancient_debris|chest/.test(k.name);   // анти-иксрей подделывает руду и сундуки, не камень
         const why = !open && fakeable ? 'закрыт со всех сторон (может быть подделкой анти-иксрея)' : this.whyNot(k);
         if (why) { skipped.add(p.toString()); lastWhy = why; continue; }
+        if (!tb.claimThing(p)) continue;
         target = k; break;
       }
       if (!target) { if (got && gain() < got) await tb.pickup({ radius: 10 }, tok).catch((e) => { if (tb.isCancel(e)) throw e; }); break; }
       try { await this.digOne(target, tok); got++; }
       catch (e) { if (tb.isCancel(e)) throw e; skipped.add(target.position.toString()); lastWhy = e.message; }
     }
+    J.add(gain());
+    if (!got && J.mates()) return `${q} добыли другие боты: вместе ${J.total()} из ${want}`;
     if (!got) throw new Error(`не добыл ${q}${lastWhy ? ': ' + lastWhy : ' - рядом нет'}${/log|wood/.test(q) ? '. Рядом только брёвна построек - уйди от построек (!wander) и найди дерево с листвой (!find(oak_log))' : ''}`);
     const g = gain();
+    if (J.mates()) return `добыл ${q}: ${g}, вместе с другими ботами ${J.total()} из ${want}`;
     return `добыл ${q}: ${g}${g < want ? ' из ' + want + (lastWhy ? ' (дальше: ' + lastWhy + ')' : '') : ''}${g < got ? ` (сломал ${got}, не всё подобрал)` : ''}`;
   }
 
@@ -580,9 +590,9 @@ class Skills {
       tb.check(tok);
       const me = b.entity.position;
       const all = Object.values(b.entities).filter((e) => (e.name || '') === kind && e.position.distanceTo(me) < 40);
-      const t = all.filter((e) => this.wild(e)).sort((x, y) => x.position.distanceTo(me) - y.position.distanceTo(me))[0];
+      const t = all.filter((e) => this.wild(e) && !tb.takenThing(e.id)).sort((x, y) => x.position.distanceTo(me) - y.position.distanceTo(me))[0];
       if (!t) { refused = all.length; break; }
-      tb.guard.prey = t.id;
+      tb.guard.prey = t.id; tb.claimThing(t.id, 50000);
       const until = Date.now() + 45000;
       try {
         while (t.isValid && Date.now() < until) {

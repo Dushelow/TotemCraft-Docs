@@ -54,73 +54,16 @@ class Presence {
   presenceTick(owner, now) {
     const b = this.bot, P = (this.pres = this.pres || { place: '', armor: '', helpAt: 0 });
     this.stealthTick(owner);
-    this.spaceTick(owner, now);
+    if (this.settleTick) this.settleTick(owner, now);   // не стоять в дверях и вплотную (escort.js)
+    if (this.escortTick) this.escortTick(owner, now);   // с хозяином в лодке и верхом
+    if (this.warnTick) this.warnTick(owner, now);   // враг у хозяина за спиной
     this.helpTick(owner, now, P);
     this.placeTick(owner, now, P);
-    this.formationTick(owner, now);
     this.comfortTick(owner, now);
     this.ownerEventsTick(owner, now, P);
     this.socialTick(owner, now, P);
     if (this.pose && (this.mode !== 'idle' || owner || (this.threat && this.threat().level !== 'спокойно') || now > this.pose.until)) this.poseEnd();
     void b;
-  }
-
-  /**
-   * Строй (как спутники в RPG и Элли): идти не впереди хозяина и не на линии его взгляда, а сзади-сбоку. Если бот
-   * оказался впереди него по ходу (мешает смотреть, лезет под стрелы) - отойти за плечо.
-   */
-  formationTick(owner, now) {
-    const b = this.bot;
-    if (!owner || this.mode !== 'follow' || this.sandbox || this.seat || now - (this.formAt || 0) < 700) return;
-    const v = owner.velocity || { x: 0, z: 0 }, sp = Math.hypot(v.x, v.z);
-    if (sp < 0.08) { if (this.post) { this.post = null; try { b.pathfinder.setGoal(this.followGoal(owner), true); } catch {} } return; }   // хозяин стоит - обычное следование и занятия
-    this.formAt = now;
-    const post = this.pickPost(owner, v, sp);
-    if (!post) { if (this.post) { this.post = null; try { b.pathfinder.setGoal(this.followGoal(owner), true); } catch {} } return; }   // поста нет (тесно) - просто следом
-    // гистерезис: менять пост, только если новый заметно лучше или старый стал плох (иначе бот мечется)
-    if (this.post && this.post.ok && post.score < this.post.score + 1.5 && now - this.post.at < 4000) {
-      const P = this.post; P.x += post.dx; P.z += post.dz;   // пост едет вместе с хозяином
-    } else this.post = { ...post, at: now, ok: true };
-    const P = this.post;
-    try { b.pathfinder.setGoal(new goals.GoalNear(P.x, P.y, P.z, 1)); } catch {}
-  }
-
-  /**
-   * Пост для следования (как у напарников в Uncharted 4 и The Last of Us): веер мест вокруг хозяина, каждое проходит
-   * три проверки прохода - от хозяина до места, от места до точки впереди по ходу, от неё обратно к хозяину (так
-   * пост не за стеной и не за обрывом). Очки: сзади-сбоку лучше, чем впереди; ближе к нынешнему месту бота лучше
-   * (меньше бегать); на удобной дистанции. Возвращает { x, y, z, score, dx, dz } или null.
-   */
-  pickPost(owner, v, sp) {
-    const b = this.bot, o = owner.position, me = b.entity.position;
-    const fx = v.x / sp, fz = v.z / sp, R = Math.max(2, this.followDist ? this.followDist() : 3);
-    const ahead = { x: o.x + fx * 4, z: o.z + fz * 4 };
-    const clear = (x0, z0, x1, z1, y) => {   // прямой проход по клеткам: везде можно стоять (на 1 бл. вверх-вниз)
-      const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.7);
-      let yy = y;
-      for (let i = 1; i <= n; i++) {
-        const x = Math.floor(x0 + (x1 - x0) * i / n), z = Math.floor(z0 + (z1 - z0) * i / n);
-        let okk = false;
-        for (const dy of [0, 1, -1]) if (this.standOk && this.standOk(x, yy + dy, z)) { yy += dy; okk = true; break; }
-        if (!okk) return null;
-      }
-      return yy;
-    };
-    let best = null;
-    for (let i = 0; i < 12; i++) {
-      const ang = Math.PI * (0.55 + i / 11 * 0.9);   // от «сбоку» через «сзади» к другому боку (без переднего сектора)
-      const ca = Math.cos(ang), sa = Math.sin(ang);
-      const dx = fx * ca - fz * sa, dz = fz * ca + fx * sa;
-      const px = o.x + dx * R, pz = o.z + dz * R, y0 = Math.floor(o.y + 0.01);
-      const y1 = clear(o.x, o.z, px, pz, y0); if (y1 === null) continue;
-      if (clear(px, pz, ahead.x, ahead.z, y1) === null) continue;
-      if (clear(ahead.x, ahead.z, o.x, o.z, y1) === null) continue;
-      if (this.harmlessSpot && !this.harmlessSpot(Math.floor(px), y1, Math.floor(pz))) continue;
-      const behind = -(dx * fx + dz * fz);   // 1 - прямо сзади, 0 - сбоку
-      const score = behind * 2 + (1 - Math.min(1, Math.hypot(px - me.x, pz - me.z) / 8)) * 2;
-      if (!best || score > best.score) best = { x: Math.floor(px) + 0.5, y: y1, z: Math.floor(pz) + 0.5, score, dx: fx * sp * 14, dz: fz * sp * 14 };
-    }
-    return best;
   }
 
   /**
@@ -225,23 +168,6 @@ class Presence {
       && (this.owCrouchAt || (this.owCrouchAt = Date.now())) && Date.now() - this.owCrouchAt > 1200);
     if (!(owner && owner.crouching)) this.owCrouchAt = 0;
     if (want !== !!this.sneaking) { this.sneaking = want; try { b.setControlState('sneak', want); } catch {} if (want) this.log('хозяин крадётся - крадусь следом'); }
-  }
-
-  /** Хозяин вплотную идёт прямо на бота - шаг в сторону (не стоять в проходе). */
-  spaceTick(owner, now) {
-    const b = this.bot;
-    if (!owner || this.mode !== 'follow' || this.seat || b.pathfinder.isMoving() || now - (this.stepAsideAt || 0) < 3000) return;
-    const d = owner.position.distanceTo(b.entity.position);
-    if (d > 1.6 || !this.facing) return;
-    const v = owner.velocity || { x: 0, z: 0 }, sp = Math.hypot(v.x, v.z);
-    if (sp < 0.05 || this.facing(owner, b.entity.position) < 0.7) return;
-    this.stepAsideAt = now;
-    // вбок от его пути: перпендикуляр к направлению взгляда
-    const fx = -Math.sin(owner.yaw), fz = -Math.cos(owner.yaw), me = b.entity.position;
-    for (const s of [1, -1]) {
-      const x = Math.floor(me.x + -fz * s * 2), z = Math.floor(me.z + fx * s * 2);
-      for (const dy of [0, 1, -1]) if (this.standOk && this.standOk(x, Math.floor(me.y) + dy, z)) { try { b.pathfinder.setGoal(new goals.GoalBlock(x, Math.floor(me.y) + dy, z)); } catch {} setTimeout(() => { try { if (this.mode === 'follow' && owner.isValid !== false) b.pathfinder.setGoal(this.followGoal(owner), true); } catch {} }, 1500); return; }
-    }
   }
 
   /** У хозяина мало здоровья, у бота есть еда - бросить ему (раз в 90 с). */
