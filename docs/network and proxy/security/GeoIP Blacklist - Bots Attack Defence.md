@@ -11,13 +11,12 @@
 ## 1. Инструкция для ОСНОВНОГО сервера (Hetzner)
 
 ```bash
-# 1. Установка пакетов
+# 1. Установка пакетов (без iptables-persistent: он удаляет ufw, а ufw удаляет его)
 sudo apt update
 sudo apt install -y \
     xtables-addons-common xtables-addons-dkms \
     linux-headers-$(uname -r) \
-    perl libtext-csv-xs-perl curl unzip plocate \
-    iptables-persistent
+    perl libtext-csv-xs-perl curl unzip plocate
 
 # 2. Скачивание и сборка GeoIP-базы
 sudo mkdir -p /usr/share/xt_geoip
@@ -29,18 +28,53 @@ sudo mv dbip-country-lite-2026-04.csv dbip-country-lite.csv
 
 sudo /usr/libexec/xtables-addons/xt_geoip_build -D /usr/share/xt_geoip dbip-country-lite.csv
 
-# 3. Добавление правил Blacklist
-sudo iptables -I INPUT -p tcp --dport 20098 -m geoip --src-cc CN,BD,KR -j DROP
-sudo iptables -I INPUT -p udp --dport 19132 -m geoip --src-cc CN,BD,KR -j DROP
-sudo iptables -I INPUT -p udp --dport 60606 -m geoip --src-cc CN,BD,KR -j DROP
+# 3. Правила и автозапуск: служба totemcraft-geoblock (текст ниже)
+sudo systemctl daemon-reload
+sudo systemctl enable --now totemcraft-geoblock
 
-# 4. Сохранение правил
-sudo netfilter-persistent save
-sudo ufw reload
-
-# 5. Проверка
-sudo iptables -vnL | grep -E "geoip|DROP|20098|19132|60606"
+# 4. Проверка: должно быть 3 правила
+sudo iptables -S INPUT | grep geoip
 ```
+
+`/usr/local/sbin/totemcraft-geoblock` (права 755):
+
+```sh
+#!/bin/sh
+CC=CN,BD,KR
+rule() { iptables "$1" INPUT -p "$2" --dport "$3" -m geoip --src-cc $CC -j DROP; }
+rc=0
+for r in "tcp 20098" "udp 19132" "udp 60606"; do
+  set -- "$1" $r
+  case "$1" in
+    start) rule -C $2 $3 2>/dev/null || rule -I $2 $3 || rc=1 ;;
+    stop)  while rule -C $2 $3 2>/dev/null; do rule -D $2 $3; done ;;
+    *) echo "start|stop"; exit 2 ;;
+  esac
+done
+exit $rc
+```
+
+`/etc/systemd/system/totemcraft-geoblock.service`:
+
+```ini
+[Unit]
+Description=TotemCraft GeoIP block (CN, BD, KR) on game ports
+After=ufw.service network-pre.target
+Wants=ufw.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/totemcraft-geoblock start
+ExecStop=/usr/local/sbin/totemcraft-geoblock stop
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Временно выключить: `sudo systemctl stop totemcraft-geoblock`.
+
+**История.** 22.04.2026 правила сохранили через `iptables-persistent`. Его установка удалила `ufw`, а повторная установка `ufw` удалила `iptables-persistent`, поэтому восстанавливать правила после перезагрузки стало некому. 20.12.2026 правила вернули службой. Правила только для IPv4.
 
 ---
 
@@ -115,7 +149,7 @@ sudo iptables -Z INPUT
 
 ## 4. Обновление GeoIP-базы (рекомендуется раз в месяц)
 
-Повторите только **Шаг 2** и **Шаг 4** соответствующей инструкции (основной сервер или RU Proxy).
+Повторите **Шаг 2** соответствующей инструкции (основной сервер или RU Proxy).
 
 ```bash
 cd /usr/share/xt_geoip
@@ -126,7 +160,7 @@ sudo mv dbip-country-lite-2026-04.csv dbip-country-lite.csv
 sudo /usr/libexec/xtables-addons/xt_geoip_build -D /usr/share/xt_geoip dbip-country-lite.csv
 ```
 
-Затем выполните сохранение правил (Шаг 4).
+На RU Proxy затем сохраните правила (Шаг 4). На основном сервере вместо этого выполните `sudo systemctl restart totemcraft-geoblock`.
 
 ---
 
@@ -144,4 +178,4 @@ sudo iptables -I INPUT -p udp --dport 19132 -m limit --limit 10/s --limit-burst 
 sudo iptables -I INPUT -p udp --dport 60606 -m limit --limit 15/s --limit-burst 30 -j ACCEPT
 ```
 
-После добавления не забудьте выполнить сохранение правил (Шаг 4).
+На RU Proxy после добавления сохраните правила (Шаг 4). На основном сервере добавьте их в скрипт `totemcraft-geoblock`, иначе они пропадут после перезагрузки.
