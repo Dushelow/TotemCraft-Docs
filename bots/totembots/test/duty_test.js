@@ -80,6 +80,21 @@ const tick = () => new Promise((r) => setImmediate(r));
   b.entities = { 6: { id: 6, name: 'zombie', position: new Vec3(0.5, 65, 7.5) } }; t.warnTick(own, now); ok('враг сзади - предупредил', /сзади зомби/.test(t.logs.join()), t.logs.join());
   t.logs.length = 0; now += 30000; t.warnTick(own, now); ok('про того же - один раз', !t.logs.length);
 
+  // верхом: в обход стены, вдоль обрыва не падать, перед краем встать (mechanics.js hoofDrive)
+  {
+    b = body((set) => { for (let z = -6; z <= 3; z++) for (let y = 65; y <= 67; y++) set(5, y, z, 'stone'); set(8, 65, 5, 'oak_fence'); }, [0.5, 65, -2.5]); t = mk('A', b);
+    const r = t.hoofRoute(b.entity.position, { x: 10.5, z: -2.5 });
+    ok('верхом к цели за стеной через узкий край - не едет в щель', r.left > 1 || r.pts.every((q) => q.z < 5.6), JSON.stringify(r));
+    const ride = (px, pz, want) => {   // такты езды: руль за want, как b.look
+      const v = { name: 'horse', position: new Vec3(px, 65, pz), yaw: 0, attributes: { 'minecraft:movement_speed': { value: 0.2 } } }; t._ride = {}; b._client = { write() {} }; b.entity.yaw = 0;
+      t._hoof = { pts: [want], i: 0, near: 2.5, lev: t.hoofLevels(), at: 0 }; const tr = [];
+      for (let i = 0; i < 200 && !t._hoof.done; i++) { if (i % 3 === 0 && t._hoof.want !== undefined) b.entity.yaw = t._hoof.want; t.horseTick(v, () => false); tr.push(v.position.clone()); }
+      t._hoof = null; return { p: v.position, tr };
+    };
+    b = body(); t = mk('A', b); let q = ride(-4.5, 0.5, { x: 9.5, z: 0.5 }); ok('верхом до точки, руль раз в 150 мс', Math.abs(q.p.x - 9.5) < 2.6 && q.p.y === 65, JSON.stringify(q.p));
+    q = ride(0.5, 0.5, { x: 30.5, z: 0.5 }); ok('точка за обрывом - встала на краю', q.p.y === 65 && q.p.x < 13.2 && q.p.x > 9, JSON.stringify(q.p));
+  }
+
   // команда
   const A = mk('A', body()), B = mk('B', body()); A.teamJoin(); B.teamJoin(); A.mode = B.mode = 'follow'; A.followName = B.followName = 'V';
   ok('строй: у каждого своё место', A.formationRank() === 0 && B.formationRank() === 1 && A.formationSize() === 2);

@@ -173,12 +173,15 @@ F.horse = async () => {
   if (await until(() => O.bot.vehicle, 4000) === null) return { bad: ['хозяин не сел'], info: '', skip: true };
   if (own) await until(() => A.bot.vehicle, 9000);
   const rode = !!A.bot.vehicle, g = gap();
+  // стена поперёк дороги: объехать верхом
+  const wx = ri(785, 812), wall = rnd() < 0.5; fill(780, Y, -652, 816, Y + 2, -637, 'air'); if (wall) { fill(wx, Y, -649, wx, Y + 2, -639, BR); note(`ПОМЕХА стена ${wx} -649..-639`); await sleep(400); }
   const d = await Promise.race([O.run([{ act: 'drive', x: ri(825, 838) + 0.5, z: ri(-650, -640) + 0.5 }], 'ехать', 'master').catch((e) => e.message), sleep(40000).then(() => 'долго')]); note('[хозяин] ' + String(d).slice(0, 120));
   const t1 = await until(() => dist() < 8, 20000); if (t1 === null) bad.push(`не догнал: ${dist().toFixed(1)}`);
+  if (wall) fill(wx, Y, -649, wx, Y + 2, -639, 'air');
   if (own && !rode) bad.push('не сел на свою лошадь');
   await O.run([{ act: 'dismount' }], 'слезть', 'master').catch(() => {}); O.mode = 'hold';
   const t = await until(() => !A.bot.vehicle && dist() < 6.5, 20000); if (t === null) bad.push(`не рядом: ${dist().toFixed(1)}, ${A.bot.vehicle ? 'сидит' : 'пешком'}`);
-  return { bad, info: `${rode ? 'на своей лошади' : 'пешком'}, разрыв до ${g.far.toFixed(1)}` };
+  return { bad, info: `${rode ? 'на своей лошади' : 'пешком'}${wall ? ', стена' : ''}, разрыв до ${g.far.toFixed(1)}` };
 };
 F.portal = async () => {
   const bad = [];
@@ -283,7 +286,7 @@ F.work = async () => {
 
 (async () => {
   if (!F[FN]) { console.log('функции: ' + Object.keys(F).join(', ')); process.exit(1); }
-  const VF = '/data/plugins/Vulcan/violations.txt', vn = () => { try { return Number(execSync(`docker exec tc-up sh -c "grep -c 'TbAlex\\|TbBoris' ${VF}; true"`).toString().trim()) || 0; } catch { return 0; } };
+  const VF = '/data/plugins/Vulcan/violations.txt', vn = () => { try { return Number(execSync(`docker exec tc-up sh -c "grep -c 'TbAlex\\|TbBoris\\|TbOwner.*Entity' ${VF}; true"`).toString().trim()) || 0; } catch { return 0; } };
   const FIGHT = /^(hold|patrol)$/.test(FN);
   rcon('time set day'); rcon('weather clear 99999'); rcon(FIGHT ? 'difficulty easy' : 'difficulty peaceful');
   build();

@@ -112,12 +112,17 @@ class Skills {
     // в инвентаре +4). Сломал нужное, а в руках меньше - подобрать шире; не хватает - рубить дальше
     const invN = () => b.inventory.items().filter((it) => ids.some((id) => b.registry.blocks[id].name === it.name || (b.registry.blocks[id].drops || []).includes(it.type))).reduce((s, it) => s + it.count, 0);
     const base = invN(), gain = () => invN() - base;
-    const need = () => { J.add(gain()); return J.left() > 0; };
+    const need = () => { J.add(gain(), got); return J.left() > 0; };
+    let waits = 0;
     for (let round = 0; need() && round < want * 3; round++) {
       tb.check(tok);
-      if (got >= want) {
-        await tb.pickup({ radius: 10 }, tok).catch((e) => { if (tb.isCancel(e)) throw e; });
-        if (gain() >= want || gain() === 0) break;   // ничего не выпадает (нет нужного инструмента) - не ломать зря
+      if (J.soon() <= 0) {   // сломано достаточно: подобрать своё, потом дать другим подобрать их
+        if (gain() < got) {
+          await tb.pickup({ radius: 10 }, tok).catch((e) => { if (tb.isCancel(e)) throw e; });
+          if (gain() === 0 && !J.mates()) break;   // ничего не выпадает (нет нужного инструмента) - не ломать зря
+          got = Math.min(got, gain());
+        } else if (waits < 40) { waits++; round--; await sleep(250); }
+        if (!need()) break; if (J.soon() <= 0) { if (waits >= 40) break; continue; }
       }
       const me = b.entity.position;
       const cands = b.findBlocks({ matching: ids, maxDistance: radius, count: 60 })
@@ -138,6 +143,7 @@ class Skills {
         target = k; break;
       }
       if (!target) { if (got && gain() < got) await tb.pickup({ radius: 10 }, tok).catch((e) => { if (tb.isCancel(e)) throw e; }); break; }
+      J.add(gain(), got + 1);   // этот блок уже считается: второй бот не возьмётся за лишний
       try { await this.digOne(target, tok); got++; }
       catch (e) { if (tb.isCancel(e)) throw e; skipped.add(target.position.toString()); lastWhy = e.message; }
     }

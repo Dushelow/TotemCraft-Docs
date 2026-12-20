@@ -250,7 +250,7 @@ class Vehicles {
       // 3 с над пузырьковым столбом: сервер шлёт лодке событие 71 (вниз, над магмой) или 72 (вверх, песок душ), и клиент
       // сам толкает свою лодку (AbstractBoat.handleBubbleColumnEffect) - иначе бот видел бы другое, чем сервер (19.12)
       b._client.on('entity_status', (pk) => { const R = this._ride, v = b.vehicle; if (R && v && pk.entityId === v.id && (pk.entityStatus === 71 || pk.entityStatus === 72)) R.evt = pk.entityStatus; });
-      b._client.on('vehicle_move', (pk) => { const R = this._ride, v = b.vehicle; if (!R || !v) return; const q = v.position, S = R.S; R.corr = (R.corr || 0) + 1; this.log(`лодка: сервер вернул на ${pk.x.toFixed(2)} ${pk.y.toFixed(2)} ${pk.z.toFixed(2)}, у нас ${q.x.toFixed(2)} ${q.y.toFixed(2)} ${q.z.toFixed(2)}` + (S ? ` ${S.status} v${Math.hypot(S.vx, S.vz).toFixed(2)} vy${S.vy.toFixed(2)}` : '')); v.position.set(pk.x, pk.y, pk.z); R.own = v.position.clone(); R.vx = R.vz = 0; R.vy = 0; });
+      b._client.on('vehicle_move', (pk) => { const R = this._ride, v = b.vehicle; if (!R || !v) return; const q = v.position, S = R.S; R.corr = (R.corr || 0) + 1; this.log(`езда: сервер вернул на ${pk.x.toFixed(2)} ${pk.y.toFixed(2)} ${pk.z.toFixed(2)}, у нас ${q.x.toFixed(2)} ${q.y.toFixed(2)} ${q.z.toFixed(2)}` + (S ? ` ${S.status} v${Math.hypot(S.vx, S.vz).toFixed(2)} vy${S.vy.toFixed(2)}` : '')); v.position.set(pk.x, pk.y, pk.z); R.own = v.position.clone(); R.vx = R.vz = 0; R.vy = 0; R.hvx = R.hvz = R.hvy = 0; });
     }
     // такты по часам, а не по таймеру: setInterval(50) в Windows отстаёт (стенд: 18-19 тактов в секунду вместо 20,
     // лодка на 5-10% медленнее игрока); отставшие такты догоняем, но не больше 3 за раз
@@ -464,6 +464,7 @@ class Vehicles {
     let x = +a.x, z = +a.z;
     if (!isFinite(x) || !isFinite(z)) throw new Error('куда? нужны x и z');
     const boat = /boat|raft/.test(b.vehicle.name || '');
+    if (!boat && HOOF.test(b.vehicle.name || '')) return this.hoofDrive(a, tok);
     if (boat && !a._leg) { const r = this.boatRestSpot(x, z, b.vehicle.position.y); if (r) { this.log(`цель над пузырьками или гейзером - встану рядом: ${r.x} ${r.z}`); x = r.x; z = r.z; } }
     // по прямой - суша (остров, мыс, берег реки с поворотом, стена ледяной дороги) или гейзер: путь по воде и льду,
     // плыть по точкам поворота

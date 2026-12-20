@@ -148,7 +148,7 @@ class Companion {
     for (let k = 0; k < 14; k++) {
       const a = Math.random() * Math.PI * 2, d = 3 + Math.random() * 3, x = Math.floor(prev.x + Math.cos(a) * d), z = Math.floor(prev.z + Math.sin(a) * d);
       if (Math.hypot(x + 0.5 - center.x, z + 0.5 - center.z) > 9) continue;
-      for (const dy of [0, 1, -1]) { const y = Math.floor(prev.y) + dy; if (this.standOk && this.standOk(x, y, z) && this.harmlessSpot(x, y, z)) return new Vec3(x + 0.5, y, z + 0.5); }
+      for (const dy of [0, 1, -1]) { const y = Math.floor(prev.y) + dy; if (this.standOk && this.standOk(x, y, z) && !(this.narrowAt && this.narrowAt(x, y, z)) && this.harmlessSpot(x, y, z)) return new Vec3(x + 0.5, y, z + 0.5); }
     }
     return null;
   }
@@ -157,7 +157,7 @@ class Companion {
   standNear(p) {
     if (!this.standOk) return null;
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1], [2, 0], [-2, 0], [0, 2], [0, -2]]) {
-      for (const dy of [0, 1, -1]) if (this.standOk(p.x + dx, p.y + dy, p.z + dz) && this.harmlessSpot(p.x + dx, p.y + dy, p.z + dz)) return new Vec3(p.x + dx + 0.5, p.y + dy, p.z + dz + 0.5);
+      for (const dy of [0, 1, -1]) if (this.standOk(p.x + dx, p.y + dy, p.z + dz) && !(this.narrowAt && this.narrowAt(p.x + dx, p.y + dy, p.z + dz)) && this.harmlessSpot(p.x + dx, p.y + dy, p.z + dz)) return new Vec3(p.x + dx + 0.5, p.y + dy, p.z + dz + 0.5);
     }
     return null;
   }

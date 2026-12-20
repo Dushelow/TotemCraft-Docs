@@ -65,6 +65,9 @@ const LOOM = [['полоса снизу', 'stripe_bottom'], ['полоса св�
   ['треугольник снизу', 'triangle_bottom'], ['треугольник сверху', 'triangle_top'], ['зубцы снизу', 'triangles_bottom'], ['зубцы сверху', 'triangles_top'],
   ['круг', 'circle'], ['ромб', 'rhombus'], ['рамка', 'border'], ['волнистая рамка', 'curly_border'], ['градиент', 'gradient'], ['градиент снизу', 'gradient_up'], ['кирпичи', 'bricks']];
 
+const TALL = /fence|_wall$/;   // забор и стена выше блока: на них не шагнуть
+const HOOF_BAD = /lava|fire|cactus|magma|campfire|powder_snow|water|berry/;
+
 class Mechanics {
   // ---------------- лошадь (и свинья, страйдер, верблюд - ездовые, которыми правит седок)
   /** Такт езды верхом: как LivingEntity.travel для ездового, по клавишам; место - серверу vehicle_move. */
@@ -76,11 +79,12 @@ class Mechanics {
     try { const a = v.attributes && (v.attributes['minecraft:movement_speed'] || v.attributes['movement_speed'] || v.attributes['generic.movement_speed']); if (a && a.value) speed = a.value; } catch {}
     if (/camel/.test(v.name)) speed = Math.min(speed, 0.09); if (/pig/.test(v.name)) speed = 0.1; if (/strider/.test(v.name)) speed = 0.175;
     const yaw = b.entity.yaw;   // лошадь идёт туда, куда смотрит седок
-    const fwd = c('forward') ? 1 : c('back') ? -0.25 : 0;
+    let fwd = c('forward') ? 1 : c('back') ? -0.25 : 0;
     R.hvx = R.hvx || 0; R.hvz = R.hvz || 0; R.hvy = R.hvy || 0;
     const ground = (x, y, z) => { const k = b.blockAt(new V(Math.floor(x), Math.floor(y), Math.floor(z))); return k && k.boundingBox === 'block'; };
     const onGround = ground(p.x, p.y - 0.05, p.z);
     const slip = onGround ? 0.546 : 0.91;
+    if (this._hoof) fwd = this.hoofSteer(p, yaw, R, onGround);
     if (fwd) { const acc = onGround ? speed * fwd : speed * fwd * 0.1; R.hvx += -Math.sin(yaw) * acc; R.hvz += -Math.cos(yaw) * acc; }
     // прыжок: впереди стена в 2 блока, а наверху свободно - прыгнуть (сила прыжка лошади ~0,7)
     const ax = p.x + Math.sign(R.hvx) * 0.9, az = p.z + Math.sign(R.hvz) * 0.9;
@@ -88,14 +92,115 @@ class Mechanics {
     if (onGround && wall1 && wall2 && !wall3 && fwd > 0) R.hvy = 0.7;
     let nx = p.x + R.hvx, nz = p.z + R.hvz, ny = p.y + R.hvy;
     // шаг на блок (лошадь шагает на 1 блок без прыжка)
-    if (ground(nx, p.y + 0.2, nz)) { if (!ground(nx, p.y + 1.2, nz) && onGround) ny = Math.floor(p.y) + 1; else { nx = p.x; nz = p.z; R.hvx = 0; R.hvz = 0; R.blockedAt = R.blockedAt || Date.now(); } } else R.blockedAt = 0;
+    if (ground(nx, p.y + 0.2, nz)) { if (!ground(nx, p.y + 1.2, nz) && onGround && !TALL.test((b.blockAt(new V(Math.floor(nx), Math.floor(p.y + 0.2), Math.floor(nz))) || {}).name || '')) ny = Math.floor(p.y) + 1; else { nx = p.x; nz = p.z; R.hvx = 0; R.hvz = 0; R.blockedAt = R.blockedAt || Date.now(); } } else R.blockedAt = 0;
     // гравитация и земля
     if (!ground(nx, ny - 0.05, nz)) { R.hvy = (R.hvy - 0.08) * 0.98; } else { if (R.hvy < 0) R.hvy = 0; ny = Math.max(ny, Math.floor(ny - 0.05) + 1); if (ny - Math.floor(ny) > 0.001 && ground(nx, ny - 1, nz)) ny = Math.floor(ny); }
     p.x = nx; p.y = ny; p.z = nz;
     R.hvx *= slip; R.hvz *= slip;
     v.yaw = yaw;
     const yawDeg = 180 - yaw * 180 / Math.PI;
+    // своё место держать, как у лодки (rideStart, hold): сервер присылает его назад с опозданием, бот прибавлял это к своему, и
+    // лошадь «ехала» до 8 бл. за такт - Vulcan Entity Speed и кик (стенд 20.12)
+    R.own = p.clone(); R.yawDeg = yawDeg;
     b._client.write('vehicle_move', { x: p.x, y: p.y, z: p.z, yaw: yawDeg, pitch: 0, onGround: ground(p.x, p.y - 0.05, p.z) });
+  }
+
+  /**
+   * Клетка, где помещается ездовое животное (ширина 1,4): пол под серединой, вокруг 3x3 свободно на два блока (ступенька в
+   * блок годится - на неё шагают). Высота ног с шагом на 1 вверх и до 3 вниз, null - нельзя.
+   */
+  hoofLevels() {
+    const b = this.bot, V = b.entity.position.constructor, memo = new Map(), at = (x, y, z) => b.blockAt(new V(x, y, z), false);
+    const solid = (k) => !k || k.boundingBox === 'block';
+    const floor = (x, y, z) => { const u = at(x, y - 1, z), f = at(x, y, z); return u && u.boundingBox === 'block' && !TALL.test(u.name) && !HOOF_BAD.test(u.name) && !solid(f) && !HOOF_BAD.test(f.name); };
+    const fits = (x, y, z) => {
+      const key = x + ',' + y + ',' + z; if (memo.has(key)) return memo.get(key);
+      let ok = floor(x, y, z);
+      for (let i = -1; i <= 1 && ok; i++) for (let j = -1; j <= 1 && ok; j++) { const k = at(x + i, y, z + j); ok = !solid(at(x + i, y + 1, z + j)) && (!solid(k) || (k && !TALL.test(k.name) && !solid(at(x + i, y + 2, z + j)))) && !(k && HOOF_BAD.test(k.name)); }
+      memo.set(key, ok); return ok;
+    };
+    const lev = (x, z, y) => { for (const dy of [0, 1, -1, -2, -3]) if (fits(x, y + dy, z)) return y + dy; else if (dy < 0 && solid(at(x, y + dy, z))) return null; return null; };
+    lev.drop = (x, z, y) => { for (let d = 0; d <= 4; d++) { const k = at(x, y - d, z); if (!k) return true; if (/lava/.test(k.name)) return true; if (k.boundingBox === 'block' || /water/.test(k.name)) return false; } return true; };
+    return lev;
+  }
+  /** Прямо от a до b верхом (a.y - высота ног): высота в конце или null. */
+  hoofLine(a, q, lev) {
+    const L = Math.hypot(q.x - a.x, q.z - a.z), n = Math.max(1, Math.ceil(L / 0.4)); let y = a.y;
+    for (let i = 1; i <= n; i++) { const r = lev(Math.floor(a.x + (q.x - a.x) * i / n), Math.floor(a.z + (q.z - a.z) * i / n), y); if (r === null) return null; y = r; }
+    return y;
+  }
+  /** Путь верхом: точки поворота до цели или до ближайшего к ней места, куда можно подъехать ({ pts, left } - сколько не доехать). */
+  hoofRoute(from, to) {
+    const lev = this.hoofLevels(), x0 = Math.floor(from.x), z0 = Math.floor(from.z), y0 = Math.floor(from.y + 0.2);
+    const gx = Math.floor(to.x), gz = Math.floor(to.z), h = (x, z) => Math.hypot(x - gx, z - gz);
+    const open = [{ x: x0, z: z0, y: y0, g: 0, f: h(x0, z0), p: null }], best = new Map([[x0 + ',' + z0, 0]]);
+    let near = open[0], goal = null;
+    for (let n = 0; open.length && n < 5000; n++) {
+      let m = 0; for (let i = 1; i < open.length; i++) if (open[i].f < open[m].f) m = i;
+      const c = open[m]; open[m] = open[open.length - 1]; open.pop();
+      if (c.g > best.get(c.x + ',' + c.z)) continue;
+      const hc = h(c.x, c.z); if (hc < h(near.x, near.z)) near = c;
+      if (hc < 1) { goal = c; break; }
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        if (!i && !j) continue;
+        const x = c.x + i, z = c.z + j, y = lev(x, z, c.y); if (y === null) continue;
+        if (i && j && (lev(c.x + i, c.z, c.y) === null || lev(c.x, c.z + j, c.y) === null)) continue;
+        // у обрыва - дороже: толкнут, и не вернёшься
+        let g = c.g + (i && j ? 1.41 : 1) + (y !== c.y ? 0.5 : 0); for (const [ex, ez] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) if (lev.drop(x + ex, z + ez, y)) { g += 3; break; }
+        const k = x + ',' + z; if (best.has(k) && best.get(k) <= g) continue;
+        best.set(k, g); open.push({ x, z, y, g, f: g + h(x, z), p: c });
+      }
+    }
+    const end = goal || near, cells = []; for (let c = end; c; c = c.p) cells.unshift({ x: c.x + 0.5, y: c.y, z: c.z + 0.5 });
+    // спрямить: дальше по прямой, пока проходит (и не вдоль самого обрыва, который поиск обошёл)
+    const pts = []; let i = 0, cur = { x: from.x, y: y0, z: from.z };
+    const safe = (a, q) => { const L = Math.hypot(q.x - a.x, q.z - a.z), n = Math.ceil(L); for (let k = 1; k <= n; k++) { const x = Math.floor(a.x + (q.x - a.x) * k / n), z = Math.floor(a.z + (q.z - a.z) * k / n); for (const [ex, ez] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (lev.drop(x + ex, z + ez, q.y)) return false; } return true; };
+    while (i < cells.length - 1) { let j = Math.min(cells.length - 1, i + 40); while (j > i + 1 && !(this.hoofLine(cur, cells[j], lev) === cells[j].y && safe(cur, cells[j]))) j--; i = j; cur = cells[j]; pts.push(cur); }
+    return { pts, left: h(end.x, end.z) };
+  }
+  /** Каждый такт езды: давить ли «вперёд». Нос не туда, точка пройдена или впереди обрыв - нет: животное встаёт за полблока. */
+  hoofSteer(p, yaw, R, onGround) {
+    const A = this._hoof, last = A.pts.length - 1;
+    while (A.i < last && Math.hypot(A.pts[A.i].x - p.x, A.pts[A.i].z - p.z) < 1.3) A.i++;
+    const q = A.pts[A.i], d = q ? Math.hypot(q.x - p.x, q.z - p.z) : 0;
+    if (!q || (A.i === last && d < A.near)) { A.done = true; return 0; }
+    A.want = Math.atan2(-(q.x - p.x), -(q.z - p.z));
+    let err = A.want - yaw; err = Math.atan2(Math.sin(err), Math.cos(err));
+    // где встанет, если отпустить сейчас, и полблока дальше
+    const v = Math.hypot(R.hvx, R.hvz), ux = -Math.sin(yaw), uz = -Math.cos(yaw), cx = p.x + R.hvx * 2.2 + ux * 0.9, cz = p.z + R.hvz * 2.2 + uz * 0.9;
+    if (onGround && A.lev.drop(Math.floor(cx), Math.floor(cz), Math.floor(p.y + 0.01))) { A.edge = (A.edge || 0) + 1; return v > 0.1 && A.lev.drop(Math.floor(p.x + R.hvx * 1.2), Math.floor(p.z + R.hvz * 1.2), Math.floor(p.y + 0.01)) ? -1 : 0; }
+    return Math.abs(err) < (d < 5 ? 0.35 : 0.7) ? 1 : 0;
+  }
+  /** Ехать верхом к точке в обход построек и обрывов (20.12: лошадь на ходу пролетала точку и падала с края). */
+  async hoofDrive(a, tok) {
+    const b = this.bot, x = +a.x, z = +a.z, until = Date.now() + Math.min(600, +a.seconds || 180) * 1000;
+    let best = Infinity, dull = 0, left = 0;
+    this.busyLook = true; this._driving = true;
+    try {
+      while (Date.now() < until) {
+        this.check(tok);
+        if (!b.vehicle) throw new Error('меня выкинуло из седла');
+        const p = b.vehicle.position, d = Math.hypot(x - p.x, z - p.z);
+        if (d < 3) break;
+        if (d > best - 1.5) { if (++dull > 3) return `остановилась в ${Math.round(d)} бл. от цели - верхом ближе не подъехать`; } else dull = 0;
+        best = Math.min(best, d);
+        // далеко - отрезками: блоки дальше прогрузки не видны
+        const k = Math.min(1, 40 / d), r = this.hoofRoute(p, { x: p.x + (x - p.x) * k, z: p.z + (z - p.z) * k }); left = r.left;
+        if (!r.pts.length) { await sleep(200); continue; }
+        this._hoof = { pts: r.pts, i: 0, near: k < 1 ? 4 : left < 1 ? 2.5 : 1, lev: this.hoofLevels(), at: Date.now() };
+        const A = this._hoof; let lp = p.clone(), still = Date.now();
+        while (Date.now() < until && !A.done && b.vehicle) {
+          this.check(tok);
+          if (A.want !== undefined) await b.look(A.want, 0, true); else await sleep(50);
+          if (!b.vehicle) break;
+          const q = b.vehicle.position; if (Math.hypot(q.x - lp.x, q.z - lp.z) > 0.5) { lp = q.clone(); still = Date.now(); }
+          if (Date.now() - still > 1500 || Date.now() - A.at > 6000) break;   // упёрлась, снесло, подвинулись мобы - путь заново
+          await sleep(50);
+        }
+      }
+    } finally { this._hoof = null; b.clearControlStates(); this.busyLook = false; this._driving = false; }
+    if (!b.vehicle) throw new Error('меня выкинуло из седла');
+    const v = b.vehicle.position; return `доплыл/доехал до ${Math.floor(v.x)} ${Math.floor(v.z)}`;
   }
 
   // ---------------- лодка в обход островов

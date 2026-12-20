@@ -115,19 +115,22 @@ class Escort {
    */
   settleTick(owner, now) {
     const b = this.bot;
-    if (!owner || this.mode !== 'follow' || this.sandbox || this.seat || b.vehicle || b.pathfinder.isMoving() || !b.entity.onGround || this._yieldUntil > now || speedOf(owner) > 0.6 || now - (this._settleAt || 0) < 2500) return;
+    if (!owner || this.mode !== 'follow' || (this.sandbox && this.sandbox.phase === 'go') || this.seat || b.vehicle || b.pathfinder.isMoving() || !b.entity.onGround || this._yieldUntil > now || speedOf(owner) > 0.6 || now - (this._settleAt || 0) < 2500) return;
     const p = b.entity.position, x0 = Math.floor(p.x), y0 = Math.floor(p.y + 0.01), z0 = Math.floor(p.z), far = this.followDist() + 2.5;
     const folk = this.folkNear(10), me = String(this.opts.name);
     // двое стоят друг в друге: отходит тот, чьё имя дальше по списку (иначе отошли бы оба); от человека - бот
     const mates = new Set(this.mates ? this.mates().map((t) => t.opts.name) : []);
     const crowd = folk.some((o) => Math.hypot(o.position.x - p.x, o.position.z - p.z) < 1.1 && (!mates.has(o.username) || o.username < me));
-    const narrow = this.narrowAt(x0, y0, z0);
+    // тело шире точки: стоит в соседней клетке, а плечом закрывает проём (стенд 20.12, комната)
+    let narrow = false; for (const ox of [-0.3, 0.3]) for (const oz of [-0.3, 0.3]) narrow = narrow || this.narrowAt(Math.floor(p.x + ox), y0, Math.floor(p.z + oz));
     if (!crowd && !narrow) return;
     if (this._settleBad && this._settleBad.k === `${x0},${z0}` && now - this._settleBad.at < 20000 && !crowd) return;   // лучше места нет - стоять
     this._settleAt = now;
-    const s = this.standSearch((x, y, z) => !this.narrowAt(x, y, z) && Math.hypot(x + 0.5 - owner.position.x, z + 0.5 - owner.position.z) <= far && folk.every((o) => Math.hypot(x + 0.5 - o.position.x, z + 0.5 - o.position.z) >= 1.5), undefined, 7,
+    const s = this.standSearch((x, y, z) => !this.narrowAt(x, y, z) && Math.hypot(x + 0.5 - owner.position.x, z + 0.5 - owner.position.z) <= far && folk.every((o) => Math.hypot(x + 0.5 - o.position.x, z + 0.5 - o.position.z) >= 1.5),
+      (x, y, z, n) => n + ([-1, 0, 1].some((i) => [-1, 0, 1].some((j) => this.narrowAt(x + i, y, z + j))) ? 2.5 : 0), 7,
       (x, y, z) => Math.hypot(x + 0.5 - owner.position.x, z + 0.5 - owner.position.z) < 0.8);
     if (!s) { this._settleBad = { k: `${x0},${z0}`, at: now }; return; }
+    if (this.sandbox && this.sandboxEnd) this.sandboxEnd('отхожу');
     this.log(narrow ? 'стою в проходе - отхожу в сторону' : 'тесно - встаю рядом, а не вплотную');
     this.standAt(s, 0);
   }
@@ -198,14 +201,17 @@ class Escort {
     if (E.own) {
       if (o) { if (E.last && flatD(o.position, E.last) > 1) E.dir = { x: (o.position.x - E.last.x) / flatD(o.position, E.last), z: (o.position.z - E.last.z) / flatD(o.position, E.last) }; E.last = o.position.clone(); E.on = 0; }
       const t = E.last, d = t ? Math.hypot(t.x - b.entity.position.x, t.z - b.entity.position.z) : 0;
-      if (E.driving) return;
+      if (E.driving || E.leaving) return;
       // уплыл из виду - дальше туда же, куда он шёл, до трёх раз по 24 бл. (скорости равны, отставший на старте его не видит)
       if (!o && t && d < 8) { if (E.dir && E.on < 3) { E.on++; E.last = t.offset(E.dir.x * 24, 0, E.dir.z * 24); } else if (!E.lostAt) E.lostAt = now; else if (now - E.lostAt > 20000) E.offAt = E.offAt || now; return; }
       if (t && d > 6) {
         // к месту в 3 бл. позади него; он плывёт дальше - следующий отрезок
+        // до него не подъехать (он спешился у постройки, залез выше) - пешком, а не биться в стену
+        if (E.lastD !== undefined && d > E.lastD - 2) E.dull = (E.dull || 0) + 1; else E.dull = 0; E.lastD = d;
+        if (E.dull >= 3 && (o && !ov || !o)) { E.leaving = true; this._escortWait = now + 15000; this.log(`до ${E.name} ${HOOF.test(b.vehicle.name || '') ? 'верхом' : 'в лодке'} не добраться - дальше пешком`); this.dismount().catch(() => {}).then(() => sleep(300)).then(() => { if (E.tok === this.token) back(); }); return; }
         const k = (d - 3) / d, x = b.entity.position.x + (t.x - b.entity.position.x) * k, z = b.entity.position.z + (t.z - b.entity.position.z) * k;
-        E.driving = true; this.log(`следом в лодке: до ${E.name} ${Math.round(d)} бл.`);
-        this.drive({ x, z, seconds: 60 }, E.tok).then((r) => this.log('следом в лодке: ' + r)).catch((e) => { if (E.tok === this.token) this.log('следом в лодке: ' + String(e.message).slice(0, 80)); }).finally(() => { E.driving = false; });
+        E.driving = true; const how = HOOF.test(b.vehicle.name || '') ? 'верхом' : 'в лодке'; this.log(`следом ${how}: до ${E.name} ${Math.round(d)} бл.`);
+        this.drive({ x, z, seconds: 60 }, E.tok).then((r) => this.log(`следом ${how}: ` + r)).catch((e) => { if (E.tok === this.token) this.log(`следом ${how}: ` + String(e.message).slice(0, 80)); }).finally(() => { E.driving = false; });
         return;
       }
     }

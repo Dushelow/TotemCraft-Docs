@@ -52,7 +52,9 @@ class Team {
     if (!P || !P.live.size || now - P.at > 20000) { P = { at: now, got: new Map(), live: new Set() }; pools.set(k, P); }
     P.live.add(this);
     const sum = () => [...P.got.values()].reduce((s, n) => s + n, 0);
-    return { add: (n) => { P.got.set(this, n); }, left: () => want - sum(), mates: () => P.got.size > 1 || P.live.size > 1, total: sum, end: () => { P.live.delete(this); if (!P.live.size) pools.delete(k); } };
+    // soon - вместе с тем, что уже сломано и лежит на земле или ломается: иначе двое добирали лишнее, пока вещи летят (стенд 20.12: 14 из 11)
+    P.soon = P.soon || new Map();
+    return { add: (n, soon = n) => { P.got.set(this, n); P.soon.set(this, Math.max(n, soon)); }, soon: () => want - [...P.soon.values()].reduce((s, n) => s + n, 0), left: () => want - sum(), mates: () => P.got.size > 1 || P.live.size > 1, total: sum, end: () => { P.live.delete(this); if (!P.live.size) pools.delete(k); } };
   }
 
   /** Дело, которое вдвоём не делают, уже делает другой бот: вернёт его имя. */

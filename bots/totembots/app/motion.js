@@ -129,6 +129,7 @@ function install(bot, tb) {
       }
     }
     keepRunning(bot, tb, st);
+    softCentre(bot, st);
     smoothFollow(bot, tb);
   });
   return st;
@@ -232,6 +233,25 @@ function jumpAhead(bot, r) {
     return Math.abs(st.pos.y - y0) < 0.01 && top > y0 + 1 && along < L - 0.4 && side < 0.6 ? { ux, uz, y: y0 } : null;
   }
   return null;
+}
+
+/**
+ * В середину клетки - шагом, а не прыжком. Модуль пути на остановке переставлял тело в середину сразу, до 0,3 бл. сверх
+ * шага этого же такта: 0,56 бл. за такт, Vulcan Speed E (стенд 20.12, двое копали рядом; отметки были и 14.11, и 19.12).
+ * Игрок подшагивает: не больше 0,1 бл. за такт, до 6 тактов, пока не нажаты клавиши.
+ */
+function softCentre(bot, st) {
+  const e = bot.entity, pre = st.pre; if (!pre) return;
+  const sx = e.position.x - pre.x, sz = e.position.z - pre.z, half = (v) => Math.abs(v - Math.floor(v) - 0.5) < 1e-6;
+  if ((sx || sz) && Math.abs(sx) <= 0.31 && Math.abs(sz) <= 0.31 && (!sx || half(e.position.x)) && (!sz || half(e.position.z))) {
+    st.centre = { x: sx ? e.position.x : null, z: sz ? e.position.z : null, n: 6 };
+    e.position.x = pre.x; e.position.z = pre.z;
+  }
+  const C = st.centre; if (!C) return;
+  if (!C.n-- || ['forward', 'back', 'left', 'right', 'jump'].some((k) => bot.getControlState(k))) { st.centre = null; return; }
+  const to = (c, v) => (c === null ? 0 : Math.max(-0.1, Math.min(0.1, c - v))), dx = to(C.x, e.position.x), dz = to(C.z, e.position.z);
+  if (Math.abs(dx) + Math.abs(dz) < 0.005) { st.centre = null; return; }
+  e.velocity.x = dx; e.velocity.z = dz;
 }
 
 /**
