@@ -238,6 +238,33 @@ function jumpAhead(bot, r) {
 }
 
 /**
+ * Дойти до цели. Как goto модуля пути, но пустой «частичный» ответ - это «ещё ищу» (модуль думает по 40 мс за такт), а не
+ * «дошёл»: длинный обход ищется секунды, goto кончался сразу, бот начинал поиск заново и стоял у стены (стенд 20.12,
+ * патруль). Дольше PATIENCE ничего не нашлось - отдать как раньше: goto в bot.js сам проверит цель и попробует механизм.
+ */
+const PATIENCE = 5000;
+function gotoPath(bot, goal, patience = PATIENCE) {
+  return new Promise((resolve, reject) => {
+    let since = 0;
+    const err = (name, msg) => Object.assign(new Error(msg), { name });
+    const onPath = (r) => {
+      if (!r.path.length) { if (r.status === 'partial') { since = since || Date.now(); if (Date.now() - since < patience) return; } done(); return; }
+      since = 0;
+      if (r.status === 'noPath') done(err('NoPath', 'No path to the goal!')); else if (r.status === 'timeout') done(err('Timeout', 'Took to long to decide path to goal!'));
+    };
+    const onGoal = (g) => { if (g !== goal) done(err('GoalChanged', 'The goal was changed before it could be completed!')); };
+    const onStop = () => done(err('PathStopped', 'Path was stopped before it could be completed! Thus, the desired goal was not reached.'));
+    const onReached = () => done();
+    function done(e) {
+      bot.removeListener('goal_reached', onReached); bot.removeListener('path_update', onPath); bot.removeListener('goal_updated', onGoal); bot.removeListener('path_stop', onStop);
+      setTimeout(() => (e ? reject(e) : resolve()), 0);   // дать модулю пути закончить такт
+    }
+    bot.on('path_stop', onStop); bot.on('goal_reached', onReached); bot.on('path_update', onPath); bot.on('goal_updated', onGoal);
+    bot.pathfinder.setGoal(goal);
+  });
+}
+
+/**
  * Путь, к началу которого отсюда не пройти. Поиск идёт несколько тактов, и бот уже идёт по неполному пути; готовый путь
  * построен от старого места, а модуль пути цеплял к нему тело в ближайшей по прямой точке - хоть за стеной. Бот стоял у стены:
  * «путь есть, а стою», «проход закрыт» (стенд 20.12, патруль к точке за стеной; так же в старых журналах). Между телом и первой
@@ -504,4 +531,4 @@ class GoalFollowCalm extends goals.GoalFollow {
   }
 }
 
-module.exports = { install, GoalFollowCalm, wrap, speedOf, ownerRunning, jumpAhead };
+module.exports = { install, gotoPath, GoalFollowCalm, wrap, speedOf, ownerRunning, jumpAhead };

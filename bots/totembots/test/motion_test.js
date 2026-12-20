@@ -109,6 +109,13 @@ async function main() {
     for (let i = 0; i < 5; i++) b.emit('path_update', P()); ok('не по кругу - до 3 раз', again === 3, again);
     wall.x = 99; r = P(); b.emit('path_update', r); ok('стены нет - путь тот же', r.path.length === 1 && again === 3);
   }
+  // 6б. «ещё ищу» - не «дошёл» (gotoPath)
+  {
+    const b = fakeBot(); let st = 'ждёт'; b.pathfinder = { setGoal: () => {} };
+    motion.gotoPath(b, {}).then(() => { st = 'дошёл'; }, (e) => { st = e.name; });
+    b.emit('path_update', { status: 'partial', path: [] }); await new Promise((r) => setTimeout(r, 30)); ok('пустой частичный путь - поиск ещё идёт', st === 'ждёт', st);
+    b.emit('path_update', { status: 'noPath', path: [{}] }); await new Promise((r) => setTimeout(r, 30)); ok('пути нет - ошибка', st === 'NoPath', st);
+  }
   // 7. окно «Жизнь»: камера - видимая голова и время такта
   if (GlFeed) {
     const b = fakeBot(); motion.install(b, null); b.step();

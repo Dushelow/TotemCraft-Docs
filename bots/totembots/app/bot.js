@@ -8,7 +8,7 @@ const { Skills, NATURAL, BUILT } = require('./skills');
 const { Vec3 } = require('vec3');
 const { EventEmitter } = require('events');
 const { Guard } = require('./guard');
-const { GoalFollowCalm } = require('./motion');
+const { GoalFollowCalm, gotoPath } = require('./motion');
 
 const VERSION = process.env.TB_VERSION || '26.3';   // основная с 14.12 (родной протокол сервера); прежние - version: '26.1' или '1.21.11' у бота
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -294,8 +294,8 @@ class TotemBot extends EventEmitter {
         if (r.path.length && end.distanceTo(own) < me.distanceTo(own) - 2) { this._partAt = 0; return; }   // частичный, но ведёт ближе - пусть идёт
         // «частичный» - поиск ещё идёт (модуль пути думает по 40 мс за такт), а не «прохода нет». Первый же пустой ответ снимал
         // цель, механизма рядом не находилось, и бот оставался стоять, пока хозяин не позовёт снова (стенд 20.12: телепорт,
-        // вход в комнату). Судить - когда поиск кончился или полторы секунды не может подойти ближе
-        if (r.status === 'partial') { const n = Date.now(); if (!this._partAt || n - (this._partLast || 0) > 700) this._partAt = n; this._partLast = n; if (n - this._partAt < 1500) return; }
+        // вход в комнату). Судить - когда поиск кончился или три секунды не может подойти ближе
+        if (r.status === 'partial') { const n = Date.now(); if (!this._partAt || n - (this._partLast || 0) > 700) this._partAt = n; this._partLast = n; if (n - this._partAt < 3000) return; }
         this._partAt = 0;
         bot.pathfinder.setGoal(null);
         // сначала механизм у входа (плита в воде, кнопка) - с подходом по дну и нырком; после него снова за хозяином
@@ -2822,7 +2822,8 @@ class TotemBot extends EventEmitter {
             // - честное «пути нет» быстро, а не «Took too long» через 15 с (22.11)
             const gd = gx === null || gx === undefined ? 64 : Math.hypot(b.entity.position.x - gx, b.entity.position.z - gz);
             b.pathfinder.searchRadius = Math.min(640, Math.max(64, gd * 2.5 + 48));
-            return b.pathfinder.goto(goal);
+            // только что нажал кнопку: проход открыт пару секунд - не ждать поиска, сразу пробовать руками (секретка, 20.12)
+            return gotoPath(b, goal, this._mechBusy || Date.now() - Math.max(this._mechAt || 0, (this._mechOpened || {}).at || 0) < 6000 ? 0 : undefined);
           })(),
           new Promise((_, rej) => { watch = setInterval(() => {
             const d = far(); if (!d) return;
