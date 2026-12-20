@@ -243,7 +243,7 @@ F.patrol = async () => {
   const nm = ri(0, 2); for (let i = 0; i < nm; i++) { const a = rnd() * 6.28, d = ri(5, 10); later((8 + i * 20 + rnd() * 10) * 1000, () => husk(Math.round(c[0] + Math.cos(a) * d), Math.round(c[1] + Math.sin(a) * d))); }
   // точку заложили целиком (не пройти) или поставили стену поперёк маршрута (обойти)
   const wall = rnd(), i0 = ri(0, pts.length - 1), q0 = pts[i0];
-  if (wall < 0.35) { shut = i0; later(3000, () => { note(`ПОМЕХА заложена точка ${i0 + 1}`); fill(q0.x - 2, Y, q0.z - 2, q0.x + 2, Y + 2, q0.z + 2, BR); }); }
+  if (wall < 0.35) { shut = i0; const go = () => { if (flat(pos(A), q0) < 5) { later(700, go); return; } note(`ПОМЕХА заложена точка ${i0 + 1}`); fill(q0.x - 2, Y, q0.z - 2, q0.x + 2, Y + 2, q0.z + 2, BR); }; later(3000, go); }   // не на боте: замурованный не выйдет
   else if (wall < 0.8) { const q1 = pts[(i0 + 1) % pts.length], mx = Math.round((q0.x + q1.x) / 2), mz = Math.round((q0.z + q1.z) / 2), ax = Math.abs(q1.x - q0.x) > Math.abs(q1.z - q0.z); later(3000, () => { note(`ПОМЕХА стена у ${mx} ${mz}`); ax ? fill(mx, Y, mz - 2, mx, Y + 2, mz + 2, BR) : fill(mx - 2, Y, mz, mx + 2, Y + 2, mz, BR); }); }
   const t = await until(() => pts.every((q, i) => i === shut || q.n >= 2), 200000, 300);
   if (t === null) bad.push(`за 200 с не обошёл дважды точки ${pts.map((q, i) => (i !== shut && q.n < 2 ? i + 1 : 0)).filter(Boolean)}`);

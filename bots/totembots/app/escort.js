@@ -49,6 +49,39 @@ class Escort {
     return best;
   }
 
+  /**
+   * Куда уйти с дороги идущих who: место, до которого бот успеет, не попав под них. Поиск вширь с диагоналями; для каждой
+   * клетки - когда бот там будет (5 бл/с) и где тогда идущий. Наискось уйти успевает, под прямым углом - терял ход прямо
+   * перед хозяином (стенд 20.12, выход из коридора). Нет места в стороне - дальше всего по проходу (away).
+   */
+  yieldSpot(who, clear, free) {
+    const b = this.bot, p = b.entity.position, x0 = Math.floor(p.x), z0 = Math.floor(p.z), y0 = this.dutyFloor(x0, z0, Math.floor(p.y + 0.01)); if (y0 === null) return null;
+    const walk = who.map((o) => ({ x: o.position.x, z: o.position.z, dx: o._tbSpd.dx, dz: o._tbSpd.dz, v: Math.max(4.3, Math.min(6, speedOf(o))) }));
+    const gapAt = (x, z, t) => Math.min(...walk.map((w) => Math.hypot(x + 0.5 - w.x - w.dx * w.v * t, z + 0.5 - w.z - w.dz * w.v * t)));
+    const open = [{ x: x0, y: y0, z: z0, n: 0, hit: 0, c: 0 }], seen = new Map([[x0 + ',' + z0, 0]]); let best = null, bs = Infinity, far = null, fs = -Infinity;
+    for (let k = 0; open.length && k < 500; k++) {
+      let m = 0; for (let i = 1; i < open.length; i++) if (open[i].c < open[m].c) m = i;
+      const q = open[m]; open[m] = open[open.length - 1]; open.pop();
+      if (q.c > seen.get(q.x + ',' + q.z)) continue;
+      if (q.n) {
+        const narrow = this.narrowAt(q.x, q.y, q.z);
+        if (clear(q.x, q.z) && free(q.x, q.z) && !DOOR.test((b.blockAt(new Vec3(q.x, q.y, q.z)) || {}).name || '')) { const s = q.c + (narrow ? 3 : 0); if (s < bs) { bs = s; best = q; } }
+        const s = Math.min(...walk.map((w) => Math.hypot(q.x + 0.5 - w.x, q.z + 0.5 - w.z))) - q.hit * 4; if (s > fs) { fs = s; far = q; }
+        if (best && q.c > bs) break;
+      }
+      if (q.n >= 20) continue;
+      const step = (x, z) => { const k0 = b.blockAt(new Vec3(x, q.y, z)); return k0 && /_door$|_gate$/.test(k0.name) && String((k0.getProperties && k0.getProperties() || {}).open) === 'true' ? q.y : this.stepY(x, q.y, z, q.x, q.z); };
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        if (!i && !j) continue;
+        const x = q.x + i, z = q.z + j, y = step(x, z); if (y === null || (i && j && (step(x, q.z) !== q.y || step(q.x, z) !== q.y || y !== q.y))) continue;
+        const n = q.n + (i && j ? 1.41 : 1), g = gapAt(x, z, 0.15 + n / 5), hit = q.hit + (g < 0.9 ? 1 : 0), c = n + hit * 8, key = x + ',' + z;
+        if (seen.has(key) && seen.get(key) <= c) continue;
+        seen.set(key, c); open.push({ x, y, z, n, hit, c });
+      }
+    }
+    return best ? { x: best.x, y: best.y, z: best.z, away: false } : far ? { x: far.x, y: far.y, z: far.z, away: true } : null;
+  }
+
   /** Люди и боты рядом (без себя), до r бл. по горизонтали и 2,5 по высоте. */
   folkNear(r) {
     const b = this.bot, p = b.entity.position;
@@ -75,20 +108,21 @@ class Escort {
   }
 
   /**
-   * Через такт: кто-то идёт на бота, и бот на его пути - уступить: место в стороне от линии хода, а в узком проходе -
+   * Каждый такт: кто-то идёт на бота, и бот на его пути - уступить: место в стороне от линии хода, а в узком проходе -
    * отойти назад до места, где разминуться. Пост (duty.js) после этого занимается снова.
    */
   yieldTick() {
     const b = this.bot; if (!b || !b.entity) return;
     this.ridersTick();
     for (const q of Object.values(b.players)) if (q.entity && q.entity !== b.entity) speedOf(q.entity);   // скорость людей - по смещению
-    if ((this._yN = (this._yN || 0) + 1) % 2) return;
     const G = this.guard, now = Date.now();
-    if (this.mode === 'task' || this.mode === 'ride' || this.mode === 'paused' || b.vehicle || b.isSleeping || this.busyLook || this._mechBusy || this.portalTask || (G && (G.fighting || G.fleeing)) || b.entity.isInWater || !b.entity.onGround) return;
+    if (this.mode === 'task' || this.mode === 'ride' || this.mode === 'paused' || b.vehicle || b.isSleeping || this.busyLook || this._mechBusy || this.portalTask || (G && (G.fighting || G.fleeing)) || b.entity.isInWater) return;   // в воздухе (ударили) - уже решать: приземлился и сразу пошёл
     if (this.mode === 'follow' && b.pathfinder.isMoving() && !(this._yieldUntil > now)) return;   // сам идёт - разойдутся на ходу
     const p = b.entity.position;
     const inWay = (x, z, o) => { const s = o._tbSpd, rx = x - o.position.x, rz = z - o.position.z, al = rx * s.dx + rz * s.dz; return { al, side: Math.abs(rx * s.dz - rz * s.dx) }; };
-    const who = this.folkNear(5).filter((o) => { const s = o._tbSpd; if (!s || s.dx === undefined || speedOf(o) < 1.2) return false; const w = inWay(p.x, p.z, o); return w.al > 0.2 && w.al < 4.5 && w.side < 0.9; });
+    // тронулся только что: скорость считается по 0,25 с, а рванувший с двух блоков за это время уже в боте (стенд 20.12)
+    const dash = (o) => { const h = o._tbTrack || [], n = h[h.length - 1]; let i = h.length - 1; while (i > 0 && n.t - h[i - 1].t <= 160) i--; const a = h[i]; if (!n || a === n) return null; const dx = n.x - a.x, dz = n.z - a.z, L = Math.hypot(dx, dz); return L > 0.2 ? { dx: dx / L, dz: dz / L } : null; };
+    const who = this.folkNear(5).filter((o) => { const s = o._tbSpd; if (!s) return false; if (speedOf(o) < 1.2) { const q = dash(o); if (!q) return false; s.dx = q.dx; s.dz = q.dz; } if (s.dx === undefined) return false; const w = inWay(p.x, p.z, o); return w.al > 0.2 && w.al < 4.5 && w.side < 0.9; });
     if (!who.length) return;
     const cur = this._yieldTo;
     const clear = (x, z) => who.every((o) => { const w = inWay(x + 0.5, z + 0.5, o); return w.side >= 1.2 || w.al < -0.5; });
@@ -96,16 +130,13 @@ class Escort {
     // (и отходя по проходу: новый поиск каждые 0,25 с сбрасывал путь, бот топтался, и хозяин проходил сквозь него)
     if (cur && now - cur.at < (cur.away ? 900 : 1500) && (cur.away || clear(cur.x, cur.z)) && b.pathfinder.isMoving()) { this._yieldUntil = now + 2500; return; }
     if (now - (this._yieldAt || 0) < 250) return; this._yieldAt = now;
-    const through = (x, y, z) => who.some((o) => Math.hypot(x + 0.5 - o.position.x, z + 0.5 - o.position.z) < 0.9);
     const others = this.folkNear(8).filter((o) => !who.includes(o));
     const free = (x, z) => others.every((o) => Math.hypot(x + 0.5 - o.position.x, z + 0.5 - o.position.z) > 0.9);
-    let s = this.standSearch((x, y, z) => clear(x, z) && free(x, z) && !DOOR.test((b.blockAt(new Vec3(x, y, z)) || {}).name || ''), (x, y, z, n) => n + (this.narrowAt(x, y, z) ? 3 : 0), 20, through), away = !s;
-    // разминуться негде - дальше по проходу от идущего
-    if (!s) s = this.standSearch(() => true, (x, y, z) => -Math.min(...who.map((o) => Math.hypot(x + 0.5 - o.position.x, z + 0.5 - o.position.z))), 16, through);
+    const s = this.yieldSpot(who, clear, free);
     if (!s) return;
     if (!(this._yieldUntil > now)) this.log(`уступаю дорогу: ${who[0].username || 'игрок'} идёт сюда`);
     if (this.sandbox && this.sandboxEnd) this.sandboxEnd('уступаю дорогу');
-    this._yieldTo = { ...s, at: now, away }; this._yieldUntil = now + 2500;
+    this._yieldTo = { ...s, at: now }; this._yieldUntil = now + 2500;
     this.standAt(s, 2500);
   }
 

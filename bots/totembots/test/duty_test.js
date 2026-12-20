@@ -62,6 +62,10 @@ const tick = () => new Promise((r) => setImmediate(r));
   let err = ''; try { await t.dutyPatrol({ marked: true }); } catch (e) { err = e.message; } ok('точек нет - говорит, как отметить', /тут точка/.test(err), err);
   t = mk('A', b = body()); await t.dutyPatrol({ radius: 5 }); ok('патруль кругом', t._duty.pts.length >= 5, t._duty.pts.length);
 
+  // точка круга за стеной - не точка: ходить туда в обход через полгорода незачем
+  t = mk('A', b = body((set) => { for (let z = -6; z <= 6; z++) for (const y of [65, 66, 67]) set(3, y, z, 'stone'); })); await t.dutyPatrol({ radius: 5 });
+  ok('круг - только куда можно дойти', t._duty.pts.length >= 3 && t._duty.pts.every((q) => q.x < 3), JSON.stringify(t._duty.pts.map((q) => q.x)));
+
   // узкие места
   t = mk('A', b = body((set) => { for (let x = 2; x <= 8; x++) for (const z of [-1, 1]) for (const y of [65, 66]) set(x, y, z, 'stone'); set(-3, 65, 0, 'oak_door', { half: 'lower', facing: 'east', open: false, hinge: 'left', powered: false }); }));
   ok('коридор и дверь - узко, поле - нет', t.narrowAt(5, 65, 0) && t.narrowAt(-3, 65, 0) && t.narrowAt(-2, 65, 0) && !t.narrowAt(0, 65, 3));

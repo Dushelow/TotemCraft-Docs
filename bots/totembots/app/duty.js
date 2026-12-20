@@ -50,13 +50,15 @@ class Duty {
       }
       if (pts.length === 1) pts.push({ x: Math.floor(me.x), y: Math.floor(me.y), z: Math.floor(me.z) });   // «до X» - отсюда и обратно
     } else {
+      // только туда, куда от середины дойти шагом: точка за стеной (чужой двор, дом) - не круг, а крюк через полгорода
       const c = o ? o.position : me, R = Math.max(4, Math.min(40, +a.radius || 10)), n = Math.max(6, Math.min(12, Math.round(R * 0.8)));
+      const near0 = this.dutyFlood(c, R * 1.5);
       for (let i = 0; i < n; i++) {
         const ang = i / n * 2 * Math.PI;
         // место в круге занято (стена, вода, обрыв) - ближе к центру, пока не найдётся, где стоять
         for (const k of [1, 0.85, 0.7, 0.5]) {
           const x = Math.floor(c.x + Math.cos(ang) * R * k), z = Math.floor(c.z + Math.sin(ang) * R * k), y = standY(b, x, z, c.y);
-          if (y === null || (this.harmlessSpot && !this.harmlessSpot(x, y, z)) || (this.zoneAt && /запрет|опасно/.test((this.zoneAt(x, z) || {}).kind || ''))) continue;
+          if (y === null || (near0.size > 8 && !near0.has(x + ',' + z)) || (this.harmlessSpot && !this.harmlessSpot(x, y, z)) || (this.zoneAt && /запрет|опасно/.test((this.zoneAt(x, z) || {}).kind || ''))) continue;
           if (!pts.some((q) => Math.hypot(q.x - x, q.z - z) < 2)) pts.push({ x, y, z });
           break;
         }
@@ -69,6 +71,18 @@ class Duty {
     this._patrolMarks = null;
     this.dutySet({ kind: 'patrol', pts, i: near, lap: 0, seen: 0 });
     return `патрулирую: ${pts.length} точек` + (a.radius || (!a.marked && !(a.pts && a.pts.length)) ? ' по кругу' : '');
+  }
+
+  /** Клетки, куда от места p можно дойти шагом, не дальше R бл. по прямой (открытые двери - проход). */
+  dutyFlood(p, R) {
+    const y0 = this.dutyFloor(Math.floor(p.x), Math.floor(p.z), Math.floor(p.y + 0.01)), seen = new Set(); if (y0 === null) return seen;
+    const q = [{ x: Math.floor(p.x), y: y0, z: Math.floor(p.z) }]; seen.add(q[0].x + ',' + q[0].z);
+    for (let i = 0; i < q.length && i < 12000; i++) for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const c = q[i], x = c.x + dx, z = c.z + dz, k = x + ',' + z; if (seen.has(k) || Math.hypot(x - p.x, z - p.z) > R) continue;
+      const y = this.stepY(x, c.y, z, c.x, c.z); if (y === null) continue;
+      seen.add(k); q.push({ x, y, z });
+    }
+    return seen;
   }
 
   /** «Тут точка»: место хозяина - точка маршрута. */

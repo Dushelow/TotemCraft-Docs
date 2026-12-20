@@ -99,6 +99,16 @@ async function main() {
     owner.position = new Vec3(20, 64, 0); b.ctrl.sprint = true; b.step();
     ok('хозяин в 20 бл. - бег остаётся', b.ctrl.sprint);
   }
+  // 6а. готовый путь прицеплен к точке за стеной - искать заново от своего места; свободно - не трогать
+  {
+    const b = fakeBot(), wall = { x: 2 }; motion.install(b, null); b.step(); let again = 0;
+    b.blockAt = (v) => ({ name: Math.floor(v.x) === wall.x ? 'stone' : 'air', boundingBox: Math.floor(v.x) === wall.x ? 'block' : 'empty', position: v });
+    b.pathfinder = Object.assign(b.pathfinder || {}, { movements: {}, setMovements: () => { again++; }, isMoving: () => true });
+    const P = () => ({ status: 'success', path: [{ x: 4.5, y: b.entity.position.y, z: b.entity.position.z, toBreak: [], toPlace: [] }] });
+    let r = P(); b.emit('path_update', r); ok('путь за стеной - заново', again === 1 && !r.path.length && r.status === 'partial', JSON.stringify([again, r.status]));
+    for (let i = 0; i < 5; i++) b.emit('path_update', P()); ok('не по кругу - до 3 раз', again === 3, again);
+    wall.x = 99; r = P(); b.emit('path_update', r); ok('стены нет - путь тот же', r.path.length === 1 && again === 3);
+  }
   // 7. окно «Жизнь»: камера - видимая голова и время такта
   if (GlFeed) {
     const b = fakeBot(); motion.install(b, null); b.step();

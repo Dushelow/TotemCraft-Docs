@@ -62,6 +62,8 @@ function install(bot, tb) {
     return new Promise((res) => { st.waiters.push({ res, until: Date.now() + ms }); setTimeout(res, ms + 60); });   // физика встала - не ждать вечно
   };
 
+  bot.prependListener('path_update', (r) => joinPath(bot, st, r));
+
   // новый путь на ходу: модуль пути строит его от клетки под ногами, а тело уже за её серединой - первая точка оказывалась
   // сбоку или позади, бот доворачивал к ней и терял ход (рывки «за мной»: вперёд и бег нажаты, упора нет, а за 0,3 с
   // смещения почти нет, через 0,1-0,3 с после нового пути - стенд 13.12). Точку позади, если следующая впереди и рядом
@@ -233,6 +235,29 @@ function jumpAhead(bot, r) {
     return Math.abs(st.pos.y - y0) < 0.01 && top > y0 + 1 && along < L - 0.4 && side < 0.6 ? { ux, uz, y: y0 } : null;
   }
   return null;
+}
+
+/**
+ * Путь, к началу которого отсюда не пройти. Поиск идёт несколько тактов, и бот уже идёт по неполному пути; готовый путь
+ * построен от старого места, а модуль пути цеплял к нему тело в ближайшей по прямой точке - хоть за стеной. Бот стоял у стены:
+ * «путь есть, а стою», «проход закрыт» (стенд 20.12, патруль к точке за стеной; так же в старых журналах). Между телом и первой
+ * точкой стена - путь заново от места, где бот стоит; до 3 раз за 5 с, чтобы не искать по кругу.
+ */
+function joinPath(bot, st, r) {
+  const e = bot.entity, n = r && r.path && r.path[0]; if (!e || !n || e.isInWater || Math.hypot(n.x - e.position.x, n.z - e.position.z) < 1.6) return false;
+  if (n.toBreak.length || n.toPlace.length || !walledOff(bot, e.position, n)) return false;
+  if (r.status === 'partial') { r.path.length = 0; return true; }   // ищет дальше
+  const now = Date.now(), J = (st.rejoin = (st.rejoin || []).filter((t) => now - t < 5000)); if (J.length >= 3) return false;
+  J.push(now); r.path.length = 0; r.status = 'partial';
+  bot.pathfinder.setMovements(bot.pathfinder.movements);   // сброс поиска, цель та же: следующий такт считает от клетки под ногами
+  return true;
+}
+/** Стена между телом и точкой: на прямой есть клетка, занятая и у ног, и у головы (дверь и калитка - не стена). */
+function walledOff(bot, p, n) {
+  const V = require('vec3').Vec3, L = Math.hypot(n.x - p.x, n.z - p.z), y = Math.floor(Math.max(p.y, n.y) + 0.01), k = Math.ceil(L / 0.25);
+  const full = (x, yy, z) => { const q = bot.blockAt(new V(x, yy, z), false); return !!q && q.boundingBox === 'block' && !/door|gate/.test(q.name); };
+  for (let i = 1; i < k; i++) { const x = Math.floor(p.x + (n.x - p.x) * i / k), z = Math.floor(p.z + (n.z - p.z) * i / k); if (full(x, y, z) && full(x, y + 1, z)) return true; }
+  return false;
 }
 
 /**
