@@ -32,7 +32,7 @@ sudo /usr/libexec/xtables-addons/xt_geoip_build -D /usr/share/xt_geoip dbip-coun
 sudo systemctl daemon-reload
 sudo systemctl enable --now totemcraft-geoblock
 
-# 4. Проверка: должно быть 3 правила
+# 4. Проверка: должно быть 4 правила
 sudo iptables -S INPUT | grep geoip
 ```
 
@@ -43,7 +43,7 @@ sudo iptables -S INPUT | grep geoip
 CC=CN,BD,KR
 rule() { iptables "$1" INPUT -p "$2" --dport "$3" -m geoip --src-cc $CC -j DROP; }
 rc=0
-for r in "tcp 20098" "udp 19132" "udp 60606"; do
+for r in "tcp 20098" "tcp 19132" "udp 19132" "udp 60606"; do
   set -- "$1" $r
   case "$1" in
     start) rule -C $2 $3 2>/dev/null || rule -I $2 $3 || rc=1 ;;
@@ -75,6 +75,10 @@ WantedBy=multi-user.target
 Временно выключить: `sudo systemctl stop totemcraft-geoblock`.
 
 **История.** 22.04.2026 правила сохранили через `iptables-persistent`. Его установка удалила `ufw`, а повторная установка `ufw` удалила `iptables-persistent`, поэтому восстанавливать правила после перезагрузки стало некому. 20.12.2026 правила вернули службой. Правила только для IPv4.
+
+**RU Proxy.** `restore-iptables` после загрузки заменяет все правила файлом `/etc/iptables/rules.v4`, поэтому `ufw allow` без правки этого файла живёт до перезагрузки. Так пропал UDP 19132 (исправлено 20.12.2026). Новый порт добавлять и в `ufw`, и в файл.
+
+**TCP 19132** открыт 20.12.2026: с версии Geyser 2.12 (`transport: nethernet`) телефон находит сервер по TCP, а играет по UDP.
 
 ---
 

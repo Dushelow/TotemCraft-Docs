@@ -445,7 +445,8 @@ minecraft hard nofile 65535
 ```
 sudo ufw allow OpenSSH
 sudo ufw allow 35565/tcp  # Java/Minecraft
-sudo ufw allow 19132/udp  # Geyser/Bedrock
+sudo ufw allow 19132/udp  # Geyser/Bedrock: сама игра
+sudo ufw allow 19132/tcp  # Geyser/Bedrock: телефон находит сервер (NetherNet)
 sudo ufw allow 60606/udp  # PlasmoVoice
 sudo ufw enable
 sudo ufw status

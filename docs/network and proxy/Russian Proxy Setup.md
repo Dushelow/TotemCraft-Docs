@@ -45,6 +45,7 @@ EOF
 ufw allow 7000/tcp
 ufw allow 20098/tcp
 ufw allow 19132/udp
+ufw allow 19132/tcp
 ufw allow 60606/udp
 ufw enable
 ```
@@ -90,6 +91,12 @@ remote_port = 20098
 
 [geyser-bedrock]
 type = udp
+local_ip = 127.0.0.1
+local_port = 19132
+remote_port = 19132
+
+[geyser-bedrock-tcp]
+type = tcp
 local_ip = 127.0.0.1
 local_port = 19132
 remote_port = 19132
