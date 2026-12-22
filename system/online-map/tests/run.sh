@@ -2,7 +2,7 @@
 # Проверка карты и кабинета на временной копии: tests/run.sh <папка со всеми файлами выкладки>
 # Боевой сайт и данные не трогает. Нужны php (mbstring) и curl. Код выхода 0: всё прошло.
 set -uo pipefail
-SRC=$(realpath "$1"); T=$(mktemp -d); W=$T/site; export TC_MAP_DIR=$T/data TC_SITE=$W
+SRC=$(realpath "$1"); HERE=$(dirname "$(realpath "$0")"); T=$(mktemp -d); W=$T/site; export TC_MAP_DIR=$T/data TC_SITE=$W
 PORT=$((20000 + RANDOM % 20000)); B=http://127.0.0.1:$PORT; PID=
 trap '[ -n "$PID" ] && kill "$PID" 2>/dev/null; rm -rf "$T"' EXIT
 mkdir -p "$W"/lib/{module,css,js} "$TC_MAP_DIR"; cp -r "$SRC" "$T/src"
@@ -11,6 +11,7 @@ bash "$T/src/install.sh" "$T/src" "$W" cab || { echo "ПЛОХО: файлы н�
 cat > "$T/router.php" <<'PHP'
 <?php
 $u = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH); $f = $_SERVER['DOCUMENT_ROOT'] . $u;
+if ($u === '/') { chdir($_SERVER['DOCUMENT_ROOT']); require "index.php"; return true; }
 if (is_file($f) && !str_ends_with($f, '.php')) return false;
 if (!is_file("$f.php")) { http_response_code(404); return true; }
 chdir($_SERVER['DOCUMENT_ROOT']); require "$f.php"; return true;
@@ -29,6 +30,10 @@ cab() { ok "$1" "$2" "$3" "${J[@]}" -H "Cookie: ${CK:-x=1}" -d "$4" "$B/cab"; }
 P='"x":10,"y":70,"z":-20'
 
 # карта и заявка игрока
+ok "главная открывается" 200 'site.js?v=' "$B/"
+for u in $(grep -oE '(src|href)="/(lib|img)/(site|js/site|css/site)[^"?]*' "$T/r" | sed 's/^[a-z]*="//'); do ok "файл главной $u" 200 '' "$B$u"; done
+yes "картинки главной не тяжелее 700 КБ" '[ $(cat "$W"/img/site/* | wc -c) -lt 700000 ]'
+yes "значки одинаковы на карте и на сервере" 'php "$HERE/icons.php" "$T/src"'
 ok "карта открывается" 200 '"id":"spawn"' "$B/map"
 ok "заявка с чужого сайта" 403 error -H 'Origin: https://evil.example' -H 'Content-Type: application/json' -d '{}' "$B/map-add"
 ok "заявка без названия" 400 error "${J[@]}" -d '{"nick":"Test_1","x":1,"z":1}' "$B/map-add"
@@ -56,6 +61,8 @@ cab "плохая ссылка на вики" 400 error '{"do":"save","id":"spaw
 cab "координаты за краем" 400 error '{"do":"save","place":{"name":"Ab","x":99999,"y":1,"z":1}}'
 cab "правка места" 200 'Новый спавн' '{"do":"save","id":"spawn","place":{"name":"Новый спавн","kind":"start","icon":"ship","text":"<script>x</script>",'$P'}}'
 yes "правка не стёрла радиус" 'grep -q "\"radius\": 500" "$TC_MAP_DIR/places.json"'
+ok "вошедшему видна кнопка правки" 200 "admin: true" -H "Cookie: $CK" "$B/map"; ok "остальным не видна" 200 "admin: false" "$B/map"
+ok "копия без входа закрыта" 401 error "${J[@]}" -d '{"do":"export"}' "$B/cab"; cab "копия из кабинета" 200 '"format":1' '{"do":"export"}'; yes "в ней нет входа" '! grep -qE "argon|sessions|\"hash\"" "$T/r"'
 ok "место видно на карте" 200 'Новый спавн' "$B/map"
 yes "HTML в тексте обезврежен" '! grep -qF "<script>x" "$T/r"'
 SNAP=$(ls "$TC_MAP_DIR/history" | tail -1); cab "возврат из журнала" 200 '"name":"Спавн"' '{"do":"restore","id":"'${SNAP%.json}'"}'

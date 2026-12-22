@@ -5,12 +5,14 @@ set -euo pipefail
 S=$1; W=$2; NAME=$3
 sed -i 's/\r$//' "$S"/*.php "$S"/*.js "$S"/*.css "$S"/map-places
 for f in "$S"/*.php "$S"/map-places; do php -l "$f" >/dev/null; done
-install -m 644 "$S"/map-store.php "$S"/notice.php "$W"/lib/module/
-install -m 644 "$S"/map-ui.css "$S"/cabinet.css "$W"/lib/css/
-install -m 644 "$S"/map-ui.js "$S"/map-icons.js "$S"/cabinet.js "$W"/lib/js/
+install -m 644 "$S"/map-store.php "$S"/notice.php "$S"/sys-css.php "$S"/sys-js.php "$W"/lib/module/
+install -m 644 "$S"/map-ui.css "$S"/cabinet.css "$S"/site.css "$W"/lib/css/
+install -m 644 "$S"/map-ui.js "$S"/map-icons.js "$S"/cabinet.js "$S"/site.js "$W"/lib/js/
+install -d -m 755 "$W"/img/site
+install -m 644 "$S"/*.webp "$W"/img/site/
 install -m 644 "$S"/map-add.php "$S"/map-review.php "$W"/
 install -m 644 "$S"/cabinet.php "$W/$NAME.php"
 grep -q notice.php "$W"/lib/module/sys-php.php || printf '\n%s\n' "<?php include_once __DIR__ . '/notice.php'; ?>" >> "$W"/lib/module/sys-php.php
 install -m 755 "$S"/map.php "$W"/
-install -m 644 "$S"/404.php "$W"/
+install -m 644 "$S"/404.php "$S"/index.php "$W"/
 install -m 644 "$S"/inc-menu.php "$W"/lib/module/

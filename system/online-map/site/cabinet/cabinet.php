@@ -2,7 +2,6 @@
 /* Кабинет владельца. Адрес /cabinet, кнопка входа в шапке сайта (inc-menu.php).
    Пароль владелец задаёт сам по одноразовой ссылке (map-places setup), хранится только его отпечаток. */
 require __DIR__ . '/lib/module/map-store.php';
-const TC_COOKIE = '__Host-tc_cab';
 const TC_DAYS = 30;
 header('X-Robots-Tag: noindex, nofollow');
 header('X-Frame-Options: DENY');
@@ -13,12 +12,6 @@ header("Content-Security-Policy: default-src 'none'; script-src 'self'; style-sr
 
 function tc_cookie(string $value, int $exp): void {
 	setcookie(TC_COOKIE, $value, ['expires' => $exp, 'path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Strict']);
-}
-function tc_session(): string {
-	$c = $_COOKIE[TC_COOKIE] ?? '';
-	$t = is_string($c) && $c !== '' ? hash('sha256', $c) : '';
-	if ($t !== '') foreach (tc_map_read('auth.json')['sessions'] ?? [] as $s) if (hash_equals($s['t'], $t) && $s['exp'] > time()) return $t;
-	return '';
 }
 function tc_auth(callable $f): bool { return tc_map_change('auth.json', $f, false); }
 function tc_enter(array &$a): void {
@@ -96,6 +89,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 	$me = 'владелец'; $error = ''; $id = is_string($in['id'] ?? null) ? $in['id'] : '';
 	switch ($do) {
 		case 'state': break;
+		case 'export': tc_out(200, tc_export());
 		case 'logout':
 			tc_auth(function (array $a) use ($session) { $a['sessions'] = array_values(array_filter($a['sessions'] ?? [], fn($s) => $s['t'] !== $session)); return $a; });
 			tc_cookie('', 1); tc_out(200, ['ok' => true]);

@@ -18,11 +18,6 @@
 
 <?php include 'lib/module/sys-css.php';?>
 <?php include 'lib/module/sys-js.php';?>
-<script data-cfasync="false">
-/* На этой странице нет фона с частицами: без заглушки скрипт сайта пишет ошибку */
-window.particlesJS = function () {};
-window.pJSDom = [{ pJS: {} }];
-</script>
 <style>
 /* Карта на весь экран под закреплённой шапкой сайта */
 html, body { background: #1a1a1a; overflow: hidden; }
@@ -121,7 +116,7 @@ $tcFlags = JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP;
 		try { w = frame.contentWindow; d = w.document; } catch (e) { return fail(); }
 		if (!w.overviewer || !w.overviewer.map || !w.overviewerConfig) return fail();
 
-		w.TC_MAP = { embed: <?php echo empty($_GET['embed']) ? 'false' : 'true'; ?>, places: PLACES, site: location.origin + location.pathname, hash: location.hash };
+		w.TC_MAP = { embed: <?php echo empty($_GET['embed']) ? 'false' : 'true'; ?>, places: PLACES, site: location.origin + location.pathname, hash: location.hash, admin: <?php echo tc_session() !== '' ? 'true' : 'false'; ?> };
 		d.documentElement.lang = 'ru';
 		var css = d.createElement('link');
 		css.rel = 'stylesheet';

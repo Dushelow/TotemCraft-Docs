@@ -1,7 +1,7 @@
 /* Кабинет владельца: заявки на карту, места, объявление, журнал. Страница: cabinet.php */
 (function () {
 	'use strict';
-	var app = document.getElementById('app'), S = null, tab = 'queue', edit = null, query = '', frame = null, side = null, main = null, lastHash = '';
+	var app = document.getElementById('app'), S = null, tab = 'queue', edit = null, query = '', frame = null, side = null, main = null, spot = null, only = '';
 	var KINDS = { build: 'Постройка', city: 'Город', trade: 'Торговля' };
 	var REASONS = ['На этом месте нет постройки', 'Это чужая база', 'Неподходящее название или описание', 'Такое место уже есть на карте'];
 
@@ -20,10 +20,14 @@
 	function icon(name, size) { return el('span', { className: 'ico', html: window.tcIcon(name, size || 32) }); }
 	function msk(s) { return new Date(s.replace(' ', 'T') + 'Z').toLocaleString('ru-RU', { timeZone: 'Europe/Moscow', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }); }
 	function xyz(p) { return p.x + ' ' + p.y + ' ' + p.z; }
-	function toast(text, bad) {
+	function toast(text, bad, undo) {
 		var old = document.querySelector('.toast'); if (old) old.remove();
-		var t = el('div', { className: 'toast' + (bad ? ' bad' : ''), role: 'status' }, text); document.body.appendChild(t); setTimeout(function () { t.remove(); }, bad ? 6000 : 2500);
+		var t = el('div', { className: 'toast' + (bad ? ' bad' : ''), role: 'status' }, [text, undo ? btn('Отменить', function () { t.remove(); act(this, { do: 'restore', id: undo }, 'Отменено'); }) : null]);
+		document.body.appendChild(t); setTimeout(function () { t.remove(); }, bad ? 6000 : undo ? 9000 : 2500);
 	}
+	var CROSS = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+	function eye(off) { return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>' + (off ? '<path d="M4 20 20 4"/>' : '') + '</svg>'; }
+	function sign(html, title, fn) { return el('button', { type: 'button', className: 'sign', title: title, 'aria-label': title, html: html, on: { click: fn } }); }
 	function api(data) {
 		return fetch(location.pathname, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }).then(function (r) {
 			return r.json().then(function (j) { if (!r.ok) { j.code = r.status; throw j; } return j; });
@@ -32,7 +36,10 @@
 	/* Действие: блокируем кнопку, показываем итог, обновляем экран */
 	function act(b, data, done, after) {
 		b.disabled = true;
-		return api(data).then(function (s) { var was = JSON.stringify(S.places); S = s; toast(done); if (after) after(); draw(); if (JSON.stringify(s.places) !== was) reloadMap(); }, function (e) {
+		return api(data).then(function (s) {
+			S = s; toast(done, false, ['save', 'delete', 'approve'].indexOf(data.do) >= 0 && s.log[0] ? s.log[0].snap : '');
+			if (after) after(); draw(); pushMap();
+		}, function (e) {
 			b.disabled = false; if (e.code === 401) return login(e.error); toast(e.error, true);
 		});
 	}
@@ -58,19 +65,46 @@
 	}
 
 	/* ---------- Карта справа ---------- */
-	function inner() { try { return frame.contentWindow; } catch (e) { return null; } }
+	function inner() { try { return frame.contentWindow.frames[0]; } catch (e) { return null; } }
+	function onMap(f) { var w = inner(); if (w && w.tcMap) f(w.tcMap); }
 	function small() { return window.innerWidth < 900; }
 	function showMap() { frame.parentNode.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-	function goMap(hash) { var w = inner(); if (!w) return; lastHash = hash; w.location.hash = hash; }
-	function reloadMap() { if (frame) { var w = inner(); if (w) w.location.reload(); } }
-	/* Щелчок по карте меняет её адрес на #point/x/z: так форма узнаёт координаты */
-	setInterval(function () {
-		if (!frame || !edit) return;
-		var w = inner(), h = ''; try { h = w.location.hash; } catch (e) {}
-		if (h === lastHash) return; lastHash = h;
-		var m = /^#point\/(-?\d+)\/(-?\d+)$/.exec(h);
-		if (m) { edit.f.x.value = m[1]; edit.f.z.value = m[2]; edit.f.y.value = 64; if (small()) { toast('Точка выбрана: ' + m[1] + ' ' + m[2]); edit.f.x.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }
-	}, 300);
+	/* Карта в кабинете показывает всё: и скрытые места, и заявки, которые ждут */
+	function pushMap() {
+		setSpot(null);
+		onMap(function (m) { m.set(S.places.concat(waiting().map(function (q) { return Object.assign({ rank: 50, zoom: -2, wait: true }, q); }))); if (!edit) m.clear(); });
+	}
+	function look(o) { onMap(function (m) { if (o.id) m.go(o.id); else if (o.x !== '') m.point(+o.x, +o.z, true); }); }
+	function setSpot(p) {
+		if (spot) spot.remove(); spot = null; if (!p) return;
+		spot = el('div', { className: 'spot' }, [el('span', {}, p.x + ' ' + p.z), btn('Добавить место здесь', function () { openEdit(null, false, p); }, 'main'), sign(CROSS, 'Убрать точку', function () { setSpot(null); onMap(function (m) { m.clear(); }); })]);
+		frame.parentNode.appendChild(spot);
+	}
+	/* Щелчок по метке открывает её правку, щелчок по земле или перетаскивание ставит координаты */
+	window.addEventListener('message', function (e) {
+		if (e.origin !== location.origin || !frame || !S || e.source !== inner() || !e.data) return;
+		var d = e.data;
+		if (d.tcCab === 'ready') { pushMap(); if (edit) look(edit.p); }
+		if (d.tcCab === 'place') {
+			var p = S.places.filter(function (x) { return x.id === d.id; })[0], q = waiting().filter(function (x) { return x.id === d.id; })[0];
+			if ((p || q) && !(edit && edit.p.id === d.id)) openEdit(p || q, !p);
+		}
+		if (d.tcCab === 'point') {
+			if (!edit) return setSpot(d);
+			['x', 'y', 'z'].forEach(function (k) { edit.f[k].value = d[k]; });
+			if (small()) { toast('Точка выбрана: ' + d.x + ' ' + d.z); edit.f.x.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+		}
+	});
+	/* Несохранённую правку молча не теряем */
+	function values() { var o = {}; Object.keys(edit.f).forEach(function (k) { o[k] = edit.f[k].type === 'checkbox' ? edit.f[k].checked : edit.f[k].value; }); o.icon = edit.icon; return o; }
+	function dirty() { return !!edit && !!edit.was && JSON.stringify(values()) !== edit.was; }
+	function leave() { return !dirty() || confirm('Правка «' + (edit.f.name.value || 'Новое место') + '» не сохранена. Бросить её?'); }
+	window.addEventListener('beforeunload', function (e) { if (dirty()) e.preventDefault(); });
+	document.addEventListener('keydown', function (e) {
+		if (!edit) return;
+		if (e.key === 'Escape') closeEdit(); else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') { e.preventDefault(); main.querySelector('form').requestSubmit(); }
+	});
+	function closeEdit() { if (!leave()) return; edit = null; draw(); onMap(function (m) { m.clear(); }); }
 
 	/* ---------- Экран ---------- */
 	function start() {
@@ -79,14 +113,22 @@
 		frame = el('iframe', { src: '/map?embed=1', title: 'Карта' });
 		app.appendChild(el('header', {}, [el('a', { href: '/', className: 'home', title: 'На сайт' }, 'Кабинет TotemCraft'), side])); app.appendChild(main); app.appendChild(el('div', { className: 'map' }, frame));
 		draw();
+		fromHash();
 	}
+	/* Сюда ведёт кнопка «Править» с общей карты: #edit=место */
+	function fromHash() {
+		var m = /^#edit=([a-z0-9-]+)$/.exec(location.hash), p = m && S && S.places.filter(function (x) { return x.id === m[1]; })[0];
+		if (m) history.replaceState(null, '', location.pathname);
+		if (p) openEdit(p, false);
+	}
+	window.addEventListener('hashchange', fromHash);
 	function waiting() { return S.queue.filter(function (q) { return q.status === 'wait'; }); }
 	function draw() {
 		var n = waiting().length;
 		document.title = (n ? '(' + n + ') ' : '') + 'Кабинет';
 		side.textContent = '';
-		[['queue', 'Заявки'], ['places', 'Места'], ['notice', 'Объявление'], ['log', 'Журнал'], ['me', 'Вход']].forEach(function (t) {
-			var b = btn(t[1], function () { tab = t[0]; edit = null; draw(); });
+		[['queue', 'Заявки'], ['places', 'Места'], ['notice', 'Объявление'], ['log', 'Журнал'], ['me', 'Настройки']].forEach(function (t) {
+			var b = btn(t[1], function () { if (!leave()) return; tab = t[0]; edit = null; draw(); onMap(function (m) { m.clear(); }); });
 			if (t[0] === 'queue' && n) b.appendChild(el('i', {}, String(n)));
 			if (tab === t[0]) b.setAttribute('aria-current', 'page');
 			side.appendChild(b);
@@ -112,51 +154,60 @@
 				el('div', { className: 'head' }, [icon(q.icon, 36), el('div', {}, [el('h2', {}, q.name), el('small', {}, KINDS[q.kind] + ', ник ' + q.nick + ', ' + msk(q.at))])]),
 				q.text ? el('p', {}, q.text) : null, el('p', { className: 'dim' }, xyz(q)), near(q) ? el('p', { className: 'warn' }, near(q)) : null,
 				el('div', { className: 'acts' }, [btn('Принять', function () { act(this, { do: 'approve', id: q.id }, 'Место на карте'); }, 'main'),
-					btn('Посмотреть', function () { goMap('#point/' + q.x + '/' + q.z); if (small()) showMap(); }), btn('Поправить и принять', function () { openEdit(q, true); }),
+					btn('Посмотреть', function () { look(q); if (small()) showMap(); }), btn('Поправить и принять', function () { openEdit(q, true); }),
 					btn('Отклонить…', function () { box.hidden = !box.hidden; })]), box]));
 		});
 		if (old.length) main.appendChild(el('details', {}, [el('summary', {}, 'Решённые: ' + old.length)].concat(old.slice(0, 50).map(function (q) {
 			return el('div', { className: 'line' }, [el('b', {}, q.name), ' от ' + q.nick + ': ', q.status === 'ok' ? 'принято' : 'отклонено, ' + (q.reason || '')]);
 		}))));
 	}
+	var ONLY = [['', 'Все', function () { return true; }], ['by', 'От игроков', function (p) { return p.by; }], ['hide', 'Скрытые', function (p) { return p.hide; }], ['bare', 'Без описания', function (p) { return !p.text; }]];
 	function drawPlaces() {
-		var list = el('div', { className: 'rows' });
+		var list = el('div', { className: 'rows' }), tabs = el('div', { className: 'only' });
 		function fill() {
-			var s = query.toLowerCase(); list.textContent = '';
-			S.places.slice().sort(function (a, b) { return a.name.localeCompare(b.name, 'ru'); }).filter(function (p) { return (p.name + ' ' + (p.by || '') + ' ' + (p.keys || '')).toLowerCase().indexOf(s) >= 0; }).forEach(function (p) {
-				list.appendChild(el('button', { type: 'button', className: 'row', on: { click: function () { openEdit(p, false); } } }, [icon(p.icon, 28), el('span', {}, [el('b', {}, p.name), el('small', {}, (p.hide ? 'Скрыто, ' : '') + xyz(p) + (p.by ? ', от ' + p.by : ''))])]));
+			var s = query.toLowerCase(), test = ONLY.filter(function (o) { return o[0] === only; })[0][2]; list.textContent = ''; tabs.textContent = '';
+			ONLY.forEach(function (o) { var n = S.places.filter(o[2]).length, b = btn(o[1] + ' ' + n, function () { only = o[0]; fill(); }, 'small'); b.setAttribute('aria-pressed', only === o[0]); tabs.appendChild(b); });
+			S.places.slice().sort(function (a, b) { return a.name.localeCompare(b.name, 'ru'); }).filter(function (p) { return test(p) && (p.name + ' ' + (p.by || '') + ' ' + (p.keys || '')).toLowerCase().indexOf(s) >= 0; }).forEach(function (p) {
+				list.appendChild(el('div', { className: 'row' + (p.hide ? ' off' : '') }, [
+					el('button', { type: 'button', className: 'open', on: { click: function () { openEdit(p, false); } } }, [icon(p.icon, 28), el('span', {}, [el('b', {}, p.name), el('small', {}, (p.hide ? 'Скрыто, ' : '') + xyz(p) + (p.by ? ', от ' + p.by : ''))])]),
+					sign(eye(p.hide), p.hide ? 'Показать на карте' : 'Скрыть с карты', function () { act(this, { do: 'save', id: p.id, place: Object.assign({}, p, { hide: !p.hide }) }, p.hide ? 'Снова на карте' : 'Скрыто с карты'); })]));
 			});
 			if (!list.children.length) list.appendChild(el('p', { className: 'dim' }, 'Ничего не нашлось.'));
 		}
-		main.appendChild(el('div', { className: 'bar' }, [el('h1', {}, 'Места: ' + S.places.length), btn('+ Добавить', function () { openEdit(null, false); }, 'main')]));
+		main.appendChild(el('div', { className: 'bar' }, [el('h1', {}, 'Места'), btn('Добавить', function () { openEdit(null, false); }, 'main')]));
+		main.appendChild(el('p', { className: 'dim' }, 'Нажмите на место в списке или на его метку на карте, чтобы править.'));
 		main.appendChild(el('input', { type: 'search', placeholder: 'Название или ник', 'aria-label': 'Найти место', value: query, on: { input: function () { query = this.value; fill(); } } }));
-		main.appendChild(list); fill();
+		main.appendChild(tabs); main.appendChild(list); fill();
 	}
-	function openEdit(p, fromQueue) { edit = { p: Object.assign({ name: '', kind: 'build', icon: 'house', x: '', y: 64, z: '', text: '', wiki: '', by: fromQueue ? p.nick : '', keys: fromQueue ? p.nick : '', rank: 20, zoom: -2 }, p), q: fromQueue, isNew: !p, f: {} }; draw(); if (p) goMap(fromQueue || p.hide ? '#point/' + p.x + '/' + p.z : '#' + p.id); }
+	function openEdit(p, fromQueue, at) {
+		if (!leave()) return;
+		setSpot(null);
+		edit = { p: Object.assign({ name: '', kind: 'build', icon: 'house', x: at ? at.x : '', y: at ? at.y : 64, z: at ? at.z : '', text: '', wiki: '', by: fromQueue ? p.nick : '', keys: fromQueue ? p.nick : '', rank: 20, zoom: -2 }, p), q: fromQueue, isNew: !p, f: {} };
+		if (!fromQueue) tab = 'places';
+		draw(); edit.was = JSON.stringify(values()); if (p) look(p); else if (!at) onMap(function (m) { m.clear(); });
+		if (!p && !small()) edit.f.name.focus();
+	}
 	function drawEdit() {
-		var p = edit.p, f = edit.f, pick = p.icon, back = function () { edit = null; draw(); };
+		var p = edit.p, f = edit.f; edit.icon = p.icon;
 		function field(key, label, props, tag) { f[key] = el(tag || 'input', Object.assign({ value: p[key] === undefined ? '' : String(p[key]) }, props)); return el('label', {}, [label, f[key]]); }
 		function select(key, label, opts) { f[key] = el('select', {}, opts.map(function (o) { return el('option', { value: String(o[0]) }, o[1]); })); f[key].value = String(p[key]); if (f[key].selectedIndex < 0) { f[key].appendChild(el('option', { value: String(p[key]) }, 'Как сейчас (' + p[key] + ')')); f[key].value = String(p[key]); } return el('label', {}, [label, f[key]]); }
-		var icons = el('div', { className: 'icons' }), names = Object.assign(p.icon === 'ship' ? { ship: 'Корабль' } : {}, window.tcIconNames);
-		Object.keys(names).forEach(function (k) {
-			var b = el('button', { type: 'button', title: names[k], 'aria-label': names[k], html: window.tcIcon(k, 24), on: { click: function () { pick = k; Array.prototype.forEach.call(icons.children, function (c) { c.setAttribute('aria-pressed', c === b); }); } } });
-			b.setAttribute('aria-pressed', k === pick); icons.appendChild(b);
-		});
-		var hide = el('input', { type: 'checkbox', checked: !!p.hide }), save = el('button', { className: 'main' }, edit.q ? 'Принять' : 'Сохранить');
+		var icons = window.tcIconPicker(p.icon, function (k) { edit.icon = k; });
+		f.hide = el('input', { type: 'checkbox', checked: !!p.hide });
+		var save = el('button', { className: 'main' }, edit.q ? 'Принять' : 'Сохранить');
 		var form = el('form', { on: { submit: function (e) {
 			e.preventDefault();
-			var o = { icon: pick, hide: hide.checked }; Object.keys(f).forEach(function (k) { o[k] = f[k].value; });
+			var o = values();
 			act(save, edit.q ? { do: 'approve', id: p.id, place: o } : { do: 'save', id: p.id || '', place: o }, edit.q ? 'Место на карте' : 'Сохранено', function () { edit = null; });
 		} } }, [
-			btn('← Назад', back, 'link'), el('h1', {}, edit.isNew ? 'Новое место' : p.name),
+			el('div', { className: 'bar top' }, [el('h1', {}, edit.isNew ? 'Новое место' : p.name), sign(CROSS, 'Закрыть', closeEdit)]),
 			field('name', 'Название', { maxLength: 60, required: true }),
-			el('div', { className: 'three' }, [field('x', 'X', { inputMode: 'text' }), field('y', 'Y', {}), field('z', 'Z', {})]), el('p', { className: 'dim' }, 'Можно нажать на карту: X и Z подставятся сами.'), btn('Выбрать на карте', showMap, 'phone'),
+			el('div', { className: 'three' }, [field('x', 'X', { inputMode: 'text' }), field('y', 'Y', {}), field('z', 'Z', {})]), el('p', { className: 'dim' }, edit.isNew || edit.q ? 'Нажмите на карту, и координаты подставятся сами.' : 'Перетащите метку на карте или нажмите на новое место.'), btn('Выбрать на карте', showMap, 'phone'),
 			select('kind', 'Что это', (p.kind === 'start' ? [['start', 'Спавн']] : []).concat(Object.keys(KINDS).map(function (k) { return [k, KINDS[k]]; }))),
 			el('span', { className: 'cap' }, 'Значок'), icons, field('text', 'Описание', { maxLength: 400, rows: 4 }, 'textarea'),
 			field('wiki', 'Страница вики', { placeholder: 'Ссылка, можно не заполнять' }), field('by', 'От какого игрока', { maxLength: 40 }), field('keys', 'Ещё слова для поиска', { maxLength: 200 }),
 			el('div', { className: 'two' }, [field('rank', 'Порядок, меньше значит выше', {}), select('zoom', 'Вид при открытии', [[-1, 'Близко'], [-2, 'Обычно'], [-3, 'Далеко'], [-4, 'Очень далеко']])]),
-			edit.q ? null : el('label', { className: 'check' }, [hide, 'Скрыть с карты']),
-			el('div', { className: 'acts stick' }, [save, btn('Отмена', back), edit.q || edit.isNew ? null : btn('Удалить', function () {
+			edit.q ? null : el('label', { className: 'check' }, [f.hide, 'Скрыть с карты']),
+			el('div', { className: 'acts stick' }, [save, btn('Отмена', closeEdit), edit.q || edit.isNew ? null : btn('Удалить', function () {
 				if (confirm('Удалить «' + p.name + '» с карты? Вернуть можно будет в журнале.')) act(this, { do: 'delete', id: p.id }, 'Удалено', function () { edit = null; });
 			}, 'bad')])]);
 		main.appendChild(form);
@@ -184,15 +235,22 @@
 	function drawMe() {
 		var a = el('input', { type: 'password', autocomplete: 'current-password' }), b = el('input', { type: 'password', autocomplete: 'new-password' });
 		function out(what) { return function () { api({ do: what }).then(function () { login('Вы вышли.'); }, function (e) { toast(e.error, true); }); }; }
-		main.appendChild(el('h1', {}, 'Вход'));
+		main.appendChild(el('h1', {}, 'Настройки'));
 		main.appendChild(el('p', { className: 'dim' }, 'Открытых входов: ' + S.sessions + '. Вход держится 30 дней.'));
 		main.appendChild(el('div', { className: 'acts' }, [btn('Выйти', out('logout')), btn('Выйти на всех устройствах', out('logoutall'))]));
+		main.appendChild(el('h2', {}, 'Копия мест и заявок'));
+		main.appendChild(el('p', { className: 'dim' }, 'Копии делаются сами каждый день. Этой кнопкой можно забрать свежую себе на компьютер.'));
+		main.appendChild(el('div', { className: 'acts gap' }, btn('Скачать копию', function () {
+			api({ do: 'export' }).then(function (d) {
+				var a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(d, null, 1)], { type: 'application/json' })), download: 'totemcraft-map-' + d.at.slice(0, 10) + '.json' }); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+			}, function (e) { toast(e.error, true); });
+		})));
 		main.appendChild(el('form', { on: { submit: function (e) { e.preventDefault(); act(this.querySelector('.main'), { do: 'password', old: a.value, password: b.value }, 'Пароль сменён'); } } }, [el('h2', {}, 'Сменить пароль'), el('label', {}, ['Старый', a]), el('label', {}, ['Новый, не короче 10 знаков', b]), el('div', { className: 'acts' }, el('button', { className: 'main' }, 'Сменить'))]));
 	}
 	/* Новые заявки сами появляются раз в минуту, если ничего не редактируется */
 	setInterval(function () {
 		if (!S || !frame || edit || tab !== 'queue' || document.hidden || main.contains(document.activeElement)) return;
-		api({ do: 'state' }).then(function (s) { var was = waiting().length; S = s; if (waiting().length !== was) draw(); }, function () {});
+		api({ do: 'state' }).then(function (s) { var was = waiting().length; S = s; if (waiting().length !== was) { draw(); pushMap(); } }, function () {});
 	}, 60000);
 
 	if (/^#setup=/.test(location.hash)) login(); else api({ do: 'state' }).then(function (s) { S = s; start(); }, function (e) { login(e.code === 401 ? '' : e.error); });

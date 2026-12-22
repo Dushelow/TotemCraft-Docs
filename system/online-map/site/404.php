@@ -7,10 +7,6 @@
 <?php include 'lib/module/sys-meta.php';?>
 <?php include 'lib/module/sys-css.php';?>
 <?php include 'lib/module/sys-js.php';?>
-<script data-cfasync="false">
-window.particlesJS = function () {};
-window.pJSDom = [{ pJS: {} }];
-</script>
 <style>
 html, body { background: #1a1a1a; }
 .tc-404 {

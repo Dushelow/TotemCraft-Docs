@@ -1,7 +1,7 @@
 /* Значки мест: рисунки по клеткам. Общие для карты (map-ui.js) и кабинета. */
 (function () {
 	'use strict';
-	var COLORS = { w: '#ece9e0', g: '#9b9da0', d: '#5a5d63', b: '#9a6533', n: '#5f3c1c', y: '#f2c14e', o: '#cf8a24', r: '#c8483d', e: '#45c872', E: '#23814a', p: '#f4adc8', P: '#d9779f', v: '#a75be8', V: '#5d2b95', k: '#17181a', s: '#5aa0e6', S: '#2f6cab' };
+	var COLORS = { w: '#ece9e0', g: '#9b9da0', d: '#5a5d63', b: '#9a6533', n: '#5f3c1c', y: '#f2c14e', o: '#cf8a24', r: '#c8483d', e: '#45c872', E: '#23814a', p: '#f4adc8', P: '#d9779f', v: '#a75be8', V: '#5d2b95', k: '#17181a', s: '#5aa0e6', S: '#2f6cab', c: '#6be3dd', C: '#2f9c99' };
 	var ART = {
 		ship: ['....b.....', '..wwbww...', '.wwwbwww..', '.wwwbwwww.', '.wwwbwwww.', '....b.....', 'nbbbbbbbbn', '.nbbbbbbn.', '..nnnnnn..', 'ss.ss.ss.s'],
 		house: ['....rr....', '...rrrr...', '..rrrrrr..', '.rrrrrrrr.', 'rrwwwwwwrr', '..wswwsw..', '..wwwwww..', '..wwnnww..', '..wwnnww..', '..wwnnww..'],
@@ -22,6 +22,42 @@
 		book: ['..........', '.rrrr.rrrr', '.rwwwrwwwr', '.rwgwrwgwr', '.rwwwrwwwr', '.rwgwrwgwr', '.rwwwrwwwr', '.rwwwrwwwr', '.rrrrrrrrr', '..........'],
 		fire: ['....r.....', '....rr....', '..r.rrr...', '..rrror...', '.rrroorr..', '.rrooorr..', '.rrooyor..', '.rroyyor..', '..rryyrr..', '...rrrr...'],
 		pit: ['..gggggg..', '.gddddddg.', 'gddkkkkddg', 'gdkkkkkkdg', 'gdkkkkkkdg', 'gdkkkkkkdg', 'gdkkkkkkdg', 'gddkkkkddg', '.gddddddg.', '..gggggg..'],
+		lighthouse: ['...rrrr...', '...yyyy...', '..dddddd..', '...wwww...', '...rrrr...', '...wwww...', '..rrrrrr..', '..wwwwww..', '..rrnnrr..', '.ddnnnndd.'],
+		mill: ['w........w', 'ww.rrrr.ww', '.wwrrrrww.', '..wwrrww..', '..bwwwwb..', '..bwwwwb..', '..wwbbww..', '.wwbbbbww.', 'wwbbnnbbww', 'w.bbnnbb.w'],
+		shop: ['..........', 'rrwwrrwwrr', 'rrwwrrwwrr', 'rrwwrrwwrr', 'b........b', 'b.yy..ee.b', 'bbbbbbbbbb', 'nbbnbbnbbn', 'nbbnbbnbbn', 'n........n'],
+		tent: ['....bb....', '...yyoo...', '...yyoo...', '..yyyooo..', '..yykkoo..', '.yyykkooo.', '.yykkkkoo.', 'yyykkkkooo', 'yykkkkkkoo', 'bbbbbbbbbb'],
+		bridge: ['..........', '..........', 'g.g.gg.g.g', 'gggggggggg', 'wggwggwggw', 'ggg....ggg', 'gg......gg', 'gg.ssss.gg', 'ssssssssss', 'SsSSsSSsSS'],
+		pyramid: ['..........', '....yo....', '....yo....', '...yyoo...', '...yyoo...', '..yyyooo..', '..yyyooo..', '.yyyyoooo.', '.yyykkooo.', 'yyyykkoooo'],
+		tree: ['...eeee...', '..eeEeee..', '.eeeeeEee.', '.eEeeeeee.', '.eeeeEeee.', '..eeeeee..', '....bn....', '....bn....', '....bn....', '...bbnn...'],
+		spruce: ['....eE....', '...eeEE...', '..eeeEEE..', '...eeEE...', '..eeeEEE..', '.eeeeEEEE.', '..eeeEEE..', '.eeeeEEEE.', 'eeeeeEEEEE', '....nn....'],
+		flower: ['...rrrr...', '..rrrrrr..', '..rryyrr..', '..rryyrr..', '..rrrrrr..', '...rrrr...', '....e.ee..', '.ee.eee...', '..eee.....', '....e.....'],
+		mushroom: ['..........', '...rrrr...', '..rwrrrr..', '.rrrrrwwr.', '.rwwrrwwr.', 'rrwwrrrrrr', 'rrrrrrrrwr', '...wwww...', '...wgww...', '...wwww...'],
+		mountain: ['..........', '....ww....', '...wwww...', '...wwgw...', '..ggwggd..', '..gggggd..', '.gggggddd.', '.ggggdddd.', 'gggggggddd', 'gggggggddd'],
+		cactus: ['....eE....', '....eE..e.', '.e..eE..e.', '.e..eE.ee.', '.eeeeEeee.', '....eE....', '....eE....', '....eE....', '....eE....', '..yyyyyy..'],
+		star: ['....yy....', '....yy....', '...yyyy...', 'yyyyyyyyyy', '.yyywwyyy.', '..yyyyyy..', '..yyyyyo..', '.yyyooyyo.', '.yyo..oyo.', '.o......o.'],
+		heart: ['..........', '.rrr..rrr.', 'rrwrrrrrrr', 'rwwrrrrrrr', 'rrrrrrrrrr', 'rrrrrrrrrr', '.rrrrrrrr.', '..rrrrrr..', '...rrrr...', '....rr....'],
+		crown: ['..........', 'y...yy...y', 'y...yy...y', 'yy.yyyy.yy', 'yyyyyyyyyy', 'yyyyyyyyyy', 'yryyssyyry', 'yryyssyyry', 'oooooooooo', '..........'],
+		flag: ['.g........', '.grrrrr...', '.grrrrrrr.', '.grrrrrrr.', '.grrrrrrr.', '.g..rrrrr.', '.g........', '.g........', '.g........', 'ggg.......'],
+		chest: ['..........', '.nnnnnnnn.', 'nbbbbbbbbn', 'nbbbbbbbbn', 'nnnnyynnnn', 'nbbbyybbbn', 'nbbbbbbbbn', 'nbbbbbbbbn', 'nbbbbbbbbn', '.nnnnnnnn.'],
+		pickaxe: ['..cccc....', '...ccccnn.', '.....cnbn.', '.....nbcc.', '....nbncc.', '...nbn.cc.', '..nbn..cc.', '.nbn....c.', 'nbn.......', 'nn........'],
+		diamond: ['..........', '..cccccc..', '.cwwcccCC.', 'cwwcccccCC', 'cccccccCCC', '.ccccccCC.', '..ccccCC..', '...ccCC...', '....cC....', '..........'],
+		anvil: ['..........', 'gggggggggg', 'gddddddddg', '.ggggggggg', '...gggg...', '...gddg...', '...gddg...', '..gggggg..', '.gddddddg.', '.gggggggg.'],
+		rail: ['bbgbbbbgbb', '..g....g..', '..g....g..', 'bbgbbbbgbb', '..g....g..', '..g....g..', 'bbgbbbbgbb', '..g....g..', '..g....g..', 'bbgbbbbgbb'],
+		boat: ['..........', '....n.....', '....nww...', '....nwww..', '....nwwww.', '....n.....', 'bbbbbbbbbb', '.bbbbbbbb.', '..nnnnnn..', 'sssSSsssSS'],
+		anchor: ['...gggg...', '...g..g...', '...gggg...', '....gg....', '..gggggg..', '....gg....', 'g...gg...g', 'gg..gg..gg', '.gggggggg.', '...gggg...'],
+		sign: ['..........', '.bbbbbbbb.', '.bnnnnnnb.', '.bbbbbbbb.', '.bnnnnbbb.', '.bbbbbbbb.', '....nn....', '....nn....', '....nn....', '....nn....'],
+		compass: ['..gggggg..', '.gkkkkkkg.', 'gkkkkkrkkg', 'gkkkkrrkkg', 'gkkkrrkkkg', 'gkkkwwkkkg', 'gkkwwkkkkg', 'gkkwkkkkkg', '.gkkkkkkg.', '..gggggg..'],
+		eye: ['..........', '...EEEE...', '..EeeeeE..', '.EeekkeeE.', '.EeekkeeE.', '.EeekkeeE.', '.EeekkeeE.', '..EeeeeE..', '...EEEE...', '..........'],
+		creeper: ['eeeeeeeeee', 'eEeeeeeeEe', 'eekkeekkee', 'eekkeekkee', 'eeeekkeeee', 'eeekkkkeee', 'eeekkkkeee', 'eeekeekeee', 'eeeeeeeeee', 'EeeeeeeeeE'],
+		skull: ['..wwwwww..', '.wwwwwwww.', '.wwwwwwww.', '.wkkwwkkw.', '.wkkwwkkw.', '.wwwkkwww.', '..wwwwww..', '..wkwwkw..', '..wkwwkw..', '..........'],
+		shield: ['..........', '.nnnnnnnn.', '.nbbwwbbn.', '.nbbwwbbn.', '.nwwwwwwn.', '.nbbwwbbn.', '.nbbwwbbn.', '..nbwwbn..', '...nbbn...', '....nn....'],
+		bed: ['..........', '..........', '..........', 'nwwrrrrrr.', 'nwwrrrrrrr', 'nrrrrrrrrr', 'nbbbbbbbbb', 'nn......nn', 'n........n', '..........'],
+		potion: ['....bb....', '...wwww...', '....ww....', '....ww....', '...wppw...', '..wppppw..', '.wpppPppw.', '.wppPpppw.', '.wppppppw.', '..wwwwww..'],
+		lantern: ['....gg....', '...g..g...', '...gggg...', '..gyyyyg..', '..gyooyg..', '..gyooyg..', '..gyooyg..', '..gyyyyg..', '..gggggg..', '...gggg...'],
+		bell: ['....oo....', '...yyyy...', '..yywyyy..', '..ywyyyy..', '..yyyyyy..', '..yyyyyy..', '.yyyyyyyy.', 'yyyyyyyyyy', 'oooooooooo', '....oo....'],
+		note: ['...ssssss.', '...ssssss.', '...s....s.', '...s....s.', '...s....s.', '...s..sss.', '.sss.ssss.', 'ssss.sss..', 'sss.......', '..........'],
+		mug: ['..........', '.wwwwww...', 'wwwwwwww..', 'byyyyyybb.', 'byoyoyyb.b', 'byoyoyyb.b', 'byoyoyyb.b', 'byoyoyybb.', 'byyyyyyb..', 'bbbbbbbb..'],
+		cake: ['..........', '...r..r...', '.wwwwwwww.', 'wwrwwwrwww', 'wwwwwwwwww', 'bwbbwbbwbb', 'bbbbbbbbbb', 'bnbbnbbnbb', 'bbbbbbbbbb', '..........'],
 		pin: ['..rrrrrr..', '.rrrrrrrr.', '.rrwwwwrr.', '.rrwwwwrr.', '.rrwwwwrr.', '.rrrrrrrr.', '..rrrrrr..', '...rrrr...', '....rr....', '....rr....']
 	};
 	function icon(name, size) {
@@ -38,6 +74,26 @@
 		return '<svg width="' + size + '" height="' + size + '" viewBox="0 ' + (rows.length - 10) / 2 + ' 10 10" shape-rendering="crispEdges" aria-hidden="true">' + out + '</svg>';
 	}
 	window.tcIcon = icon;
-	/* Что можно выбрать в форме */
-	window.tcIconNames = { house: 'Дом', castle: 'Замок', church: 'Церковь', clock: 'Башня', statue: 'Статуя', torii: 'Ворота', island: 'Остров', swords: 'Мечи', emerald: 'Изумруд', gold: 'Золото', portal: 'Портал', wheat: 'Поле', fish: 'Рыба', cherry: 'Сакура', snow: 'Снеговик', book: 'Книги', fire: 'Огонь', pit: 'Яма' };
+	/* Что можно выбрать в форме. Тот же список держит сервер: TC_MAP_ICONS в map-store.php, совпадение сверяют тесты */
+	window.tcIconGroups = [
+		['Здания', { house: 'Дом', castle: 'Замок', church: 'Церковь', clock: 'Башня', lighthouse: 'Маяк', mill: 'Мельница', shop: 'Лавка', tent: 'Палатка', bridge: 'Мост', pyramid: 'Пирамида', statue: 'Статуя', torii: 'Ворота' }],
+		['Природа', { tree: 'Дерево', spruce: 'Ёлка', cherry: 'Сакура', flower: 'Цветок', mushroom: 'Гриб', cactus: 'Кактус', wheat: 'Поле', mountain: 'Гора', island: 'Остров', fish: 'Рыба', snow: 'Снеговик', fire: 'Огонь', pit: 'Яма' }],
+		['Дорога', { portal: 'Портал', eye: 'Портал в Энд', rail: 'Рельсы', boat: 'Лодка', anchor: 'Порт', sign: 'Табличка', compass: 'Компас', flag: 'Флаг' }],
+		['Дела', { chest: 'Сундук', emerald: 'Изумруд', gold: 'Золото', diamond: 'Алмаз', pickaxe: 'Шахта', anvil: 'Кузница', potion: 'Зелья', book: 'Книги', swords: 'Мечи', shield: 'Щит', creeper: 'Крипер', skull: 'Череп' }],
+		['Отдых', { mug: 'Таверна', cake: 'Торт', bed: 'Ночлег', note: 'Музыка', bell: 'Колокол', lantern: 'Фонарь', star: 'Звезда', heart: 'Сердце', crown: 'Корона' }]
+	];
+	/* Готовый выбор значка: сетка по разделам. Общая для формы игрока и кабинета */
+	window.tcIconPicker = function (chosen, pick) {
+		var box = document.createElement('div'), all = []; box.className = 'tc-pick';
+		window.tcIconGroups.forEach(function (g) {
+			var cap = document.createElement('div'), row = document.createElement('div'); cap.className = 'tc-pick-cap'; cap.textContent = g[0]; row.className = 'tc-pick-row';
+			Object.keys(g[1]).forEach(function (k) {
+				var b = document.createElement('button'); b.type = 'button'; b.title = g[1][k]; b.setAttribute('aria-label', g[1][k]); b.innerHTML = icon(k, 24);
+				b.setAttribute('aria-pressed', k === chosen); all.push(b); row.appendChild(b);
+				b.addEventListener('click', function () { all.forEach(function (n) { n.setAttribute('aria-pressed', n === b); }); pick(k); });
+			});
+			box.appendChild(cap); box.appendChild(row);
+		});
+		return box;
+	};
 })();

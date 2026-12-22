@@ -3,14 +3,14 @@
 (function () {
 	'use strict';
 	var map = overviewer.map, conf = overviewerConfig.tilesets[0];
-	var EMBED = !!window.TC_MAP.embed, places = window.TC_MAP.places, site = window.TC_MAP.site, WIKI = 'https://wiki.totemcraft.net';
+	var EMBED = !!window.TC_MAP.embed, ADMIN = !!window.TC_MAP.admin, places = window.TC_MAP.places, site = window.TC_MAP.site, WIKI = 'https://wiki.totemcraft.net';
 	var EDGE = 10000, START = { x: 333, z: -777 }, START_ZOOM = -7;
 	var KINDS = { start: 'Спавн', city: 'Город', build: 'Постройка', trade: 'Торговля' };
 	var FILTERS = [['', 'Все'], ['city', 'Города'], ['build', 'Постройки'], ['trade', 'Торговля']];
 	var narrow = window.matchMedia('(max-width: 700px)');
 	var filter = '', selected = null, point = null, pointMarker = null, zone = null, hashLock = '', moving = false;
 	var form = null, draft = {}, byCoords = false, MINE = 'tcMapMine';
-	var PICK = window.tcIconNames;
+	var listOpen = false, listScroll = 0;
 
 	var icon = window.tcIcon; // map-icons.js
 
@@ -32,11 +32,13 @@
 		var a = n % 10, b = n % 100;
 		return n.toLocaleString('ru-RU') + (a === 1 && b !== 11 ? ' блок' : a > 1 && a < 5 && (b < 12 || b > 14) ? ' блока' : ' блоков');
 	}
-	function fromSpawn(x, z, short) {
-		var dx = x - START.x, dz = z - START.z, d = Math.round(Math.sqrt(dx * dx + dz * dz) / 10) * 10;
-		if (d < 30) return 'у спавна';
+	function way(dx, dz) {
 		var side = ['северу', 'северо-востоку', 'востоку', 'юго-востоку', 'югу', 'юго-западу', 'западу', 'северо-западу'];
-		return blocks(d) + ' к ' + side[(Math.round(Math.atan2(dx, -dz) / (Math.PI / 4)) + 8) % 8] + (short ? '' : ' от спавна');
+		return blocks(Math.round(Math.hypot(dx, dz) / 10) * 10) + ' к ' + side[(Math.round(Math.atan2(dx, -dz) / (Math.PI / 4)) + 8) % 8];
+	}
+	function fromSpawn(x, z, short) {
+		var dx = x - START.x, dz = z - START.z;
+		return Math.hypot(dx, dz) < 25 ? 'у спавна' : way(dx, dz) + (short ? '' : ' от спавна');
 	}
 	function copy(btn, text) {
 		var old = btn.textContent;
@@ -48,19 +50,46 @@
 		if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { done(true); }, byHand); else byHand();
 	}
 
-	/* ---------- Панель ---------- */
-	var panel = el('section', 'tc-panel'), top = el('div', 'tc-top'), body = el('div', 'tc-body');
+	/* ---------- Панель и кнопки ---------- */
+	function svg(path) { return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" aria-hidden="true">' + path + '</svg>'; }
+	var GLYPH = { search: svg('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>'), add: svg('<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21zM12 6.5v6M9 9.5h6"/>'), close: svg('<path d="m6 6 12 12M18 6 6 18"/>'), aim: svg('<circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>') };
+	function glyph(cls, name, title, fn) { var b = button(cls, '', fn); b.innerHTML = GLYPH[name]; b.setAttribute('aria-label', title); b.setAttribute('data-tip', title); return b; }
+	var panel = el('section', 'tc-panel'), top = el('div', 'tc-top'), body = el('div', 'tc-body'), bar = el('div', 'tc-bar');
 	panel.setAttribute('aria-label', 'Места на карте');
 	var input = el('input'); input.type = 'search'; input.placeholder = 'Место или координаты'; input.autocomplete = 'off'; input.setAttribute('aria-label', 'Найти место или координаты');
-	var toggle = button('', '', function () { open(!panel.classList.contains('is-open')); });
-	toggle.innerHTML = '<svg class="tc-arrow" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.5" d="m5 9 7 7 7-7"/></svg>';
-	top.appendChild(input); top.appendChild(toggle); panel.appendChild(top); panel.appendChild(body); document.body.appendChild(panel);
-	L.DomEvent.disableClickPropagation(panel); L.DomEvent.disableScrollPropagation(panel);
+	var bSearch = glyph('', 'search', 'Поиск мест', function () { if (listOpen && panel.classList.contains('is-list')) closeList(); else openList(true); });
+	var bAdd = glyph('', 'add', 'Добавить своё место', function () { if (form) closeCard(); else showForm(); });
+	bar.appendChild(bSearch); if (!EMBED) bar.appendChild(bAdd);
+	var bCoords = glyph('', 'aim', 'Перейти по координатам', function () { byCoords = !byCoords; showList(); if (byCoords) body.querySelector('.tc-go input').focus(); });
+	top.appendChild(input); top.appendChild(bCoords);
+	top.appendChild(glyph('', 'close', 'Закрыть поиск', function () { if (input.value) { input.value = ''; showList(); layout(); input.focus(); } else closeList(); }));
+	panel.appendChild(top); panel.appendChild(body); document.body.appendChild(panel); document.body.appendChild(bar);
+	[panel, bar].forEach(function (n) { L.DomEvent.disableClickPropagation(n); L.DomEvent.disableScrollPropagation(n); });
 
-	function open(yes) {
-		panel.classList.toggle('is-open', yes); document.body.classList.toggle('tc-open', yes);
-		toggle.setAttribute('aria-expanded', yes); toggle.setAttribute('aria-label', yes ? 'Свернуть список' : 'Показать список');
+	function open(yes) { panel.classList.toggle('is-open', yes); document.body.classList.toggle('tc-open', yes); marks(); }
+	function marks() {
+		var on = panel.classList.contains('is-open');
+		bSearch.setAttribute('aria-pressed', on && panel.classList.contains('is-list')); bAdd.setAttribute('aria-pressed', on && !!form);
+		document.body.classList.toggle('tc-picking', !!form);
 	}
+	function openList(focus) {
+		if (selected || point || form) { clearExtras(); say(viewHash()); }
+		listOpen = true; showList(); open(true); layout();
+		if (focus && !narrow.matches) input.focus();
+	}
+	function closeList() { listOpen = false; input.value = ''; filter = ''; byCoords = false; showList(); open(false); layout(); }
+	/* Крестик карточки: если пришли из списка, возвращаемся в него на то же место */
+	function closeCard() {
+		clearExtras(); showList(); open(listOpen); layout(); say(viewHash());
+		if (listOpen) body.querySelector('.tc-list').scrollTop = listScroll;
+	}
+	function head(title, art) {
+		var h = el('div', 'tc-card-head'); if (art) h.innerHTML = icon(art, 40);
+		h.appendChild(el('h2', '', title)); h.appendChild(glyph('tc-x', 'close', 'Закрыть', closeCard)); return h;
+	}
+	/* Кабинету: что хозяин нажал на карте */
+	function tell(type, data) { if (EMBED) parent.parent.postMessage(Object.assign({ tcCab: type }, data), location.origin); }
+
 	/* Понимает «100 -200», «100 64 -200», «x: 100 z: -200», строку из F3 и то, что копирует F3+C */
 	function parseCoords(s) {
 		var nether = /the_nether/.test(s), tp = /\btp\b/.test(s);
@@ -85,10 +114,7 @@
 		return b;
 	}
 	function showList() {
-		body.textContent = '';
-		var tools = el('div', 'tc-tools'), find = button('', 'По координатам', function () { byCoords = !byCoords; showList(); if (byCoords) body.querySelector('.tc-go input').focus(); });
-		find.setAttribute('aria-expanded', byCoords);
-		tools.appendChild(find); if (!EMBED) tools.appendChild(button('', '+ Своё место', function () { showForm(); })); body.appendChild(tools);
+		body.textContent = ''; panel.classList.add('is-list'); bCoords.setAttribute('aria-pressed', byCoords); marks();
 		if (byCoords) body.appendChild(coordsForm());
 		var chips = el('div', 'tc-chips');
 		FILTERS.forEach(function (f) {
@@ -96,15 +122,17 @@
 			b.setAttribute('aria-pressed', filter === f[0]); chips.appendChild(b);
 		});
 		body.appendChild(chips);
-		var list = el('div', 'tc-list'), c = parseCoords(input.value), items = found();
+		var list = el('div', 'tc-list'), c = parseCoords(input.value), q = plain(input.value.trim()), items = found();
+		if (q) items = items.filter(function (p) { return plain(p.name).indexOf(q) >= 0; }).concat(items.filter(function (p) { return plain(p.name).indexOf(q) < 0; })); // сначала совпавшие названия
 		if (c) {
 			if (outside(c)) list.appendChild(el('div', 'tc-empty', 'На карте только центр мира: до 10 000 блоков в каждую сторону.'));
 			else list.appendChild(row('Перейти к ' + xz(c.x, c.z), fromSpawn(c.x, c.z), 'pin', function () { showPoint(c.x, c.z, true, true, c.y); }));
 		} else {
 			items.forEach(function (p) { list.appendChild(row(p.name, p.reason ? 'Не добавлено' : p.wait ? 'На проверке' : p.kind === 'start' ? 'Здесь появляются новички' : KINDS[p.kind] + ', ' + fromSpawn(p.x, p.z, true), p.icon, function () { select(p, true); })); });
 			if (!items.length) list.appendChild(el('div', 'tc-empty', 'Ничего не нашлось. Можно ввести координаты, например: -1628 140'));
+			if (!items.length && !EMBED) list.appendChild(row('Добавить своё место', 'Мы проверим, и его увидят все', 'flag', function () { showForm(); }));
 		}
-		body.appendChild(list);
+		list.addEventListener('scroll', function () { listScroll = list.scrollTop; }); body.appendChild(list);
 		var foot = el('div', 'tc-foot'), day = new Date(conf.last_rendertime * 1000);
 		foot.appendChild(document.createTextNode('Карта обновлена ' + day.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' }) + '. '));
 		body.appendChild(foot);
@@ -134,15 +162,14 @@
 		draft.x = Math.round(c.x); draft.y = c.y === undefined ? 64 : c.y; draft.z = Math.round(c.z);
 		var at = ll(draft.x, draft.y, draft.z);
 		if (pointMarker) pointMarker.remove();
-		pointMarker = pin(at); if (move) go(at, Math.max(map.getZoom(), level(-3))); else reveal(at);
+		pointMarker = pin(at, function (w) { if (form) form.pick(w); }); if (move) go(at, Math.max(map.getZoom(), level(-3))); else reveal(at);
 	}
 	function showForm(c) {
-		clearExtras(); body.textContent = '';
+		clearExtras(); body.textContent = ''; panel.classList.remove('is-list');
 		if (!draft.kind) { draft.kind = 'build'; draft.icon = 'house'; }
 		var f = form = el('form', 'tc-card tc-form'), err = el('div', 'tc-err'), send = el('button', 'tc-main', 'Отправить'), place;
 		f.noValidate = true;
-		f.appendChild(button('tc-back', '← Все места', function () { deselect(); }));
-		f.appendChild(el('h2', '', 'Своё место на карте'));
+		f.appendChild(head('Своё место на карте'));
 		function field(label, key, max, tag) {
 			var l = el('label', '', label), i = el(tag || 'input'); i.maxLength = max; i.value = draft[key] || ''; i.autocomplete = 'off';
 			i.addEventListener('input', function () { draft[key] = i.value; }); l.appendChild(i); f.appendChild(l); return i;
@@ -160,12 +187,7 @@
 		});
 		f.appendChild(kinds);
 		f.appendChild(el('span', 'tc-cap', 'Значок'));
-		var icons = el('div', 'tc-icons');
-		Object.keys(PICK).forEach(function (k) {
-			var b = button('', '', function () { draft.icon = k; Array.prototype.forEach.call(icons.children, function (n) { n.setAttribute('aria-pressed', n === b); }); });
-			b.innerHTML = icon(k, 24); b.title = PICK[k]; b.setAttribute('aria-label', PICK[k]); b.setAttribute('aria-pressed', draft.icon === k); icons.appendChild(b);
-		});
-		f.appendChild(icons);
+		f.appendChild(window.tcIconPicker(draft.icon, function (k) { draft.icon = k; }));
 		var about = field('Пара слов о месте, можно не писать', 'text', 200, 'textarea'); about.rows = 3;
 		if (!draft.nick) try { draft.nick = localStorage.getItem('tcMapNick') || ''; } catch (e) {}
 		field('Ваш ник в игре', 'nick', 17).placeholder = 'Как в Minecraft';
@@ -208,10 +230,10 @@
 		}).catch(function () {});
 	}
 	function showCard(o) {
-		body.textContent = '';
-		var card = el('div', 'tc-card'), head = el('div', 'tc-card-head'), facts = el('dl', 'tc-facts'), acts = el('div', 'tc-acts');
-		card.appendChild(button('tc-back', '← Все места', function () { deselect(); open(true); }));
-		head.innerHTML = icon(o.icon, 40); head.appendChild(el('h2', '', o.name)); card.appendChild(head);
+		if (EMBED) return; // в кабинете вместо карточки форма правки
+		body.textContent = ''; panel.classList.remove('is-list');
+		var card = el('div', 'tc-card'), facts = el('dl', 'tc-facts'), acts = el('div', 'tc-acts');
+		card.appendChild(head(o.name, o.icon));
 		if (o.reason) card.appendChild(el('p', 'tc-err', 'Не добавлено: ' + o.reason));
 		else if (o.wait) card.appendChild(el('p', 'tc-note', 'Отправлено. Пока место видно только вам, после проверки его увидят все.'));
 		if (o.text) card.appendChild(el('p', '', o.text));
@@ -221,11 +243,22 @@
 		if (o.by) { facts.appendChild(el('dt', '', 'От игрока')); facts.appendChild(el('dd', '', o.by)); }
 		card.appendChild(facts);
 		if (o.wiki) { var a = el('a', 'tc-main', 'Читать в вики'); a.href = WIKI + o.wiki; a.target = '_blank'; a.rel = 'noopener'; acts.appendChild(a); }
-		if (o === selected && o.reason) acts.appendChild(button('tc-main', 'Убрать', function () { forget(o.id); deselect(); }));
-		if (o.add && !EMBED) acts.appendChild(button('tc-main', '+ Добавить место здесь', o.add));
-		if (!o.wait) acts.appendChild(button(o.wiki || o.add ? '' : 'tc-main', 'Скопировать ссылку', function () { copy(this, site + '#' + o.link); }));
+		if (o === selected && o.reason) acts.appendChild(button('tc-main', 'Убрать', function () { forget(o.id); closeCard(); }));
+		if (o.add) acts.appendChild(button('tc-main', 'Добавить место здесь', o.add));
+		if (!o.wait) {
+			var url = site + '#' + o.link, phone = navigator.share && window.matchMedia('(hover: none)').matches;
+			acts.appendChild(button(o.wiki || o.add ? '' : 'tc-main', phone ? 'Поделиться' : 'Скопировать ссылку', function () { if (phone) navigator.share({ title: o.name, url: url }).catch(function () {}); else copy(this, url); }));
+		}
 		if (!o.wiki) acts.appendChild(button('', 'Скопировать координаты', function () { copy(this, Math.round(o.x) + ' ' + Math.round(o.z)); }));
-		card.appendChild(acts); body.appendChild(card); open(true); card.scrollTop = 0;
+		if (ADMIN && o === selected && !o.wait) { var ed = el('a', '', 'Править'); ed.href = '/cabinet#edit=' + o.id; ed.target = '_top'; acts.appendChild(ed); }
+		card.appendChild(acts);
+		var close = places.filter(function (p) { return p !== o && !p.wait && Math.hypot(p.x - o.x, p.z - o.z) <= 2500; }).sort(function (a, b) { return Math.hypot(a.x - o.x, a.z - o.z) - Math.hypot(b.x - o.x, b.z - o.z); }).slice(0, 3);
+		if (close.length) {
+			var near = el('div', 'tc-near'); near.appendChild(el('h3', '', 'Рядом'));
+			close.forEach(function (p) { near.appendChild(row(p.name, way(p.x - o.x, p.z - o.z), p.icon, function () { select(p, true); })); });
+			card.appendChild(near);
+		}
+		body.appendChild(card); open(true); card.scrollTop = 0;
 	}
 
 	/* ---------- Метки ---------- */
@@ -233,7 +266,7 @@
 	function addMarker(p) {
 		p.at = ll(p.x, p.y, p.z);
 		var html = '<div class="tc-slot">' + icon(p.icon, 24) + '</div>';
-		p.marker = L.marker(p.at, { icon: L.divIcon({ className: 'tc-pin' + (p.wait ? ' is-wait' : ''), html: html, iconSize: [34, 34], iconAnchor: [17, 42] }), riseOnHover: true, keyboard: true });
+		p.marker = L.marker(p.at, { icon: L.divIcon({ className: 'tc-pin' + (p.wait ? ' is-wait' : '') + (p.hide ? ' is-hide' : ''), html: html, iconSize: [34, 34], iconAnchor: [17, 42] }), riseOnHover: true, keyboard: true });
 		p.marker.on('add', function () {
 			var e = p.marker.getElement();
 			e.setAttribute('aria-label', p.name);
@@ -244,9 +277,16 @@
 				var b = L.latLngBounds([p.at].concat(p.hidden.map(function (h) { return h.at; })));
 				var pad = padding();
 				map.fitBounds(b, { paddingTopLeft: [pad.left + 50, 70], paddingBottomRight: [50, pad.bottom + 60], maxZoom: level(-1) });
-			} else select(p, false);
+			} else { select(p, false); tell('place', { id: p.id }); }
 		});
+		p.marker.on('dragend', function () { var w = world(p.marker.getLatLng()); p.marker.setLatLng(p.at); moved(w); });
 		return p;
+	}
+	/* Хозяин перетащил метку: точка на карте и координаты в форме кабинета */
+	function moved(w) {
+		if (Math.abs(w.x) > EDGE || Math.abs(w.z) > EDGE) return;
+		// не сразу: за броском браузер присылает ещё и щелчок, Leaflet отбрасывает его, пока метка на месте
+		setTimeout(function () { showPoint(w.x, w.z, false); tell('point', { x: Math.round(w.x), y: 64, z: Math.round(w.z) }); }, 0);
 	}
 	places.forEach(addMarker);
 	function hits(a, b) { return a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]; }
@@ -270,13 +310,14 @@
 			if (!busy) boxes.push(box);
 			if (more) more.remove();
 			if (p.hidden.length) e.appendChild(el('div', 'tc-more', '+' + p.hidden.length));
+			if (EMBED && p.marker.dragging) p.marker.dragging[p === selected ? 'enable' : 'disable']();
 		});
 	}
 
 	/* ---------- Переходы ---------- */
 	function padding() {
 		var r = panel.getBoundingClientRect(), on = panel.classList.contains('is-open');
-		return narrow.matches ? { left: 0, bottom: on ? r.height + 8 : 60 } : { left: on ? r.width + 12 : 0, bottom: 0 };
+		return narrow.matches ? { left: 0, bottom: on ? r.height + 8 : 60 } : { left: on ? r.right : 0, bottom: 0 };
 	}
 	function go(latlng, zoom, animate) {
 		var pad = padding(), c = map.project(latlng, zoom).add([-pad.left / 2, pad.bottom / 2 - (narrow.matches ? 0 : 10)]);
@@ -300,17 +341,20 @@
 		var q = map.latLngToContainerPoint(at), pad = padding(), size = map.getSize();
 		if (q.x < pad.left + 40 || q.y > size.y - pad.bottom - 30 || q.y < 50 || q.x > size.x - 40) go(at, map.getZoom());
 	}
-	function pin(at) { return L.marker(at, { icon: L.divIcon({ className: 'tc-point', html: icon('pin', 32), iconSize: [32, 32], iconAnchor: [16, 32] }), interactive: false, zIndexOffset: 6000 }).addTo(map); }
+	function pin(at, drag) {
+		var m = L.marker(at, { icon: L.divIcon({ className: 'tc-point', html: icon('pin', 32), iconSize: [32, 32], iconAnchor: [16, 32] }), interactive: !!drag, draggable: !!drag, zIndexOffset: 6000 }).addTo(map);
+		if (drag) m.on('dragend', function () { var w = world(m.getLatLng()); setTimeout(function () { drag(w); }, 0); });
+		return m;
+	}
 	function showPoint(x, z, fly, animate, y) {
 		clearExtras(); x = Math.round(x); z = Math.round(z); point = { x: x, z: z };
 		if (y === undefined) y = 64;
 		var at = ll(x, y, z);
-		pointMarker = pin(at);
+		pointMarker = pin(at, EMBED && moved);
 		showCard({ name: 'Точка на карте', icon: 'pin', x: x, z: z, link: 'point/' + x + '/' + z, add: function () { showForm({ x: x, y: y, z: z }); } });
 		layout(); say('#point/' + x + '/' + z);
 		if (fly) go(at, level(-2), animate); else reveal(at);
 	}
-	function deselect() { clearExtras(); showList(); layout(); say(viewHash()); }
 	function viewHash() {
 		var p = world(map.getCenter());
 		return '#/' + Math.round(p.x) + '/64/' + Math.round(p.z) + '/' + (map.getZoom() === conf.maxZoom ? 'max' : map.getZoom() - conf.maxZoom);
@@ -340,7 +384,7 @@
 			a.href = '#'; a.title = 'К спавну'; a.setAttribute('role', 'button'); a.setAttribute('aria-label', 'К спавну');
 			a.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 3 2 12h3v8h5v-6h4v6h5v-8h3z"/></svg>';
 			L.DomEvent.disableClickPropagation(box);
-			L.DomEvent.on(a, 'click', function (e) { L.DomEvent.preventDefault(e); clearExtras(); showList(); go(ll(300, 66, -690), level(-3)); layout(); });
+			L.DomEvent.on(a, 'click', function (e) { L.DomEvent.preventDefault(e); if (selected || point || form) closeCard(); go(ll(300, 66, -690), level(-3)); layout(); });
 			return box;
 		}
 	});
@@ -357,14 +401,14 @@
 
 	/* Щелчок мышью показывает координаты точки, на телефоне это долгое нажатие, а касание закрывает карточку */
 	var clickTimer = null;
-	function pointAt(e) { var p = world(e.latlng); if (Math.abs(p.x) <= EDGE && Math.abs(p.z) <= EDGE) { if (form) form.pick(p); else showPoint(p.x, p.z, false); } }
+	function pointAt(e) { var p = world(e.latlng); if (Math.abs(p.x) <= EDGE && Math.abs(p.z) <= EDGE) { if (form) form.pick(p); else { showPoint(p.x, p.z, false); tell('point', { x: Math.round(p.x), y: 64, z: Math.round(p.z) }); } } }
 	map.on('click', function (e) {
 		clearTimeout(clickTimer);
 		var touch = e.originalEvent.pointerType ? e.originalEvent.pointerType === 'touch' : window.matchMedia('(hover: none)').matches;
 		clickTimer = setTimeout(function () {
 			if (form || EMBED) pointAt(e); // в кабинете щелчок всегда ставит точку
-			else if (selected || point) { deselect(); if (narrow.matches) open(false); }
-			else if (narrow.matches && panel.classList.contains('is-open')) open(false);
+			else if (selected || point) { if (narrow.matches) listOpen = false; closeCard(); }
+			else if (narrow.matches && listOpen) closeList();
 			else if (!touch) pointAt(e);
 		}, 260);
 	});
@@ -379,21 +423,37 @@
 		if (!selected && !point) say(viewHash());
 	});
 
-	input.addEventListener('focus', function () { if (selected || point || form) deselect(); open(true); });
-	input.addEventListener('input', function () { clearExtras(); showList(); layout(); open(true); });
-	input.addEventListener('keydown', function (e) {
-		if (e.key === 'Enter') { var first = body.querySelector('.tc-row'); if (first) { first.click(); input.blur(); } }
+	input.addEventListener('input', function () { showList(); layout(); });
+	/* Стрелками по списку, Enter открывает первое */
+	panel.addEventListener('keydown', function (e) {
+		var rows = Array.prototype.slice.call(body.querySelectorAll('.tc-list .tc-row')), i = rows.indexOf(document.activeElement);
+		if (e.key === 'Enter' && e.target === input && rows[0]) { e.preventDefault(); rows[0].click(); }
+		else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && (e.target === input || i >= 0)) { e.preventDefault(); (rows[i + (e.key === 'ArrowDown' ? 1 : -1)] || input).focus(); }
 	});
 	document.addEventListener('keydown', function (e) {
-		if (e.key !== 'Escape') return;
-		if (selected || point || form) deselect(); else if (input.value) { input.value = ''; showList(); layout(); }
+		if (e.key === 'Escape') { if (selected || point || form) closeCard(); else if (listOpen) closeList(); }
+		else if (e.key === '/' && !/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) { e.preventDefault(); openList(true); }
 	});
 	window.addEventListener('message', function (e) {
 		if (e.origin !== location.origin || e.source !== parent || !e.data || e.data.tcMap !== 'go' || e.data.hash === hashLock) return;
 		route(e.data.hash, true);
 	});
 
-	loadMine(); showList(); open(!narrow.matches);
+	/* Для кабинета: показать свежие места без перезагрузки карты, подвести к месту или точке */
+	if (EMBED) window.tcMap = {
+		set: function (list) {
+			var id = selected && selected.id;
+			places.forEach(function (p) { p.marker.remove(); });
+			places = list.map(function (p) { return addMarker(Object.assign({}, p)); }).sort(function (a, b) { return a.rank - b.rank; });
+			if (id) { selected = null; places.forEach(function (p) { if (p.id === id) selected = p; }); if (selected) selected.link = id; else clearExtras(); }
+			if (panel.classList.contains('is-list')) showList(); layout();
+		},
+		go: function (id) { places.forEach(function (p) { if (p.id === id) select(p, true); }); },
+		point: function (x, z, fly) { showPoint(x, z, fly); },
+		clear: function () { clearExtras(); layout(); }
+	};
+
+	if (!EMBED) loadMine(); showList(); open(false);
 	if (!route(window.TC_MAP.hash || '', false)) { go(ll(START.x, 67, START.z), level(START_ZOOM), false); layout(); }
-	parent.postMessage({ tcMap: 'ready' }, location.origin);
+	parent.postMessage({ tcMap: 'ready' }, location.origin); tell('ready');
 })();

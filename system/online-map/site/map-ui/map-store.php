@@ -4,7 +4,7 @@
    log.json (журнал), history/ (список мест до каждой правки), auth.json (вход), trusted.json (чьим заголовкам с адресом верим). */
 define('TC_MAP_DIR', getenv('TC_MAP_DIR') ?: '/var/lib/totemcraft-map'); // своя папка нужна только тестам
 const TC_MAP_KINDS = ['city', 'build', 'trade'];
-const TC_MAP_ICONS = ['house', 'castle', 'church', 'clock', 'statue', 'torii', 'island', 'swords', 'emerald', 'gold', 'portal', 'wheat', 'fish', 'cherry', 'snow', 'book', 'fire', 'pit'];
+const TC_MAP_ICONS = ['house', 'castle', 'church', 'clock', 'lighthouse', 'mill', 'shop', 'tent', 'bridge', 'pyramid', 'statue', 'torii', 'tree', 'spruce', 'cherry', 'flower', 'mushroom', 'cactus', 'wheat', 'mountain', 'island', 'fish', 'snow', 'fire', 'pit', 'portal', 'eye', 'rail', 'boat', 'anchor', 'sign', 'compass', 'flag', 'chest', 'emerald', 'gold', 'diamond', 'pickaxe', 'anvil', 'potion', 'book', 'swords', 'shield', 'creeper', 'skull', 'mug', 'cake', 'bed', 'note', 'bell', 'lantern', 'star', 'heart', 'crown'];
 
 function tc_map_read(string $file): array {
 	$data = json_decode((string) @file_get_contents(TC_MAP_DIR . '/' . $file), true);
@@ -23,6 +23,14 @@ function tc_map_change(string $file, callable $change, bool $list = true): bool 
 	$ok = $new === null || tc_map_write($file, $list ? array_values($new) : $new);
 	flock($lock, LOCK_UN);
 	return $ok;
+}
+/* Вошёл ли владелец: отпечаток его входа или пустая строка */
+const TC_COOKIE = '__Host-tc_cab';
+function tc_session(): string {
+	$c = $_COOKIE[TC_COOKIE] ?? '';
+	$t = is_string($c) && $c !== '' ? hash('sha256', $c) : '';
+	if ($t !== '') foreach (tc_map_read('auth.json')['sessions'] ?? [] as $s) if (hash_equals($s['t'], $t) && $s['exp'] > time()) return $t;
+	return '';
 }
 /* Однострочный текст без управляющих знаков */
 function tc_text($value, int $max): string {

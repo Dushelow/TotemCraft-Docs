@@ -9,7 +9,7 @@ set -euo pipefail
 W=/var/www/totemcraft; BK=/root/site_backups/releases; CONF=/etc/totemcraft-site.conf; VER=/var/lib/totemcraft-map/VERSION
 CABINET=$(sed -n 's/^CABINET=\([a-z0-9-]*\)$/\1/p' "$CONF"); [ -n "$CABINET" ] || { echo "нет CABINET= в $CONF"; exit 1; }
 # Всё, что меняет выкладка: по этому списку делается и копия, и откат
-FILES="map.php map-add.php map-review.php 404.php $CABINET.php lib/module/map-store.php lib/module/notice.php lib/module/sys-php.php lib/module/inc-menu.php lib/js/map-ui.js lib/js/map-icons.js lib/js/cabinet.js lib/css/map-ui.css lib/css/cabinet.css"
+FILES="map.php map-add.php map-review.php 404.php $CABINET.php lib/module/map-store.php lib/module/notice.php lib/module/sys-php.php lib/module/inc-menu.php lib/js/map-ui.js lib/js/map-icons.js lib/js/cabinet.js lib/css/map-ui.css lib/css/cabinet.css index.php lib/module/sys-css.php lib/module/sys-js.php lib/js/site.js lib/css/site.css img/site/bg-main.webp img/site/bg-main-s.webp img/site/hero-main.webp img/site/about-project.webp img/site/about-history.webp img/site/about-team.webp img/site/about-plugins.webp"
 
 page() { curl -sk --max-time 15 --resolve totemcraft.net:443:127.0.0.1 -o /tmp/tc-page -w '%{http_code}' "https://totemcraft.net/$1"; }
 smoke() { # живой сайт через свой nginx, без Cloudflare
@@ -20,6 +20,8 @@ smoke() { # живой сайт через свой nginx, без Cloudflare
 	want "map-add?ids=u0000000000" 200 "" "приём заявок"
 	want "$CABINET" 200 cabinet.js "кабинет"
 	want map-review 404 "" "закрытый вход ассистента"
+	# всё, что просит главная страница, должно открываться: стили, скрипт, картинки
+	local u; page "" >/dev/null || true; for u in $(grep -oE '(src|href)="/(lib|img)/[^"]+"' /tmp/tc-page | sed -E 's/^[a-z]+="\///;s/"$//;s/&amp;/\&/g' | sort -u); do want "$u" 200 "" "файл главной $u"; done
 	return $bad
 }
 restore() { # $1: папка копии. Файла не было до выкладки: убираем ровно его
@@ -34,7 +36,7 @@ trim() { local n; ls -1 "$BK" | grep -E '^[0-9]{4}-[0-9-]+_[0-9-]+(\.failed|\.un
 case "${1:-}" in
 deploy)
 	SRC=$2; HERE=$(dirname "$(realpath "$0")"); P=$(mktemp -d /tmp/tc-release.XXXXXX); trap 'rm -r "${P:?}"' EXIT
-	cp "$SRC"/map.php "$SRC"/404.php "$SRC"/inc-menu.php "$SRC"/map-ui/* "$SRC"/cabinet/* "$P/"
+	cp "$SRC"/map.php "$SRC"/404.php "$SRC"/inc-menu.php "$SRC"/map-ui/* "$SRC"/cabinet/* "$SRC"/home/*.* "$SRC"/home/img/* "$P/"
 	echo "Тесты..."; bash "$HERE/tests/run.sh" "$P" || { echo TESTS_FAIL; exit 1; }
 	B=$BK/$(date +%Y-%m-%d_%H-%M-%S); mkdir -p "$B/site"; (cd "$W"; for f in $FILES; do [ ! -e "$f" ] || cp -a --parents "$f" "$B/site/"; done)
 	cp -a /usr/local/bin/map-places "$B/"; [ ! -e "$VER" ] || cp -a "$VER" "$B/"; cp -a /var/lib/totemcraft-map "$B/data"; echo "Копия: $B"

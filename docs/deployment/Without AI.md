@@ -56,7 +56,7 @@
 
 1. Поставить nginx, PHP 8.3 FPM с `mbstring`, curl, docker; вернуть файлы и вики из копии (раздел «Копия сайта и вики»). Если вернули всё из копии, пункты 2-5 уже сделаны, останется `-Check`.
 2. `install -d -o www-data -g www-data -m 750 /var/lib/totemcraft-map`.
-3. Записать `/etc/totemcraft-site.conf`: `CABINET=cabinet`.
+3. Записать `/etc/totemcraft-site.conf`: `CABINET=cabinet`. Скопировать `system/online-map/nginx-speed.conf` в `/etc/nginx/conf.d/totemcraft-speed.conf`, проверить `nginx -t`.
 4. Создать `/var/lib/totemcraft-map/trusted.json` (владелец `www-data`): `{"cloudflare": [сети с cloudflare.com/ips-v4], "proxy": ["IP российского прокси"]}`. Без него защита от подбора пароля будет считать всех посетителей одним.
 5. Поставить команду: `install -m 755 map-places /usr/local/bin/`, выложить сайт скриптом, восстановить данные, задать пароль через `-Password`.
 6. Новый ключ для копий и ассистента: `runuser -u www-data -- map-places bot-key`, результат в `/etc/tcclaude/map.key` на основном сервере (root, права 600).
