@@ -9,8 +9,8 @@ server {
     listen [::]:80;
     server_name totemcraft.net www.totemcraft.net ru.totemcraft.net ru.wiki.totemcraft.net;
 
-    # Редирект HTTP на HTTPS (опционально, но рекомендую)
-    # return 301 https://$host$request_uri;
+    # Редирект HTTP на HTTPS
+    return 301 https://$host$request_uri;
 }
 
 server {
@@ -31,6 +31,20 @@ server {
 
     location / {
         try_files $uri $uri/ $uri.php$is_args$args;
+    }
+
+    # Своя страница ошибки вместо стандартной nginx
+    error_page 404 /404.php;
+
+    # /map/ с чертой на конце тоже открывает карту
+    location = /map/ {
+        absolute_redirect off;
+        return 301 /map;
+    }
+
+    # Старая заглушка вики ведёт на настоящую вики
+    location ~ ^/wiki(/|\.php)?$ {
+        return 301 https://wiki.totemcraft.net/;
     }
 
     # Онлайн-карта: картинки Overviewer с игрового сервера (страница /map)

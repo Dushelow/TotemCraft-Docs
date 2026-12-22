@@ -4,7 +4,7 @@ server {
     server_name website.net www.website.net ru.website.net ru.wiki.website.net;
 
     # HTTP → HTTPS редирект
-    # return 301 https://$host$request_uri;
+    return 301 https://$host$request_uri;
 }
 
 server {
@@ -28,6 +28,20 @@ server {
     }
 
     # PHP обработка (для сайта на PHP)
+    # Своя страница ошибки вместо стандартной nginx
+    error_page 404 /404.php;
+
+    # /map/ с чертой на конце тоже открывает карту
+    location = /map/ {
+        absolute_redirect off;
+        return 301 /map;
+    }
+
+    # Старая заглушка вики ведёт на настоящую вики
+    location ~ ^/wiki(/|\.php)?$ {
+        return 301 https://wiki.website.net/;
+    }
+
     # Онлайн-карта: картинки Overviewer с игрового сервера (страница /map)
     location /livemap/ {
         proxy_pass http://YOUR_MAIN_IP:8123/;
