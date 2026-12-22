@@ -17,7 +17,7 @@ cd $BOT && sudo -u totembot venv/bin/python -m tcbot.outbox_cli pending
 echo "=== обращения и непрочитанное"
 sqlite3 -readonly "file:$BOT/bot.db?mode=ro" "select 'ticket', key, json_extract(value,'$.nick'), json_extract(value,'$.date'), replace(substr(json_extract(value,'$.message'),1,200),char(10),' ') from kv where space='tickets'; select 'unread', key from kv where space='unread';"
 echo "=== переписка с игроками за 26 ч"
-sqlite3 -readonly "file:$BOT/bot.db?mode=ro" "select substr(created_at,1,16), tg_id, sender, coalesce(staff_name,''), replace(substr(text,1,250),char(10),' ') from messages where created_at > '$since' order by id;"
+sqlite3 -readonly "file:$BOT/bot.db?mode=ro" "select substr(created_at,1,16), tg_id, sender, coalesce(staff_name,''), replace(substr(text,1,250),char(10),' ') || iif(file_id is null, '', ' [картинка: tg-photo ' || id || ']') from messages where created_at > '$since' order by id;"
 echo "=== общий чат Telegram за 26 ч (время UTC | кто | номер | ответ на | текст | фото)"
 sqlite3 -readonly "file:$BOT/bot.db?mode=ro" "select substr(ts,1,16), from_name, message_id, coalesce(reply_to,''), replace(substr(text,1,250),char(10),' '), case when photo is null then '' else 'фото' end from group_log where ts > '$since' order by id;"
 echo "=== ящик задач админ-чата (новые)"

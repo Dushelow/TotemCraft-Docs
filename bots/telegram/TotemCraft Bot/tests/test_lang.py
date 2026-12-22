@@ -111,7 +111,7 @@ check(any('Новая заявка!' in x for x in note), f"админу уве�
 press(OWNER, f'approve_{EN}', mid=90)
 log = say(OWNER, '-')
 pm = sent_to(log, EN)
-check(any('Your application has been approved' in x and 'JohnCraft' in x and 'IP for everyone' in x for x in pm),
+check(any('Your application has been approved' in x and 'JohnCraft' in x and 'From Russia' in x for x in pm),
       "одобрение пришло по-английски с ником и IP")
 check(any('Bedrock' in x and '.JohnCraft' in x for x in pm), "подсказка про Bedrock по-английски")
 

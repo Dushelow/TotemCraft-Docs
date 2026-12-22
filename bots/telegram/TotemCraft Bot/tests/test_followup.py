@@ -147,7 +147,15 @@ check(any('шаг 1' in x for x in sent_to(log, G)), "и её правда мо�
 say(G, 'Anna_12'); say(G, 'Str0ngPa55'); say(G, 'Пропустить'); press(G, 'confirm_yes'); press(G, 'rules_agree')
 press(ADMIN, f'approve_{G}'); say(ADMIN, '-')
 b = buttons(say(G, '/start'), G)
-check('Жалоба' in b[0] and '📝 Заявка на другой ник' in b, f"играющему первой идёт связь с нами, подача ниже {b}")
+check(b[0] == '🎮 Как зайти' and 'Жалоба' in b[1] and b.index('📝 Заявка на другой ник') > 2, f"играющему: как зайти, связь с нами, подача ниже {b}")
+_, log = press(G, 'menu_join')
+check(any('.Anna_12' in x and '19132' in x and 'ru.totemcraft.net' in x and 'Забыли пароль' in x and 'Str0ngPa55' not in x for _, x in fakes.edited(log)),
+      "«Как зайти»: адреса, порт, ник для телефона, забытый пароль; сам пароль не показан")
+_, log = press(F, 'menu_join')
+check(any('Главное меню' in x for _, x in fakes.edited(log)), "без одобренной заявки «Как зайти» ведёт в меню")
+for lang, words in (('ru', 'только те, кто рядом'), ('uk', 'лише ті, хто поруч'), ('en', 'only players nearby')):
+    body = bot.i18n.HANDBOOK[lang]['commands'][1]
+    check(words in body and '/autolock' in body, f"{lang}: в командах есть ближний чат и автоприват")
 _, log = press(G, 'menu_apply')
 check(any('подождите' in x for x in sent_to(log, G)), "после одобрения ожидание 24 часа осталось")
 

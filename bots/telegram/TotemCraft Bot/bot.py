@@ -1342,14 +1342,35 @@ def send_lang_menu(uid, edit_message=None):
     else:
         safe_send(uid, i18n.LANG_PICK, reply_markup=inline)
 
+def approved_nick(uid):
+    """Ник последней одобренной заявки. У отклонённого его нет."""
+    row = storage.query("SELECT nick FROM applications WHERE tg_id=? AND status='Одобрено' "
+                        "AND nick<>'' ORDER BY id DESC LIMIT 1", (int(uid),))
+    return row[0][0] if row else ''
+
+def join_steps(uid, nick):
+    bedrock = bedrock_name(nick)
+    return tr(uid, 'join_steps', bedrock=tr(uid, 'join_bedrock_nick', nick=escape_html(bedrock)) if bedrock else '')
+
+def send_join_help(uid, edit_message):
+    nick = approved_nick(uid)
+    if not nick:
+        send_main_menu(uid, edit_message=edit_message)
+        return
+    inline = types.InlineKeyboardMarkup(row_width=1)
+    if str(uid) not in pending:
+        inline.add(types.InlineKeyboardButton(tr(uid, 'btn_support'), callback_data="menu_support"))
+    inline.add(types.InlineKeyboardButton(tr(uid, 'btn_main_menu'), callback_data="user_main_menu"))
+    edit_message_safe(uid, edit_message.message_id, parse_mode='HTML', reply_markup=inline,
+                      text=tr(uid, 'join_help', nick=escape_html(nick), steps=join_steps(uid, nick),
+                              support=tr(uid, 'btn_support')))
+
 def send_main_menu(uid, edit_message=None):
     """Отправляет главное меню. Убирает реплай-клавиатуру одним сообщением."""
     text = tr(uid, 'main_menu')
     app_now = pending.get(str(uid))
     # ник показываем только тому, кого одобрили: у отклонённого его нет
-    row = [] if app_now else storage.query("SELECT nick FROM applications WHERE tg_id=? AND status='Одобрено' "
-                                           "AND nick<>'' ORDER BY id DESC LIMIT 1", (int(uid),))
-    nick_now = row[0][0] if row else ''
+    nick_now = '' if app_now else approved_nick(uid)
     if app_now:
         text += "\n\n" + tr(uid, 'menu_pending', date=fmt_time(app_now.get('date'), uid, '%d.%m.%Y'))
     elif nick_now:
@@ -1369,6 +1390,8 @@ def send_main_menu(uid, edit_message=None):
             buttons.insert(0, types.InlineKeyboardButton(tr(uid, 'btn_apply'), callback_data="menu_apply"))
     if get_ticket(uid):
         buttons.insert(0 if app_now else 1, types.InlineKeyboardButton(tr(uid, 'btn_my_tickets'), callback_data="menu_my_tickets"))
+    if nick_now:
+        buttons.insert(0, types.InlineKeyboardButton(tr(uid, 'btn_join'), callback_data="menu_join"))
     if uid in player_view:
         # Кнопку видит только админ в режиме игрока, обычным игрокам её нет
         text = tr(uid, 'main_menu') + "\n\n🧪 <i>Режим игрока: вы видите бота как обычный игрок. Заявки отсюда помечаются как тестовые и не регистрируются на сервере.</i>"
@@ -3750,6 +3773,10 @@ def callback_handler(call):
                    types.InlineKeyboardButton(tr(uid, 'btn_cancel_inline'), callback_data="support_cancel"))
         safe_send(uid, tr(uid, 'support_info'), parse_mode='HTML', reply_markup=markup)
         return
+    if data == "menu_join":
+        answer_cb(call.id)
+        send_join_help(uid, edit_message=msg)
+        return
     if data == "menu_handbook":
         answer_cb(call.id)
         show_handbook_index(uid, edit_message=msg)
@@ -4415,16 +4442,10 @@ def notify_player_decision(action, user_id_str, app, comment):
     try:
         if action == 'approve':
             uid_int = int(user_id_str)
-            bedrock = bedrock_name(app['nick'])
             msg = tr(uid_int, 'approved', nick=escape_html(app['nick']), password=escape_html(app['password']),
-                     bedrock=tr(uid_int, 'approved_bedrock', nick=escape_html(bedrock)) if bedrock else "")
+                     steps=join_steps(uid_int, app['nick']))
             if comment:
                 msg += tr(uid_int, 'approved_comment', comment=escape_html(comment))
-            discord_banner_url = "https://assets-global.website-files.com/6257adef93867e50d84d30e2/636e0b5061df29d55a92d945_full_logo_blurple_RGB.png"
-            try:
-                bot.send_photo(uid_int, discord_banner_url)
-            except Exception:
-                pass
             safe_send_long(uid_int, msg, parse_mode='HTML', reply_markup=main_keyboard(is_admin=False, user_id=uid_int))
         else:
             msg = tr(user_id_str, 'rejected')

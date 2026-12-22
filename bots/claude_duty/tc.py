@@ -45,6 +45,8 @@ Telegram (заявки и обращения видны только здесь:
   tg-pending                            заявки, ждущие решения: tg_id | ник | дата UTC | вердикт автомата | срок |
                                         стоп-причины | мелкие замечания | подписан | комментарий игрока
   tg-tickets                            открытые обращения (тикеты) и непрочитанные переписки
+  tg-photo <номер>                      сохранить картинку из переписки (messages.id, где file_id не пуст) в рабочую
+                                        папку; напечатает путь, дальше открыть его инструментом Read
   tg-approve <tg_id> (комментарий на вход, можно пустой)   одобрить заявку
   tg-reject <tg_id>  (причина на вход, обязательна)        отклонить заявку
   tg-send <tg_id> [--close] (текст на вход)   личное сообщение игроку; --close закрывает его обращение
@@ -69,6 +71,7 @@ LOGS = MC + '/logs'
 COREPROTECT = MC + '/plugins/CoreProtect/database.db'
 AUTHME = MC + '/plugins/AuthMe/authme.db'
 BOT = '/home/totembot/totemcraft_bot'
+WORK = '/var/lib/tcclaude/work'            # рабочие папки задач ассистента
 CORE_ENV = '/home/totemcraftcore/.env'
 HERE = os.path.dirname(os.path.realpath(__file__))
 STATE = '/var/lib/tcclaude-root'          # вебхуки; только root
@@ -277,6 +280,29 @@ def outbox(args, text):
     return p.returncode
 
 
+def tg_photo(number):
+    """Картинку пишет учётная запись ассистента, а не root: чужой файл через ссылку в его папке не перезаписать."""
+    folder = os.path.realpath(os.getcwd())
+    if not folder.startswith(WORK + '/'):
+        die('картинку можно сохранить только в рабочую папку задачи')
+    db = sqlite3.connect(f'file:{BOT}/bot.db?mode=ro', uri=True, timeout=10)
+    row = db.execute('SELECT file_id FROM messages WHERE id=?', (int(number),)).fetchone()
+    db.close()
+    if not row or not row[0]:
+        die('в этом сообщении нет сохранённой картинки')
+    p = subprocess.run(['sudo', '-u', 'totembot', BOT + '/venv/bin/python', '-m', 'tcbot.outbox_cli', 'photo', row[0], '-'],
+                       cwd=BOT, capture_output=True, timeout=100)
+    data = p.stdout
+    ext = next((e for sign, e in ((b'\xff\xd8', 'jpg'), (b'\x89PNG', 'png'), (b'GIF8', 'gif'), (b'RIFF', 'webp'))
+                if data.startswith(sign)), None)
+    if p.returncode or not ext:
+        die('не удалось скачать картинку из Telegram')
+    path = f'{folder}/photo-{number}.{ext}'
+    subprocess.run(['sudo', '-u', 'claudebot', 'tee', path], input=data, stdout=subprocess.DEVNULL, check=True, timeout=30)
+    record('tg-photo', number)
+    print(path)
+
+
 def need_nick(args, usage):
     if not args or not NICK.match(args[0]):
         die(usage)
@@ -470,6 +496,10 @@ def main(argv):
                                "json_extract(value,'$.date') AS дата, substr(json_extract(value,'$.message'),1,300) AS текст "
                                "FROM kv WHERE space='tickets' UNION ALL "
                                "SELECT 'непрочитано', key, '', '', '' FROM kv WHERE space='unread'")
+    elif cmd == 'tg-photo':
+        if len(args) != 1 or not re.fullmatch(r'[0-9]{1,12}', args[0]):
+            die('нужно: tg-photo <номер сообщения>')
+        tg_photo(args[0])
     elif cmd in ('tg-approve', 'tg-reject', 'tg-close'):
         if not args or not args[0].isdigit():
             die(f'нужно: {cmd} <tg_id>')

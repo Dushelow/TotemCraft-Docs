@@ -7,12 +7,12 @@
   sudo -u totembot venv/bin/python -m tcbot.outbox_cli reject <tg_id> < причина.txt          (отклонить, причина обязательна)
   sudo -u totembot venv/bin/python -m tcbot.outbox_cli pending              (заявки в очереди без паролей)
   sudo -u totembot venv/bin/python -m tcbot.outbox_cli status [N]
-  sudo -u totembot venv/bin/python -m tcbot.outbox_cli photo <file_id> <файл.jpg>
+  sudo -u totembot venv/bin/python -m tcbot.outbox_cli photo <file_id> <файл.jpg, или - в поток>
 
 send только кладёт ответ в очередь (таблица outbox). Отправляет сам бот, раз в 10 секунд:
 он проверяет, что это личка игрока, который писал боту, пишет ответ в переписку и журнал
 и с --close закрывает обращение. В группы и команде бот через очередь ничего не шлёт.
-photo скачивает фото из журнала группы (group_log.photo) по токену из .env, токен не печатается.
+photo скачивает фото из журнала группы (group_log.photo) или обращения (messages.file_id) по токену из .env, токен не печатается.
 """
 import json
 import os
@@ -111,8 +111,13 @@ def photo(argv):
     t = token()
     with urllib.request.urlopen(f"https://api.telegram.org/bot{t}/getFile?file_id={file_id}", timeout=30) as r:
         path = json.load(r)['result']['file_path']
-    with urllib.request.urlopen(f"https://api.telegram.org/file/bot{t}/{path}", timeout=60) as r, open(out, 'wb') as f:
-        f.write(r.read())
+    with urllib.request.urlopen(f"https://api.telegram.org/file/bot{t}/{path}", timeout=60) as r:
+        data = r.read()
+    if out == '-':  # байтами в поток: так картинку берёт инструмент ИИ-ассистента
+        sys.stdout.buffer.write(data)
+        return
+    with open(out, 'wb') as f:
+        f.write(data)
     print(out)
 
 

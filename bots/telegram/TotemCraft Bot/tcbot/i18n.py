@@ -79,9 +79,22 @@ T = {
         'uk': "⏳ Ваша заявка від {date} на розгляді.\nЗаявки розглядаються в порядку черги. Термін розгляду: зазвичай до 24 годин.",
         'en': "⏳ Your application from {date} is under review.\nApplications are reviewed in order, usually within 24 hours."},
     'menu_playing': {
-        'ru': "🎮 Вы играете под ником <code>{nick}</code> · <code>play.totemcraft.net</code>",
-        'uk': "🎮 Ви граєте під ніком <code>{nick}</code> · <code>play.totemcraft.net</code>",
-        'en': "🎮 You play as <code>{nick}</code> · <code>play.totemcraft.net</code>"},
+        'ru': "🎮 Вы играете под ником <code>{nick}</code>\nАдрес: <code>play.totemcraft.net</code>\nИз России: <code>ru.totemcraft.net</code>",
+        'uk': "🎮 Ви граєте під ніком <code>{nick}</code>\nАдреса: <code>play.totemcraft.net</code>\nЗ Росії: <code>ru.totemcraft.net</code>",
+        'en': "🎮 You play as <code>{nick}</code>\nAddress: <code>play.totemcraft.net</code>\nFrom Russia: <code>ru.totemcraft.net</code>"},
+    'btn_join': {
+        'ru': "🎮 Как зайти",
+        'uk': "🎮 Як зайти",
+        'en': "🎮 How to join"},
+    # шаги входа: в одобрении и на экране «Как зайти»
+    'join_steps': {
+        'ru': "💻 <b>Компьютер (Java)</b>\n1. Сетевая игра → Добавить сервер\n2. Адрес: <code>play.totemcraft.net</code>\nИз России: <code>ru.totemcraft.net</code>\n\n📱 <b>Телефон, планшет, консоль (Bedrock)</b>\n1. Игра → Серверы → Добавить сервер\n2. Адрес тот же, порт: <code>19132</code>{bedrock}",
+        'uk': "💻 <b>Комп'ютер (Java)</b>\n1. Мережева гра → Додати сервер\n2. Адреса: <code>play.totemcraft.net</code>\nЗ Росії: <code>ru.totemcraft.net</code>\n\n📱 <b>Телефон, планшет, консоль (Bedrock)</b>\n1. Грати → Сервери → Додати сервер\n2. Адреса та сама, порт: <code>19132</code>{bedrock}",
+        'en': "💻 <b>Computer (Java)</b>\n1. Multiplayer → Add Server\n2. Address: <code>play.totemcraft.net</code>\nFrom Russia: <code>ru.totemcraft.net</code>\n\n📱 <b>Phone, tablet, console (Bedrock)</b>\n1. Play → Servers → Add Server\n2. Same address, port: <code>19132</code>{bedrock}"},
+    'join_help': {
+        'ru': "🎮 <b>Как зайти на сервер</b>\n\nВаш ник: <code>{nick}</code>\n\n{steps}\n\n🔑 Забыли пароль? Нажмите «{support}» и напишите свой ник, мы поможем.",
+        'uk': "🎮 <b>Як зайти на сервер</b>\n\nВаш нік: <code>{nick}</code>\n\n{steps}\n\n🔑 Забули пароль? Натисніть «{support}» і напишіть свій нік, ми допоможемо.",
+        'en': "🎮 <b>How to join the server</b>\n\nYour nickname: <code>{nick}</code>\n\n{steps}\n\n🔑 Forgot your password? Press “{support}” and send us your nickname, we will help."},
     'app_cancelled': {'ru': "❌ Заявка отменена.", 'uk': "❌ Заявку скасовано.", 'en': "❌ Application cancelled."},
     'no_active_app': {'ru': "У вас нет активной заявки.", 'uk': "У вас немає активної заявки.",
                       'en': "You have no active application."},
@@ -223,9 +236,7 @@ T = {
         'ru': "🎉 Ваша заявка одобрена!\n\n"
               "Ник: <code>{nick}</code>\n"
               "Пароль: <code>{password}</code>\n"
-              "{bedrock}\n"
-              "IP для всех: <code>play.totemcraft.net</code>\n"
-              "IP для России: <code>ru.totemcraft.net</code>\n\n"
+              "\n{steps}\n\n"
               "Ждём вас на сервере!\n\n"
               "━━━━━━━━━━━━━━━━━━━━\n"
               "💬 Основной актив сервера в дискорде - более 100 человек. "
@@ -234,9 +245,7 @@ T = {
         'uk': "🎉 Вашу заявку схвалено!\n\n"
               "Нік: <code>{nick}</code>\n"
               "Пароль: <code>{password}</code>\n"
-              "{bedrock}\n"
-              "IP для всіх: <code>play.totemcraft.net</code>\n"
-              "IP для Росії: <code>ru.totemcraft.net</code>\n\n"
+              "\n{steps}\n\n"
               "Чекаємо на вас на сервері!\n\n"
               "━━━━━━━━━━━━━━━━━━━━\n"
               "💬 Основне життя сервера в Discord, там понад 100 людей. "
@@ -245,17 +254,16 @@ T = {
         'en': "🎉 Your application has been approved!\n\n"
               "Nickname: <code>{nick}</code>\n"
               "Password: <code>{password}</code>\n"
-              "{bedrock}\n"
-              "IP for everyone: <code>play.totemcraft.net</code>\n"
-              "IP for Russia: <code>ru.totemcraft.net</code>\n\n"
+              "\n{steps}\n\n"
               "See you on the server!\n\n"
               "━━━━━━━━━━━━━━━━━━━━\n"
               "💬 Most of the community lives on Discord, over 100 people. "
               "Chat with other players, join our Discord:\n"
               "https://discord.gg/MWeUjNWJG3"},
-    'approved_bedrock': {'ru': "📱 С телефона или консоли (Bedrock) ваш ник: <code>{nick}</code>, пароль тот же\n",
-                         'uk': "📱 З телефона або консолі (Bedrock) ваш нік: <code>{nick}</code>, пароль той самий\n",
-                         'en': "📱 On phone or console (Bedrock) your nickname is <code>{nick}</code>, same password\n"},
+    'join_bedrock_nick': {
+        'ru': "\nНа сервере ваш ник: <code>{nick}</code>",
+        'uk': "\nНа сервері ваш нік: <code>{nick}</code>",
+        'en': "\nYour nickname on the server: <code>{nick}</code>"},
     'approved_comment': {'ru': "\n\nКомментарий администратора: {comment}", 'uk': "\n\nКоментар адміністратора: {comment}",
                          'en': "\n\nAdmin's comment: {comment}"},
     'rejected': {'ru': "❌ Ваша заявка отклонена администратором.", 'uk': "❌ Вашу заявку відхилено адміністратором.",
@@ -536,12 +544,14 @@ HANDBOOK = {
             "• <code>/co i</code> — история блока (выявление гриферов)\n"
             "• <code>/lock</code> — приват сундука\n"
             "• <code>/unlock</code> — снять приват с сундука\n"
+            "• <code>/autolock</code> — новые сундуки и бочки приватятся сами\n"
             "• <code>/cmodify &lt;ник&gt;</code> — дать доступ к сундуку\n"
             "• <code>/cpassword</code> — пароль на сундук\n"
             "• <code>/cpersist</code> — спам команд (для приватки множества сундуков)\n"
             "• <code>/cremoveall</code> — удалить все приваты сундуков\n"
             "• <code>/chopper on</code> — открыть сундук для воронки\n\n"
             "<b>Чат:</b>\n"
+            "• Обычное сообщение видят все, а с <code>!</code> в начале — только те, кто рядом\n"
             "• <code>/tell &lt;ник&gt;</code> — личное сообщение\n"
             "• <code>/r</code> — быстрый ответ\n"
             "• <code>/ignore &lt;ник&gt;</code> — скрыть сообщения\n"
@@ -617,12 +627,14 @@ HANDBOOK = {
             "• <code>/co i</code>: історія блока (пошук гриферів)\n"
             "• <code>/lock</code>: приват скрині\n"
             "• <code>/unlock</code>: зняти приват зі скрині\n"
+            "• <code>/autolock</code>: нові скрині й бочки приватяться самі\n"
             "• <code>/cmodify &lt;нік&gt;</code>: дати доступ до скрині\n"
             "• <code>/cpassword</code>: пароль на скриню\n"
             "• <code>/cpersist</code>: повтор команди (щоб приватити багато скринь)\n"
             "• <code>/cremoveall</code>: зняти всі привати скринь\n"
             "• <code>/chopper on</code>: відкрити скриню для воронки\n\n"
             "<b>Чат:</b>\n"
+            "• Звичайне повідомлення бачать усі, а з <code>!</code> на початку лише ті, хто поруч\n"
             "• <code>/tell &lt;нік&gt;</code>: особисте повідомлення\n"
             "• <code>/r</code>: швидка відповідь\n"
             "• <code>/ignore &lt;нік&gt;</code>: приховати повідомлення\n"
@@ -698,12 +710,14 @@ HANDBOOK = {
             "• <code>/co i</code>: block history (find griefers)\n"
             "• <code>/lock</code>: lock a chest\n"
             "• <code>/unlock</code>: unlock a chest\n"
+            "• <code>/autolock</code>: new chests and barrels lock themselves\n"
             "• <code>/cmodify &lt;nick&gt;</code>: give access to a chest\n"
             "• <code>/cpassword</code>: password-protect a chest\n"
             "• <code>/cpersist</code>: repeat a command (to lock many chests)\n"
             "• <code>/cremoveall</code>: remove all your chest locks\n"
             "• <code>/chopper on</code>: let hoppers use a chest\n\n"
             "<b>Chat:</b>\n"
+            "• Everyone sees a normal message; start it with <code>!</code> and only players nearby will\n"
             "• <code>/tell &lt;nick&gt;</code>: private message\n"
             "• <code>/r</code>: quick reply\n"
             "• <code>/ignore &lt;nick&gt;</code>: hide someone's messages\n"

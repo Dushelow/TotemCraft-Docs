@@ -81,6 +81,7 @@ ed = edited(log)
 check(any(c == OWNER and 'ОДОБРЕНО' in x and 'Вася' in x for c, x in ed), "у владельца уведомление стало «ОДОБРЕНО · Вася»")
 check(any(c == ADMIN and 'Заявка закрыта' in x for c, x in ed), "у Васи карточка «Заявка закрыта»")
 pm = sent_to(log, P1)
+check(any('одобрена' in x and '19132' in x and 'Ждём вас' in x and 'discord.gg' in x for x in pm), "в одобрении шаги входа и Discord в конце")
 check(any('одобрена' in x for x in pm) and not any('Вася' in x for x in pm), "игрок получил одобрение без имени админа")
 check(ctx.rcon_log[n_rcon:] == ['authme register CrystalDisk bananas12345', 'authme register .CrystalDisk bananas12345'],
       "регистрация через RCON: ник и .ник для Bedrock")
