@@ -77,7 +77,7 @@
 		app.textContent = ''; app.className = 'cab';
 		side = el('nav'); main = el('section', { className: 'work' });
 		frame = el('iframe', { src: '/map?embed=1', title: 'Карта' });
-		app.appendChild(el('header', {}, [el('b', {}, 'Кабинет TotemCraft'), side])); app.appendChild(main); app.appendChild(el('div', { className: 'map' }, frame));
+		app.appendChild(el('header', {}, [el('a', { href: '/', className: 'home', title: 'На сайт' }, 'Кабинет TotemCraft'), side])); app.appendChild(main); app.appendChild(el('div', { className: 'map' }, frame));
 		draw();
 	}
 	function waiting() { return S.queue.filter(function (q) { return q.status === 'wait'; }); }

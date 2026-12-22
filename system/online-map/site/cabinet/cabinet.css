@@ -36,6 +36,8 @@ label input, label select, label textarea { margin-top: 4px; color: var(--text);
 
 .cab { display: grid; grid-template: auto minmax(0, 1fr) / 440px minmax(0, 1fr); height: 100vh; }
 .cab header { grid-column: 1 / -1; display: flex; align-items: center; gap: 24px; padding: 8px 18px; background: #242424; border-bottom: 1px solid var(--line); }
+.home { color: var(--text); font-family: var(--bold); text-decoration: none; }
+.home:hover { color: var(--gold); }
 .cab nav { display: flex; gap: 4px; overflow-x: auto; }
 .cab nav button { flex: none; border-color: transparent; white-space: nowrap; }
 .cab nav [aria-current] { border-color: var(--gold); color: var(--gold); }
