@@ -18,7 +18,8 @@
 const Move = require('mineflayer-pathfinder/lib/move');
 const { Vec3 } = require('vec3');
 
-const HALF = 0.3, H = 1.8, STEP = 0.6, JUMP = 1.25, EPS = 1e-3;
+// прыжок: вершина 1,252 держится один такт, и на ступеньку 1,25 (снег в 3 слоя на блоке) тело не попадает (fuzz_nav, 22.12)
+const HALF = 0.3, H = 1.8, STEP = 0.6, JUMP = 1.2, EPS = 1e-3;
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 const OPENABLE = /(_door|_fence_gate|_trapdoor)$/;
 const BAD = /^(water|lava|fire|soul_fire|cobweb|bubble_column|sweet_berry_bush|powder_snow)$/;
@@ -37,7 +38,7 @@ function freeSpan(blockAt, x, z, y0, y1) {
   let x0 = 0, x1 = 1, z0 = 0, z1 = 1;
   for (let y = y0; y <= y1; y++) {
     const b = blockAt(new Vec3(x, y, z));
-    if (!b || b.boundingBox !== 'block' || !b.shapes) continue;
+    if (!b || !b.shapes) continue;   // не по boundingBox: у снега в 2-8 слоёв он «empty», а тело на нём стоит
     for (const sh of b.shapes) {
       if (sh[4] - sh[1] < 0.5) continue;   // плоское (закрытый люк, плита) - пол или потолок, не стенка
       const w = sh[3] - sh[0], d = sh[5] - sh[2];
@@ -173,7 +174,8 @@ function install(mv, bot) {
 
   function shapesOf(b, x, y, z) {
     const r = [];
-    if (b && b.boundingBox !== 'empty' && b.shapes) for (const s of b.shapes) r.push({ x0: x + s[0], y0: y + s[1], z0: z + s[2], x1: x + s[3], y1: y + s[4], z1: z + s[5] });
+    // по форме, а не по boundingBox: снег в 2-8 слоёв там «empty», а держит тело (roof_test, 22.12)
+    if (b && b.shapes) for (const s of b.shapes) r.push({ x0: x + s[0], y0: y + s[1], z0: z + s[2], x1: x + s[3], y1: y + s[4], z1: z + s[5] });
     return r;
   }
   /** Блок в клетке: коробки столкновений (в мировых координатах), можно ли открыть рукой, опасен ли. */
@@ -519,6 +521,23 @@ function install(mv, bot) {
     }
     return out;
   }
+  /**
+   * Прямо вниз с этой клетки - только если в столбе ничто не держит тело: ни в клетке ног (плита, закрытый люк, ступени,
+   * снег, ковёр, кровать - ноги стоят на них, а клетка та же), ни ниже до приземления. Модуль пути смотрит только клетку под
+   * ногами: 22.12 на крыше из плит (под плитой воздух) путь вёл сквозь плиту, бот топтался 30 с, а хозяин ушёл.
+   * Что ход сам ломает или открывает - не держит; лестница и открытый люк тоньше просвета для тела.
+   */
+  function fallsThrough(node, m) {
+    if (m.x !== node.x || m.z !== node.z || m.y >= node.y) return true;
+    const gone = new Set([...(m.toBreak || []), ...(m.opens || []).filter((o) => o.want)].map((p) => `${p.x},${p.y},${p.z}`));
+    const cx = node.x + 0.5, cz = node.z + 0.5;
+    for (let y = node.y; y > m.y; y--) {
+      const c = cell(node.x, y, node.z);
+      if (gone.has(c.k) || (c.b && c.b.name === 'scaffolding')) continue;
+      if (c.boxes.some((q) => q.x0 < cx + HALF - EPS && q.x1 > cx - HALF + EPS && q.z0 < cz + HALF - EPS && q.z1 > cz - HALF + EPS)) return false;
+    }
+    return true;
+  }
   mv.getNeighbors = function (node) {
     // Узел, который поиск ещё не раскрыл, мог уже уйти в маршрут: поиск по частям (40 мс за такт) отдаёт лучший путь до
     // конца, а модуль пути (postProcessPath) и наш path_update ставят его точкам x, z в середину клетки и y на пол -
@@ -542,7 +561,7 @@ function install(mv, bot) {
       if (nodeCl && /^(vine|twisting_vines|twisting_vines_plant|weeping_vines|weeping_vines_plant|cave_vines|cave_vines_plant)$/.test(nodeCl.name)) {
         r = r.filter((m) => !(m.x === node.x && m.z === node.z && m.y === node.y + 1 && !/vine|ladder|scaffolding/.test((blk(m.x, m.y, m.z) || {}).name || '') && !cell(m.x, m.y - 1, m.z).boxes.length));
       }
-      return r.concat(extra);
+      return r.concat(extra).filter((m) => fallsThrough(node, m));
     } catch { return r; }
   };
   const navNeighbors = function (node) {
