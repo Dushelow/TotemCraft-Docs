@@ -410,6 +410,26 @@ class TotemCraftCore(discord.Client):
         return (member.id == guild.owner_id or member.guild_permissions.moderate_members
                 or logic.may_give_task([r.id for r in member.roles], member.id, guild.owner_id))
 
+    async def _guard_text(self, message: discord.Message) -> tuple[str, bool]:
+        """Всё, что видят люди: текст, название темы форума, опрос и пересланное сообщение. Второе: переслано ли."""
+        parts, forwarded = [], False
+        if isinstance(message.channel, discord.Thread) and message.id == message.channel.id:
+            parts.append(message.channel.name)  # первое сообщение темы: реклама бывает в названии
+        parts.append(message.content or "")
+        poll = getattr(message, "poll", None)
+        if poll is not None:
+            parts += [str(getattr(poll.question, "text", None) or poll.question or "")] + [str(a.text or "") for a in poll.answers]
+        if message.flags.value & (1 << 14):  # пересланное: библиотека его не показывает, берём у Discord напрямую
+            forwarded = True
+            try:
+                raw = await self.http.get_message(message.channel.id, message.id)
+                for snap in raw.get("message_snapshots") or []:
+                    inner = snap.get("message") or {}
+                    parts += [inner.get("content") or ""] + [e.get("url") or "" for e in inner.get("embeds") or []]
+            except Exception as ex:
+                log(f"Защита: пересланное {message.id} не прочитано: {ex!r}")
+        return "\n".join(p for p in parts if p), forwarded
+
     async def _guard_app(self, message: discord.Message):
         """Сообщение приложения, которого нет на сервере: отвечает тот, кто его запустил."""
         meta = message.interaction_metadata
@@ -448,9 +468,11 @@ class TotemCraftCore(discord.Client):
             if self._punished.get(member.id, 0) > time.time():  # мут уже выдан, это долетели отправленные раньше
                 await self._guard_delete([(message.channel.id, message.id)])
                 return True
-            m = self._guard_msg(member, message.id, message.channel.id, message.content,
+            text, forwarded = await self._guard_text(message)
+            m = self._guard_msg(member, message.id, message.channel.id, text,
                                 len({u.id for u in message.mentions}) + len(message.role_mentions),
                                 [f"{a.filename}:{a.size}" for a in message.attachments], foreign_app)
+            m.pushed = forwarded
             verdict = self.guard.check(m)
             if verdict is None:
                 return False
@@ -626,6 +648,19 @@ class TotemCraftCore(discord.Client):
                     ("Время автоархивации", logic.format_archive(thread.auto_archive_duration), True)],
             footer=f"TID: {thread.id}"))
 
+    async def _guard_title(self, thread: discord.Thread):
+        """Тему переименовали: реклама и лозунг в новом названии."""
+        member = thread.guild.get_member(thread.owner_id or 0)
+        if GUARD_ON and member is not None and not member.bot:
+            try:
+                m = self._guard_msg(member, thread.id, thread.id, thread.name, 0, edited=True)
+                verdict = self.guard.check(m)
+                if verdict:
+                    verdict.delete = []  # саму тему бот не удаляет: решают люди
+                    await self._guard_act(member, verdict, [m])
+            except Exception as ex:
+                log(f"Защита: ошибка на названии темы {thread.id}: {ex!r}")
+
     async def on_raw_thread_delete(self, payload: discord.RawThreadDeleteEvent):
         if payload.guild_id != GUILD_ID:
             return
@@ -644,6 +679,7 @@ class TotemCraftCore(discord.Client):
             description=f"{who(entry.user) if entry else 'Кто-то'} изменяет название ветки {after.mention}",
             fields=[("До изменения", before.name, True), ("После изменения", after.name, True)],
             footer=f"TID: {after.id}"))
+        await self._guard_title(after)
 
     # ── 2. журнал: каналы ────────────────────────────────────────
     async def on_guild_channel_create(self, channel):

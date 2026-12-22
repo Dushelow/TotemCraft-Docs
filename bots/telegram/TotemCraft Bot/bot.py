@@ -2771,7 +2771,12 @@ def group_message_text(m):
     links = [e.url for e in (m.entities or []) + (m.caption_entities or []) if e.type == 'text_link' and e.url]
     for line in (m.reply_markup.keyboard if getattr(m, 'reply_markup', None) else []):
         links += [b.url for b in line if getattr(b, 'url', None)]
-    return "\n".join([m.text or m.caption or ''] + links).strip()
+    text = [m.text or m.caption or '']
+    if getattr(m, 'poll', None):  # реклама бывает и в опросе
+        text += [m.poll.question] + [o.text for o in m.poll.options]
+    if getattr(m, 'quote', None) and m.quote.text:
+        text.append(m.quote.text)
+    return "\n".join(text + links).strip()
 
 def group_guard(m, edited=False):
     """Проверка одного сообщения группы. Ошибка здесь не должна мешать остальной работе бота."""
