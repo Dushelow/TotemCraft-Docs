@@ -1,0 +1,39 @@
+#!/usr/bin/env php
+<?php
+/* Проверка мест, присланных игроками. Запуск на сервере сайта: runuser -u www-data -- map-places list */
+require '/var/www/totemcraft/lib/module/map-store.php';
+[, $cmd, $id] = array_pad($argv, 3, '');
+$rest = trim(implode(' ', array_slice($argv, 3)));
+function tc_die(string $s): void { fwrite(STDERR, $s . "\n"); exit(1); }
+function tc_status(string $id, string $status, string $reason = ''): array {
+	$hit = [];
+	$ok = tc_map_change('queue.json', function (array $all) use ($id, $status, $reason, &$hit) {
+		foreach ($all as &$q) if ($q['id'] === $id) { $q['status'] = $status; $q['reason'] = $reason; $hit = $q; }
+		return $hit ? $all : null;
+	});
+	if (!$hit) tc_die('Нет такой заявки: ' . $id);
+	if (!$ok) tc_die('Не записалось.');
+	return $hit;
+}
+if ($cmd === 'list' || $cmd === 'all') {
+	$n = 0;
+	foreach (tc_map_read('queue.json') as $q) {
+		if ($cmd === 'list' && $q['status'] !== 'wait') continue;
+		$n++;
+		echo "{$q['id']} [{$q['status']}] {$q['at']} UTC, ник {$q['nick']}: {$q['name']} ({$q['kind']}, {$q['icon']}) {$q['x']} {$q['y']} {$q['z']}\n    {$q['text']}\n    https://totemcraft.net/map#point/{$q['x']}/{$q['z']}\n";
+	}
+	echo "Всего: $n\n";
+} elseif ($cmd === 'approve') {
+	$q = tc_status($id, 'ok');
+	$place = ['id' => $q['id'], 'name' => $q['name'], 'kind' => $q['kind'], 'icon' => $q['icon'], 'x' => $q['x'], 'y' => $q['y'], 'z' => $q['z'], 'rank' => 20, 'zoom' => -2, 'text' => $q['text'], 'by' => $q['nick'], 'keys' => $q['nick']];
+	$ok = tc_map_change('places.json', function (array $all) use ($place) {
+		$all = array_filter($all, fn($p) => $p['id'] !== $place['id']); $all[] = $place; return $all;
+	});
+	if (!$ok) tc_die('Не записалось.');
+	echo "На карте: https://totemcraft.net/map#{$q['id']}\n";
+} elseif ($cmd === 'reject' || $cmd === 'remove') {
+	if ($rest === '') tc_die('Нужна причина, её увидит игрок.');
+	tc_status($id, 'no', $rest);
+	tc_map_change('places.json', fn(array $all) => array_filter($all, fn($p) => $p['id'] !== $id));
+	echo "Убрано, причина: $rest\n";
+} else tc_die("map-places list | all | approve <id> | reject <id> <причина> | remove <id> <причина>");

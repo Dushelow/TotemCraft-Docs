@@ -75,6 +75,37 @@
 .tc-panel .tc-acts .tc-main { background: var(--gold); border-color: var(--gold) !important; color: #1b1c1e; font-family: var(--bold); }
 .tc-panel .tc-acts .tc-main:hover { background: #ffd673 !important; }
 
+/* Кнопки над списком, переход по координатам, форма своего места */
+.tc-tools { display: flex; gap: 6px; padding: 10px 12px 0; flex: none; }
+.tc-panel .tc-tools button { flex: 1; min-height: 38px; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; text-align: center; white-space: nowrap; font-family: var(--bold); font-size: 13px; }
+.tc-panel .tc-tools button:hover { background: var(--hover); color: var(--gold); }
+.tc-panel .tc-tools button[aria-expanded=true] { border-color: var(--gold); color: var(--gold); }
+.tc-go { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px 0; flex: none; }
+.tc-go input, .tc-form label input, .tc-form textarea { box-sizing: border-box; min-width: 0; height: 40px; padding: 0 10px; border: 1px solid #55585d; border-radius: 4px; background: #141517; color: var(--text); font: 16px/20px var(--reg); }
+.tc-go input { flex: 1 1 60px; }
+.tc-go input::placeholder, .tc-form ::placeholder { color: #8d8c86; opacity: 1; }
+.tc-panel .tc-go .tc-main, .tc-panel .tc-send .tc-main { height: 40px; padding: 0 14px; border-radius: 4px; background: var(--gold); color: #1b1c1e; font-family: var(--bold); text-align: center; }
+.tc-panel .tc-go .tc-main:hover, .tc-panel .tc-send .tc-main:hover { background: #ffd673; }
+.tc-panel .tc-send .tc-main { width: 100%; }
+.tc-send { position: sticky; bottom: -14px; margin: 0 -14px -14px; padding: 10px 14px 14px; background: #1b1c1e; border-top: 1px solid var(--line); }
+.tc-panel button:disabled { opacity: .6; cursor: default; }
+.tc-err { flex-basis: 100%; color: #ff9c8f; }
+.tc-err:empty { display: none; }
+.tc-form { position: relative; scrollbar-width: thin; scrollbar-color: #5a5c60 transparent; }
+.tc-form label, .tc-form .tc-cap { display: block; margin-top: 11px; color: var(--dim); font-size: 13px; }
+.tc-form label input, .tc-form textarea { display: block; width: 100%; margin-top: 4px; }
+.tc-form textarea { height: 68px; padding: 8px 10px; resize: none; }
+.tc-form .tc-chips { padding: 5px 0 0; }
+.tc-form .tc-chips button { padding: 7px 11px; }
+.tc-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 4px; margin-top: 5px; }
+.tc-panel .tc-icons button { height: 42px; display: flex; align-items: center; justify-content: center; border: 2px solid var(--line); border-radius: 4px; }
+.tc-panel .tc-icons button:hover { background: var(--hover); }
+.tc-panel .tc-icons button[aria-pressed=true] { border-color: var(--gold); background: #44391f; }
+.tc-form .tc-err { margin-bottom: 10px; }
+.tc-panel .tc-note { color: var(--dim); font-size: 13px; line-height: 18px; }
+.tc-trap { position: absolute; top: 0; left: -9999px; }
+.tc-pin.is-wait .tc-slot { border-style: dashed; opacity: .85; }
+
 /* Координаты под курсором */
 .tc-coords { position: absolute; z-index: 1100; bottom: 12px; left: 50%; transform: translateX(-50%); padding: 5px 12px; background: var(--bg); border: 2px solid #111; border-radius: 6px; color: var(--text); font: 13px/18px var(--reg); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
 .tc-coords span { color: var(--dim); margin-left: 12px; }

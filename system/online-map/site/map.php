@@ -82,13 +82,15 @@ html, body { background: #1a1a1a; overflow: hidden; }
 /* Места на карте: map-places.json, оформление: lib/js/map-ui.js и lib/css/map-ui.css */
 $tcRoot = __DIR__;
 $tcPlaces = json_decode((string) @file_get_contents($tcRoot . '/map-places.json'), true);
+require_once $tcRoot . '/lib/module/map-store.php';
+$tcPlaces = array_merge(is_array($tcPlaces) ? $tcPlaces : array(), tc_map_read('places.json')); // вторые прислали игроки
 $tcFlags = JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP;
 ?>
 <script data-cfasync="false">
 (function () {
 	'use strict';
 	var SRC = '/livemap/';
-	var PLACES = <?php echo json_encode(is_array($tcPlaces) ? $tcPlaces : array(), $tcFlags); ?>;
+	var PLACES = <?php echo json_encode($tcPlaces, $tcFlags); ?>;
 	var JS = '/lib/js/map-ui.js?v=<?php echo (int) @filemtime($tcRoot . '/lib/js/map-ui.js'); ?>';
 	var CSS = '/lib/css/map-ui.css?v=<?php echo (int) @filemtime($tcRoot . '/lib/css/map-ui.css'); ?>';
 	var wrap = document.getElementById('tc-map');
