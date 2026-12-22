@@ -1,4 +1,4 @@
-/* Кабинет владельца: заявки на карту, места, объявление, журнал. Страница: cabinet.php */
+/* Админ-панель: заявки на карту, места, объявление, журнал. Страница: admin.php, вход: login.js */
 (function () {
 	'use strict';
 	var app = document.getElementById('app'), S = null, tab = 'queue', edit = null, query = '', frame = null, side = null, main = null, spot = null, only = '';
@@ -44,32 +44,15 @@
 		});
 	}
 
-	/* ---------- Вход ---------- */
-	function login(note) {
-		var key = (/^#setup=([0-9a-f]{48})$/.exec(location.hash) || [])[1];
-		frame = null; document.title = 'Кабинет';
-		var pass = el('input', { type: 'password', autocomplete: key ? 'new-password' : 'current-password', required: true }), again = el('input', { type: 'password', autocomplete: 'new-password' });
-		var err = el('p', { className: 'err', role: 'alert' }, note || ''), send = el('button', { className: 'main' }, key ? 'Сохранить и войти' : 'Войти');
-		var user = el('input', { type: 'text', name: 'username', autocomplete: 'username', value: 'totemcraft', hidden: true });
-		var f = el('form', { className: 'login', on: { submit: function (e) {
-			e.preventDefault(); err.textContent = '';
-			if (key && pass.value.length < 10) { err.textContent = 'Пароль: не короче 10 знаков.'; return; }
-			if (key && pass.value !== again.value) { err.textContent = 'Пароли не совпали.'; return; }
-			send.disabled = true;
-			api(key ? { do: 'setup', key: key, password: pass.value } : { do: 'login', password: pass.value }).then(function (s) {
-				history.replaceState(null, '', location.pathname); S = s; start();
-			}, function (x) { send.disabled = false; err.textContent = x.error; });
-		} } }, [el('h1', {}, key ? 'Придумайте пароль' : 'Кабинет'), key ? el('p', {}, 'Не короче 10 знаков. Лучше такой, какого нет на других сайтах.') : null, user,
-			el('label', {}, ['Пароль', pass]), key ? el('label', {}, ['Ещё раз', again]) : null, err, send]);
-		app.className = ''; app.textContent = ''; app.appendChild(f); pass.focus();
-	}
+	/* Вход устарел: окно входа поверх панели, несохранённая правка остаётся на месте */
+	function login(note) { window.tcLogin({ note: note, done: function (s) { S = s; if (/^#setup=/.test(location.hash)) history.replaceState(null, '', location.pathname); if (frame) toast('Вы снова вошли'); else start(); } }); }
 
 	/* ---------- Карта справа ---------- */
 	function inner() { try { return frame.contentWindow.frames[0]; } catch (e) { return null; } }
 	function onMap(f) { var w = inner(); if (w && w.tcMap) f(w.tcMap); }
 	function small() { return window.innerWidth < 900; }
 	function showMap() { frame.parentNode.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-	/* Карта в кабинете показывает всё: и скрытые места, и заявки, которые ждут */
+	/* Карта в админ-панели показывает всё: и скрытые места, и заявки, которые ждут */
 	function pushMap() {
 		setSpot(null);
 		onMap(function (m) { m.set(S.places.concat(waiting().map(function (q) { return Object.assign({ rank: 50, zoom: -2, wait: true }, q); }))); if (!edit) m.clear(); });
@@ -111,7 +94,7 @@
 		app.textContent = ''; app.className = 'cab';
 		side = el('nav'); main = el('section', { className: 'work' });
 		frame = el('iframe', { src: '/map?embed=1', title: 'Карта' });
-		app.appendChild(el('header', {}, [el('a', { href: '/', className: 'home', title: 'На сайт' }, 'Кабинет TotemCraft'), side])); app.appendChild(main); app.appendChild(el('div', { className: 'map' }, frame));
+		app.appendChild(el('header', {}, [el('a', { href: '/', className: 'home', title: 'На сайт' }, 'Админ-панель'), side])); app.appendChild(main); app.appendChild(el('div', { className: 'map' }, frame));
 		draw();
 		fromHash();
 	}
@@ -125,7 +108,7 @@
 	function waiting() { return S.queue.filter(function (q) { return q.status === 'wait'; }); }
 	function draw() {
 		var n = waiting().length;
-		document.title = (n ? '(' + n + ') ' : '') + 'Кабинет';
+		document.title = (n ? '(' + n + ') ' : '') + 'Админ-панель';
 		side.textContent = '';
 		[['queue', 'Заявки'], ['places', 'Места'], ['notice', 'Объявление'], ['log', 'Журнал'], ['me', 'Настройки']].forEach(function (t) {
 			var b = btn(t[1], function () { if (!leave()) return; tab = t[0]; edit = null; draw(); onMap(function (m) { m.clear(); }); });
@@ -234,7 +217,7 @@
 	}
 	function drawMe() {
 		var a = el('input', { type: 'password', autocomplete: 'current-password' }), b = el('input', { type: 'password', autocomplete: 'new-password' });
-		function out(what) { return function () { api({ do: what }).then(function () { login('Вы вышли.'); }, function (e) { toast(e.error, true); }); }; }
+		function out(what) { return function () { api({ do: what }).then(function () { edit = null; location.href = '/'; }, function (e) { toast(e.error, true); }); }; }
 		main.appendChild(el('h1', {}, 'Настройки'));
 		main.appendChild(el('p', { className: 'dim' }, 'Открытых входов: ' + S.sessions + '. Вход держится 30 дней.'));
 		main.appendChild(el('div', { className: 'acts' }, [btn('Выйти', out('logout')), btn('Выйти на всех устройствах', out('logoutall'))]));
@@ -253,5 +236,5 @@
 		api({ do: 'state' }).then(function (s) { var was = waiting().length; S = s; if (waiting().length !== was) { draw(); pushMap(); } }, function () {});
 	}, 60000);
 
-	if (/^#setup=/.test(location.hash)) login(); else api({ do: 'state' }).then(function (s) { S = s; start(); }, function (e) { login(e.code === 401 ? '' : e.error); });
+	api({ do: 'state' }).then(function (s) { S = s; start(); if (/^#setup=/.test(location.hash)) login(''); }, function (e) { if (e.code === 401) login(''); else app.firstChild.textContent = e.error; });
 })();

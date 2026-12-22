@@ -126,7 +126,8 @@
 /* Координаты под курсором */
 .tc-coords { position: absolute; z-index: 1100; bottom: 12px; left: 50%; transform: translateX(-50%); padding: 5px 12px; background: var(--bg); border: 2px solid #111; border-radius: 6px; color: var(--text); font: 13px/18px var(--reg); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
 .tc-coords span { color: var(--dim); margin-left: 12px; }
-.tc-coords:empty { display: none; }
+.tc-coords[hidden] { display: none; }
+.tc-coords b { font-weight: normal; }
 @media (hover: none) { .tc-coords { display: none; } }
 
 /* Телефон: кнопки и панель снизу, под большим пальцем */

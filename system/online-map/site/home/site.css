@@ -22,10 +22,14 @@
 .copy-notification { visibility: hidden; max-width: calc(100vw - 32px); box-sizing: border-box; }
 .copy-notification.show { visibility: visible; }
 
-/* Свечение заголовка и всё движение на первом экране стоит, когда его не видно */
-.pulsate { transition: none; animation: fadeInUp 1s, tc-glow 2s 1s infinite alternate; }
-@keyframes tc-glow { to { text-shadow: #fff 0 0 20px; } }
-.tc-away .pulsate, .tc-away .wavebar-svg-object { animation-play-state: paused !important; }
+/* Свечение постоянное: мигание тенью заставляло браузер перерисовывать текст каждый кадр */
+.pulsate { transition: none; text-shadow: rgba(255,255,255,.55) 0 0 18px; }
+/* Волны двигались через margin, и страница пересчитывалась 60 раз в секунду. transform двигает готовую картинку */
+.wavebar-svg-object { animation: tc-wave 11s cubic-bezier(.36,.45,.63,.53) infinite; will-change: transform; }
+.wavebar-svg-object:nth-of-type(2) { animation: tc-wave 17s linear -5s infinite reverse; }
+@keyframes tc-wave { from { transform: translate3d(0,0,0); } to { transform: translate3d(-1600px,0,0); } }
+.landing-ico-scrolldown { animation-iteration-count: 4; }
+.tc-away .wavebar-svg-object { animation-play-state: paused; }
 
 @media screen and (max-width: 800px) {
 	.main-img-backdrop { background-image: url(/img/site/bg-main-s.webp); }
@@ -37,5 +41,5 @@
 	.landing-btn-container .build-tx1-button { float: none; height: auto; line-height: 20px; white-space: nowrap; font-size: clamp(13px, 4.1vw, 18px); }
 }
 @media (prefers-reduced-motion: reduce) {
-	.pulsate, .wavebar-svg-object, .landing-ico-scrolldown, .landing-con-container { animation: none !important; }
+	.wavebar-svg-object, .landing-ico-scrolldown, .landing-con-container { animation: none !important; }
 }

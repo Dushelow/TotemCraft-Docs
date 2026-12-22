@@ -230,7 +230,7 @@
 		}).catch(function () {});
 	}
 	function showCard(o) {
-		if (EMBED) return; // в кабинете вместо карточки форма правки
+		if (EMBED) return; // в админ-панели вместо карточки форма правки
 		body.textContent = ''; panel.classList.remove('is-list');
 		var card = el('div', 'tc-card'), facts = el('dl', 'tc-facts'), acts = el('div', 'tc-acts');
 		card.appendChild(head(o.name, o.icon));
@@ -250,7 +250,7 @@
 			acts.appendChild(button(o.wiki || o.add ? '' : 'tc-main', phone ? 'Поделиться' : 'Скопировать ссылку', function () { if (phone) navigator.share({ title: o.name, url: url }).catch(function () {}); else copy(this, url); }));
 		}
 		if (!o.wiki) acts.appendChild(button('', 'Скопировать координаты', function () { copy(this, Math.round(o.x) + ' ' + Math.round(o.z)); }));
-		if (ADMIN && o === selected && !o.wait) { var ed = el('a', '', 'Править'); ed.href = '/cabinet#edit=' + o.id; ed.target = '_top'; acts.appendChild(ed); }
+		if (ADMIN && o === selected && !o.wait) { var ed = el('a', '', 'Править'); ed.href = '/admin#edit=' + o.id; ed.target = '_top'; acts.appendChild(ed); }
 		card.appendChild(acts);
 		var close = places.filter(function (p) { return p !== o && !p.wait && Math.hypot(p.x - o.x, p.z - o.z) <= 2500; }).sort(function (a, b) { return Math.hypot(a.x - o.x, a.z - o.z) - Math.hypot(b.x - o.x, b.z - o.z); }).slice(0, 3);
 		if (close.length) {
@@ -282,7 +282,7 @@
 		p.marker.on('dragend', function () { var w = world(p.marker.getLatLng()); p.marker.setLatLng(p.at); moved(w); });
 		return p;
 	}
-	/* Хозяин перетащил метку: точка на карте и координаты в форме кабинета */
+	/* Хозяин перетащил метку: точка на карте и координаты в форме админ-панели */
 	function moved(w) {
 		if (Math.abs(w.x) > EDGE || Math.abs(w.z) > EDGE) return;
 		// не сразу: за броском браузер присылает ещё и щелчок, Leaflet отбрасывает его, пока метка на месте
@@ -301,9 +301,11 @@
 			kept.forEach(function (k) { if (!host && Math.abs(k.px.x - p.px.x) < 42 && Math.abs(k.px.y - p.px.y) < 48) host = k; });
 			if (host) { host.hidden.push(p); p.marker.remove(); } else { kept.push(p); p.marker.addTo(map); }
 		});
+		// ширину подписей меряем один раз и до правок, иначе браузер пересчитывает страницу на каждой метке
+		kept.forEach(function (p) { if (!p.wide) p.wide = p.marker.getElement().querySelector('.tc-label').offsetWidth; });
 		var boxes = kept.map(function (p) { return [p.px.x - 21, p.px.y - 46, p.px.x + 21, p.px.y - 1]; });
 		kept.forEach(function (p) {
-			var e = p.marker.getElement(), label = e.querySelector('.tc-label'), w = label.offsetWidth / 2 + 3, more = e.querySelector('.tc-more');
+			var e = p.marker.getElement(), label = e.querySelector('.tc-label'), w = p.wide / 2 + 3, more = e.querySelector('.tc-more');
 			var box = [p.px.x - w, p.px.y, p.px.x + w, p.px.y + 23], busy = boxes.some(function (b) { return hits(b, box); });
 			e.classList.toggle('no-label', busy); e.classList.toggle('is-on', p === selected);
 			p.marker.setZIndexOffset(p === selected ? 5000 : 0);
@@ -374,6 +376,8 @@
 	}
 
 	/* ---------- Управление ---------- */
+	/* Куски карты: на телефоне Leaflet ждал, пока отпустят палец, и показывал пустоту. Грузим на ходу и держим запас вокруг */
+	map.eachLayer(function (l) { if (l instanceof L.TileLayer) { l.options.updateWhenIdle = false; l.options.keepBuffer = 4; } });
 	Array.prototype.forEach.call(document.querySelectorAll('.leaflet-control-zoom'), function (z) { z.remove(); });
 	map.eachLayer(function (l) { if (l instanceof L.Marker && l.options.icon && /markers\//.test(l.options.icon.options.iconUrl || '')) l.remove(); });
 	L.control.zoom({ position: 'bottomright', zoomInTitle: 'Приблизить', zoomOutTitle: 'Отдалить' }).addTo(map);
@@ -391,13 +395,17 @@
 	map.addControl(new Home());
 
 	var coords = el('div', 'tc-coords'); document.body.appendChild(coords);
+	var under = el('b'), nether = el('span'), mouse = null; coords.appendChild(under); coords.appendChild(nether);
+	/* Мышь шлёт события чаще, чем рисуется экран: пишем координаты раз в кадр */
 	map.on('mousemove', function (e) {
-		var p = world(e.latlng);
-		if (Math.abs(p.x) > EDGE || Math.abs(p.z) > EDGE) { coords.textContent = ''; return; }
-		coords.textContent = xz(p.x, p.z);
-		coords.appendChild(el('span', '', 'Незер ' + xz(Math.floor(p.x / 8), Math.floor(p.z / 8))));
+		if (!mouse) requestAnimationFrame(function () {
+			var p = mouse && world(mouse); mouse = null; if (!p) return;
+			var out = Math.abs(p.x) > EDGE || Math.abs(p.z) > EDGE; coords.hidden = out; if (out) return;
+			under.textContent = xz(p.x, p.z); nether.textContent = 'Незер ' + xz(Math.floor(p.x / 8), Math.floor(p.z / 8));
+		});
+		mouse = e.latlng;
 	});
-	map.on('mouseout', function () { coords.textContent = ''; });
+	map.on('mouseout', function () { mouse = null; coords.hidden = true; }); coords.hidden = true;
 
 	/* Щелчок мышью показывает координаты точки, на телефоне это долгое нажатие, а касание закрывает карточку */
 	var clickTimer = null;
@@ -406,7 +414,7 @@
 		clearTimeout(clickTimer);
 		var touch = e.originalEvent.pointerType ? e.originalEvent.pointerType === 'touch' : window.matchMedia('(hover: none)').matches;
 		clickTimer = setTimeout(function () {
-			if (form || EMBED) pointAt(e); // в кабинете щелчок всегда ставит точку
+			if (form || EMBED) pointAt(e); // в админ-панели щелчок всегда ставит точку
 			else if (selected || point) { if (narrow.matches) listOpen = false; closeCard(); }
 			else if (narrow.matches && listOpen) closeList();
 			else if (!touch) pointAt(e);
@@ -439,7 +447,7 @@
 		route(e.data.hash, true);
 	});
 
-	/* Для кабинета: показать свежие места без перезагрузки карты, подвести к месту или точке */
+	/* Для админ-панели: показать свежие места без перезагрузки карты, подвести к месту или точке */
 	if (EMBED) window.tcMap = {
 		set: function (list) {
 			var id = selected && selected.id;

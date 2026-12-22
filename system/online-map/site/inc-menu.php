@@ -1,3 +1,10 @@
+<?php
+/* Вошедшему кнопка ведёт в админ-панель, остальным открывает окно входа (login.js) */
+require_once __DIR__ . '/map-store.php';
+$tcIn = tc_session() !== '';
+$tcAttr = $tcIn ? 'href="/admin"' : 'href="/?login" data-login';
+$tcName = $tcIn ? 'Админ-панель' : 'Вход';
+?>
 <style>
 .menu-btn-login { position: absolute; top: 14px; right: -50px; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 4px; color: #fff; opacity: .85; transition: opacity .15s, background .15s; }
 .menu-btn-login:hover, .menu-btn-login:focus-visible { opacity: 1; background: rgba(255,255,255,.12); }
@@ -45,8 +52,8 @@
 				<span>Чат в Telegram</span>
 			</div>
 			</a>
-			<a href="/cabinet" class="menu-btn-login" rel="nofollow" title="Вход для админа" aria-label="Вход для админа">
-				<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
+			<a <?php echo $tcAttr; ?> class="menu-btn-login" rel="nofollow" title="<?php echo $tcName; ?>" aria-label="<?php echo $tcName; ?>">
+				<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="<?php echo $tcIn ? '#f2c14e' : '#fff'; ?>" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
 			</a>
 		</div>
 	</div>
@@ -97,11 +104,11 @@
 					<span>Чат в Telegram</span>
 				</div>
 				</a>
-				<a href="/cabinet" rel="nofollow">
+				<a <?php echo $tcAttr; ?> rel="nofollow">
 				<div class='mobile-menu-btn-icon'>
 				</div>
 				<div class='mobile-menu-btn-select'>
-					<span>Вход для админа</span>
+					<span><?php echo $tcName; ?></span>
 				</div>
 				</a>
 				<div class='mobile-menu-btn-spacer'>

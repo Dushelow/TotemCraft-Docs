@@ -36,12 +36,12 @@
 	/* Искры на первом экране. Рисуются, только пока он на виду, и не чаще 30 раз в секунду */
 	var box = $('#object-particles'), landing = $('.landing-con-main');
 	if (!landing) return;
-	var calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches, seen = true, dots = [], last = 0, frame = 0, c, g;
+	var calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches, seen = true, dots = [], frame = 0, c, g;
 	function size() { c.width = box.clientWidth; c.height = box.clientHeight; }
 	function draw(t) {
 		frame = 0; if (!seen || document.hidden) return;
-		frame = requestAnimationFrame(draw);
-		if (t - last < 33) return; last = t;
+		// таймер, а не каждый кадр: на экране 144 Гц скрипт просыпался впустую
+		frame = setTimeout(function () { requestAnimationFrame(draw); }, 33);
 		g.clearRect(0, 0, c.width, c.height); g.fillStyle = '#fff';
 		dots.forEach(function (d) {
 			d.x += d.vx; d.y += d.vy;

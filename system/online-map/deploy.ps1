@@ -1,10 +1,10 @@
 ﻿<#
-Карта и кабинет сайта TotemCraft: выкладка, откат, пароль. Windows, PowerShell 5.1. ИИ для этого не нужен.
+Сайт, карта и админ-панель TotemCraft: выкладка, откат, пароль. Windows, PowerShell 5.1. ИИ для этого не нужен.
 
   powershell -ExecutionPolicy Bypass -File <путь>\repo\system\online-map\deploy.ps1            выложить то, что закоммичено в git
   ... deploy.ps1 -Check       что выложено и работает ли сайт (ничего не меняет)
   ... deploy.ps1 -Rollback    вернуть прошлую версию файлов (места и заявки не трогает)
-  ... deploy.ps1 -Password    новая ссылка для пароля кабинета, если забыт
+  ... deploy.ps1 -Password    новая ссылка для пароля админ-панели, если забыт
 
 Адрес сервера: файл deploy_site.conf рядом с папкой repo, одна строка root@АДРЕС (в git его нет).
 Ключ: %USERPROFILE%\.ssh\totemcraft_deploy. Всю работу на сервере делает release.sh.

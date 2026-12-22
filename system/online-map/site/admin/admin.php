@@ -1,5 +1,5 @@
 <?php
-/* Кабинет владельца. Адрес /cabinet, кнопка входа в шапке сайта (inc-menu.php).
+/* Админ-панель сайта. Адрес /admin, окно входа открывает кнопка в шапке (inc-menu.php, login.js).
    Пароль владелец задаёт сам по одноразовой ссылке (map-places setup), хранится только его отпечаток. */
 require __DIR__ . '/lib/module/map-store.php';
 const TC_DAYS = 30;
@@ -70,7 +70,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 			$pass = is_string($in['password'] ?? null) ? substr($in['password'], 0, 300) : '';
 			if (empty($auth['hash']) || !password_verify($pass, $auth['hash'])) tc_out(403, ['error' => 'Пароль не подошёл.']);
 			tc_auth(function (array $a) use ($who) { $a['fails'] = array_values(array_filter($a['fails'] ?? [], fn($f) => $f['w'] !== $who)); tc_enter($a); return $a; });
-			tc_log('владелец', 'Вход в кабинет');
+			tc_log('владелец', 'Вход в админ-панель');
 		} else {
 			$t = hash('sha256', is_string($in['key'] ?? null) ? $in['key'] : ''); $set = $auth['setup'] ?? null;
 			if (!$set || !hash_equals($set['t'], $t) || $set['exp'] < time()) tc_out(403, ['error' => 'Ссылка уже использована или устарела. Попросите новую.']);
@@ -80,7 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 				$used = false; unset($a['setup']); $a['hash'] = $hash; $a['sessions'] = []; $a['fails'] = []; tc_enter($a); return $a;
 			});
 			if ($used) tc_out(403, ['error' => 'Ссылка уже использована.']);
-			tc_log('владелец', 'Задан пароль кабинета');
+			tc_log('владелец', 'Задан пароль админ-панели');
 		}
 		tc_out(200, tc_state());
 	}
@@ -101,7 +101,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 			if (!password_verify(is_string($in['old'] ?? null) ? $in['old'] : '', tc_map_read('auth.json')['hash'] ?? '')) tc_out(403, ['error' => 'Старый пароль не подошёл.']);
 			$hash = tc_hash(tc_password($in['password'] ?? null));
 			tc_auth(function (array $a) use ($hash) { $a['hash'] = $hash; $a['sessions'] = []; $a['fails'] = []; tc_enter($a); return $a; });
-			tc_log($me, 'Сменён пароль кабинета'); break;
+			tc_log($me, 'Сменён пароль админ-панели'); break;
 		case 'approve': $error = tc_approve($id, $me, isset($in['place']) && is_array($in['place']) ? tc_place($in['place']) : []); break;
 		case 'reject': $error = tc_reject($id, $me, tc_text($in['reason'] ?? '', 200)); break;
 		case 'delete': $error = tc_place_delete($id, $me); break;
@@ -140,6 +140,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 	if ($error) tc_out(400, ['error' => $error]);
 	tc_out(200, tc_state());
 }
+if (tc_session() === '') { header('Location: /?login', true, 302); exit; } // #setup= и #edit= браузер донесёт сам
 $v = fn(string $f) => '/lib/' . $f . '?v=' . (int) @filemtime(__DIR__ . '/lib/' . $f);
 ?>
 <!doctype html>
@@ -148,12 +149,14 @@ $v = fn(string $f) => '/lib/' . $f . '?v=' . (int) @filemtime(__DIR__ . '/lib/' 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Кабинет</title>
-<link rel="stylesheet" href="<?php echo $v('css/cabinet.css'); ?>">
+<title>Админ-панель</title>
+<link rel="stylesheet" href="<?php echo $v('css/admin.css'); ?>">
+<link rel="stylesheet" href="<?php echo $v('css/login.css'); ?>">
 </head>
 <body>
 <main id="app"><p class="load">Загружаем…</p></main>
 <script src="<?php echo $v('js/map-icons.js'); ?>" data-cfasync="false"></script>
-<script src="<?php echo $v('js/cabinet.js'); ?>" data-cfasync="false"></script>
+<script src="<?php echo $v('js/login.js'); ?>" data-cfasync="false"></script>
+<script src="<?php echo $v('js/admin.js'); ?>" data-cfasync="false"></script>
 </body>
 </html>

@@ -65,7 +65,7 @@ html, body { background: #1a1a1a; overflow: hidden; }
 </style>
 </head>
 <body>
-<?php if (empty($_GET['embed'])) include 'lib/module/sys-php.php'; /* embed: карта внутри кабинета, без шапки */ ?>
+<?php if (empty($_GET['embed'])) include 'lib/module/sys-php.php'; /* embed: карта внутри админ-панели, без шапки */ ?>
 <div class="tc-map-wrap" id="tc-map">
 	<iframe title="Онлайн-карта TotemCraft" allowfullscreen></iframe>
 	<div class="tc-map-note" role="status">
@@ -74,7 +74,7 @@ html, body { background: #1a1a1a; overflow: hidden; }
 	</div>
 </div>
 <?php
-/* Места лежат в /var/lib/totemcraft-map/places.json, правят их в кабинете. Оформление: lib/js/map-ui.js, map-icons.js и lib/css/map-ui.css */
+/* Места лежат в /var/lib/totemcraft-map/places.json, правят их в админ-панели. Оформление: lib/js/map-ui.js, map-icons.js и lib/css/map-ui.css */
 $tcRoot = __DIR__;
 require_once $tcRoot . '/lib/module/map-store.php';
 $tcPlaces = array_values(array_filter(tc_map_read('places.json'), fn($p) => empty($p['hide'])));

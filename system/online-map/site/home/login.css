@@ -1,0 +1,22 @@
+/* Окно входа поверх страницы. Скрипт: login.js */
+.tc-login { width: min(360px, calc(100vw - 32px)); box-sizing: border-box; margin: auto; padding: 22px 24px 24px; border: 2px solid #111; border-radius: 6px; background: #232427; color: #f3f1ea; font: 15px/22px Roboto-Regular, Arial, sans-serif; box-shadow: 0 16px 60px rgba(0,0,0,.6); }
+.tc-login::backdrop { background: rgba(10, 10, 12, .65); }
+.tc-login[open] { animation: tc-login .16s ease-out; }
+@keyframes tc-login { from { opacity: 0; transform: translateY(10px); } }
+.tc-login * { box-sizing: border-box; }
+.tc-login-head { display: flex; align-items: center; justify-content: space-between; }
+.tc-login h2 { margin: 0; font: 22px/28px Roboto-Bold, Arial, sans-serif; color: inherit; }
+.tc-login p { margin: 8px 0 0; }
+.tc-login .tc-login-err { color: #ff9c8f; }
+.tc-login .tc-login-err:empty { display: none; }
+.tc-login label { display: block; margin-top: 14px; color: #b1afa7; font-size: 13px; }
+.tc-login input { display: block; width: 100%; height: 44px; margin-top: 4px; padding: 0 12px; border: 1px solid #55585d; border-radius: 4px; background: #141517; color: #f3f1ea; font: 16px Roboto-Regular, Arial, sans-serif; }
+.tc-login input[hidden] { display: none; }
+.tc-login button { border: 0; border-radius: 4px; background: none; color: #b1afa7; font: inherit; cursor: pointer; }
+.tc-login button:hover { color: #f2c14e; }
+.tc-login .tc-login-x { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; margin-right: -10px; }
+.tc-login .tc-login-go { width: 100%; height: 44px; margin-top: 18px; background: #f2c14e; color: #1b1c1e; font-family: Roboto-Bold, Arial, sans-serif; }
+.tc-login .tc-login-go:hover { background: #ffd673; color: #1b1c1e; }
+.tc-login .tc-login-go:disabled { opacity: .6; cursor: default; }
+.tc-login :focus-visible { outline: 2px solid #f2c14e; outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { .tc-login[open] { animation: none; } }

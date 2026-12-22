@@ -1,6 +1,6 @@
 #!/usr/bin/env php
 <?php
-/* Карта и кабинет из консоли сервера сайта: runuser -u www-data -- map-places list */
+/* Карта и админ-панель из консоли сервера сайта: runuser -u www-data -- map-places list */
 require (getenv('TC_SITE') ?: '/var/www/totemcraft') . '/lib/module/map-store.php';
 [, $cmd, $id] = array_pad($argv, 3, '');
 $rest = trim(implode(' ', array_slice($argv, 3)));
@@ -15,9 +15,9 @@ if ($cmd === 'list' || $cmd === 'all') {
 	echo "Всего: $n\n";
 } elseif ($cmd === 'approve') tc_end(tc_approve($id, 'консоль'), "На карте: https://totemcraft.net/map#$id");
 elseif ($cmd === 'reject') tc_end(tc_reject($id, 'консоль', $rest), "Отклонено: $rest");
-elseif ($cmd === 'delete') tc_end(tc_place_delete($id, 'консоль'), 'Удалено, вернуть можно в журнале кабинета.');
+elseif ($cmd === 'delete') tc_end(tc_place_delete($id, 'консоль'), 'Удалено, вернуть можно в журнале админ-панели.');
 elseif ($cmd === 'setup' || $cmd === 'bot-key') {
-	/* setup: одноразовая ссылка, по которой владелец сам задаёт пароль кабинета (она же сбрасывает забытый). bot-key: ключ ассистента */
+	/* setup: одноразовая ссылка, по которой владелец сам задаёт пароль админ-панели (она же сбрасывает забытый). bot-key: ключ ассистента */
 	$key = bin2hex(random_bytes(24));
 	$ok = tc_map_change('auth.json', function (array $a) use ($cmd, $key) {
 		if ($cmd === 'setup') $a['setup'] = ['t' => hash('sha256', $key), 'exp' => time() + 7 * 86400]; else $a['bot'] = hash('sha256', $key);
@@ -26,7 +26,7 @@ elseif ($cmd === 'setup' || $cmd === 'bot-key') {
 	tc_end($ok ? '' : 'Не записалось.', $cmd === 'setup' ? "#setup=$key" : $key);
 } elseif ($cmd === 'export') echo json_encode(tc_export(), JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), "\n";
 elseif ($cmd === 'restore') {
-	/* Вернуть данные из копии: map-places restore - < файл. Прежний список мест остаётся в журнале кабинета */
+	/* Вернуть данные из копии: map-places restore - < файл. Прежний список мест остаётся в журнале админ-панели */
 	$d = json_decode((string) stream_get_contents(STDIN), true);
 	if (!is_array($d) || ($d['format'] ?? 0) !== 1 || empty($d['places']) || !is_array($d['queue'] ?? null)) tc_end('Это не копия карты или она пустая. Ничего не изменено.', '');
 	foreach ($d['places'] as $p) if (!isset($p['id'], $p['name'], $p['x'], $p['y'], $p['z'])) tc_end('В копии есть испорченное место. Ничего не изменено.', '');

@@ -1,4 +1,4 @@
-/* Кабинет владельца: те же цвета, что у панели карты */
+/* Админ-панель: те же цвета, что у панели карты */
 @font-face { font-family: Roboto-Regular; src: url(/lib/font/Roboto-Regular.woff) format("woff"); font-display: swap; }
 @font-face { font-family: Roboto-Bold; src: url(/lib/font/Roboto-Bold.woff) format("woff"); font-display: swap; }
 :root { --bg: #1b1c1e; --deep: #141517; --line: #3b3d41; --text: #f3f1ea; --dim: #b1afa7; --gold: #f2c14e; --hover: #34363a; --red: #ff9c8f; --bold: Roboto-Bold, Arial, sans-serif; color-scheme: dark; }
@@ -31,8 +31,6 @@ label input, label select, label textarea { margin-top: 4px; color: var(--text);
 .err { color: var(--red); }
 .err:empty { display: none; }
 
-.login { width: min(360px, calc(100% - 32px)); margin: 14vh auto 0; padding: 24px; border: 2px solid #111; border-radius: 6px; background: #232427; }
-.login .main { width: 100%; margin-top: 18px; }
 
 .cab { display: grid; grid-template: auto minmax(0, 1fr) / 440px minmax(0, 1fr); height: 100vh; }
 .cab header { grid-column: 1 / -1; display: flex; align-items: center; gap: 24px; padding: 8px 18px; background: #242424; border-bottom: 1px solid var(--line); }

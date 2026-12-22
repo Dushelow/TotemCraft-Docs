@@ -1,5 +1,5 @@
 <?php
-/* Полоса с объявлением под шапкой сайта. Текст меняется в кабинете. Подключает lib/module/sys-php.php */
+/* Полоса с объявлением под шапкой сайта. Текст меняется в админ-панели. Подключает lib/module/sys-php.php */
 require_once __DIR__ . '/map-store.php';
 $tcNotice = tc_map_read('notice.json');
 if (!empty($tcNotice['text']) && (empty($tcNotice['until']) || $tcNotice['until'] > time())):

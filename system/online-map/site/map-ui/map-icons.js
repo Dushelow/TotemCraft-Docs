@@ -1,4 +1,4 @@
-/* Значки мест: рисунки по клеткам. Общие для карты (map-ui.js) и кабинета. */
+/* Значки мест: рисунки по клеткам. Общие для карты (map-ui.js) и админ-панели. */
 (function () {
 	'use strict';
 	var COLORS = { w: '#ece9e0', g: '#9b9da0', d: '#5a5d63', b: '#9a6533', n: '#5f3c1c', y: '#f2c14e', o: '#cf8a24', r: '#c8483d', e: '#45c872', E: '#23814a', p: '#f4adc8', P: '#d9779f', v: '#a75be8', V: '#5d2b95', k: '#17181a', s: '#5aa0e6', S: '#2f6cab', c: '#6be3dd', C: '#2f9c99' };
@@ -82,7 +82,7 @@
 		['Дела', { chest: 'Сундук', emerald: 'Изумруд', gold: 'Золото', diamond: 'Алмаз', pickaxe: 'Шахта', anvil: 'Кузница', potion: 'Зелья', book: 'Книги', swords: 'Мечи', shield: 'Щит', creeper: 'Крипер', skull: 'Череп' }],
 		['Отдых', { mug: 'Таверна', cake: 'Торт', bed: 'Ночлег', note: 'Музыка', bell: 'Колокол', lantern: 'Фонарь', star: 'Звезда', heart: 'Сердце', crown: 'Корона' }]
 	];
-	/* Готовый выбор значка: сетка по разделам. Общая для формы игрока и кабинета */
+	/* Готовый выбор значка: сетка по разделам. Общая для формы игрока и админ-панели */
 	window.tcIconPicker = function (chosen, pick) {
 		var box = document.createElement('div'), all = []; box.className = 'tc-pick';
 		window.tcIconGroups.forEach(function (g) {
