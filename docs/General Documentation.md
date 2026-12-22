@@ -131,7 +131,7 @@ sequenceDiagram
 
 #### 3.1 Основные характеристики
 - **Ядро:** Purpur 26.3
-- **Java:** Amazon Corretto 21
+- **Java:** Amazon Corretto 25
 - **ОС:** Ubuntu 22.04/24.04 LTS
 - **Память:** 16 ГБ хост (серверу 10 ГБ + zRAM 50%)
 - **Порты:** 20098 (Java), 19132 (Bedrock), 60606 (PlasmoVoice)

@@ -16,7 +16,7 @@
 | wget                        | скачивание файлов (в т.ч. ключ Corretto)    | Шаг 4             |
 | git                         | (возможно для плагинов/скриптов)            | Шаг 4             |
 | nano                        | редактирование конфигов прямо в терминале   | Шаг 4 + много раз |
-| java-21-amazon-corretto-jre | основная Java для запуска Minecraft-сервера | Шаг 4             |
+| java-25-amazon-corretto-jdk | основная Java для запуска Minecraft-сервера | Шаг 4             |
 
 #### Сингл-лайн команда установки всего сразу 
 
@@ -29,7 +29,7 @@ sudo apt update && sudo apt install -y \
     fail2ban \
     ufw \
     unzip curl wget git nano \
-    java-21-amazon-corretto-jdk \
+    java-25-amazon-corretto-jdk \
     lftp
 ```
 
@@ -128,7 +128,7 @@ lftp -u логин,пароль sftp://host:порт -e " set net:connection-lim
 
 # Шаг 4 Установка Java и Необходимых Пакетов
 
-#### Установка Java 21 (coretto)
+#### Установка Java 25 (coretto)
 
 1. Импорт публичного ключа (если ещё не сделано)
 ```
@@ -142,16 +142,16 @@ echo "deb [signed-by=/usr/share/keyrings/corretto-keyring.gpg] https://apt.corre
 ```
 sudo apt update
 ```
-4. Установка Corretto 21 (рекомендуемый пакет для серверов)
+4. Установка Corretto 25 (рекомендуемый пакет для серверов)
 ```
-sudo apt install -y java-21-amazon-corretto-jdk
+sudo apt install -y java-25-amazon-corretto-jdk
 ```
-5. Проверка версии (должен показать Corretto 21.x)
+5. Проверка версии (должен показать Corretto 25.x)
 ```
 java -version
 ```
 
-*Ставлю версию 21, Coretto, так как он более оптимизирован под сервера* 
+*Ставлю версию 25, Corretto: Minecraft 26.x требует Java 25, а Corretto более оптимизирован под сервера* 
 
 # Шаг 5 Оптимизирую операционную систему
 
@@ -485,12 +485,12 @@ set -e  # Выходить при любой ошибке
 cd /home/minecraft/server || exit 1
 
 # Настройки
-JAR="purpur-1.21.11-2566.jar"
+JAR="purpur-26.3-2657.jar"
 MAXRAM="10G"
 MINRAM="$MAXRAM"
 DELAY=30
 SCREEN_NAME="minecraft"
-JAVA_PATH="/usr/bin/java"
+JAVA_PATH="/usr/lib/jvm/java-25-amazon-corretto/bin/java"
 
 FLAGS_AIKAR="-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 \
     -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch \

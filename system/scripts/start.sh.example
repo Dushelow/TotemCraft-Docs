@@ -14,12 +14,12 @@ cd /home/minecraft/server || exit 1
 
 # ==================== НАСТРОЙКИ ====================
 
-JAR="purpur-1.21.11-2566.jar"        # ← Замените на имя вашего JAR-файла
+JAR="purpur-26.3-2657.jar"           # ← Замените на имя вашего JAR-файла
 MAXRAM="10G"                         # Максимум RAM для сервера
 MINRAM="$MAXRAM"
 DELAY=30                             # Задержка перед перезапуском (секунды)
 SCREEN_NAME="minecraft"
-JAVA_PATH="/usr/bin/java"
+JAVA_PATH="/usr/lib/jvm/java-25-amazon-corretto/bin/java"  # Minecraft 26.x требует Java 25
 
 # Aikar's Flags (оптимизированные для Minecraft 1.21+)
 FLAGS_AIKAR="-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 \

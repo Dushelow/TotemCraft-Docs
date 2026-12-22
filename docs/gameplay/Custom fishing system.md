@@ -48,7 +48,7 @@ Fish NFT - система трофейных рыб для Minecraft-серве�
 ## 2. Архитектура
 
 ```
-Minecraft Server (Purpur 1.21)
+Minecraft Server (Purpur 26.3)
 │
 ├── DiscordSRV           ← слушает PlayerFishEvent, постит embed в #fish
 │
