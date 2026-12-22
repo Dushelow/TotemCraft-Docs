@@ -123,7 +123,7 @@ class Presence {
   }
   comfortTick(owner, now) {
     const b = this.bot;
-    if (!owner || this.mode !== 'follow' || this.sandbox || this.seat || now - (this.comfAt || 0) < 2000) return;
+    if (!owner || this.mode !== 'follow' || this.sandbox || this.seat || now - (this.comfAt || 0) < 2000 || now - ((this.comp || {}).stillSince || now) > 1500) return;   // хозяин стоит - не переступать
     const k = this.comfortShift();
     if (this.comfK === undefined || Math.abs(k - this.comfK) >= 0.5) {
       this.comfK = k; this.comfAt = now;

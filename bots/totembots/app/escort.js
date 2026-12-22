@@ -117,7 +117,9 @@ class Escort {
     for (const q of Object.values(b.players)) if (q.entity && q.entity !== b.entity) speedOf(q.entity);   // скорость людей - по смещению
     const G = this.guard, now = Date.now();
     if (this.mode === 'task' || this.mode === 'ride' || this.mode === 'paused' || b.vehicle || b.isSleeping || this.busyLook || this._mechBusy || this.portalTask || (G && (G.fighting || G.fleeing)) || b.entity.isInWater) return;   // в воздухе (ударили) - уже решать: приземлился и сразу пошёл
-    if (this.mode === 'follow' && b.pathfinder.isMoving() && !(this._yieldUntil > now)) return;   // сам идёт - разойдутся на ходу
+    // сам идёт - разойдутся на ходу, по какому бы делу ни шёл: хозяин, что прошёл мимо, сбивал путь патрулю и своим делам
+    // (23.12, владелец: «просто мимо него пройти - не надо чтобы это тормозило»). Занят своим делом стоя - не отвлекать
+    if ((b.pathfinder.isMoving() && !(this._yieldUntil > now)) || this.mode === 'life' || this._errandBusy) return;
     const p = b.entity.position;
     const inWay = (x, z, o) => { const s = o._tbSpd, rx = x - o.position.x, rz = z - o.position.z, al = rx * s.dx + rz * s.dz; return { al, side: Math.abs(rx * s.dz - rz * s.dx) }; };
     // тронулся только что: скорость считается по 0,25 с, а рванувший с двух блоков за это время уже в боте (стенд 20.12)

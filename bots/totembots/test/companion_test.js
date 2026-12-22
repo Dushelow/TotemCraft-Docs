@@ -17,8 +17,13 @@ Object.assign(t, { bot: b, status: 'online', mode: 'follow', followName: 'V', to
   log: () => {}, say: () => {}, threat: () => ({ level: 'спокойно' }), gestures: new Map([['V', { crouch: [] }]]) });
 const realNow = Date.now; let now = realNow(); Date.now = () => now;
 const rnd = Math.random; Math.random = () => 0.1;
-for (let i = 0; i < 10; i++) { now += 1000; t.companionTick(); }
-ok('хозяин стоит - занятие', t.sandbox && /верстак|костр/.test(t.sandbox.what), t.sandbox && t.sandbox.what);
+// прежняя проверка ждала занятие через 10 с: владелец 23.12 попросил стоять рядом спокойно и ждать
+for (let i = 0; i < 80; i++) { now += 1000; t.companionTick(); }
+ok('хозяин стоит - ждёт на месте', !t.sandbox && !goal, t.sandbox && t.sandbox.what);
+{ let on = 0; for (let i = 0; i < 40; i++) { now += 1000; const g = t.gazePick(); if (g && g.distanceTo(owner.position.offset(0, 1.6, 0)) < 0.5) on++; } ok('смотрит на хозяина', on >= 32, on + ' из 40'); now -= 40000; }
+t.mode = 'patrol'; ok('занят - не ждёт', !t.waitingFor(now)); t.mode = 'follow';
+for (let i = 0; i < 30 && !t.sandbox; i++) { now += 1000; t.companionTick(); }
+ok('хозяин стоит давно - занятие', t.sandbox && /верстак|костр/.test(t.sandbox.what), t.sandbox && t.sandbox.what);
 ok('пошла к месту', goal && goal.constructor.name === 'GoalNear', goal && goal.constructor.name);
 owner.position = new Vec3(8.5, 65, 0.5); now += 1000; t.companionTick();
 ok('хозяин пошёл - снова следом', !t.sandbox && goal instanceof goals.GoalFollow, goal && goal.constructor.name);

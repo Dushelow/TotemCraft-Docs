@@ -1,7 +1,9 @@
 // Компаньон без нейросети (22.11, по докладу владельца о Серане из Skyrim и Элизабет из BioShock Infinite): живое
 // поведение в паузах делает тело за миллисекунды, а не мозг за 10-30 с. Нейросеть остаётся для разговоров и больших дел.
 //
-// 1) Песочница (sandboxing Сераны): хозяин остановился на несколько секунд - бот не стоит столбом, а подходит к
+// 0) Спокойствие (23.12, владелец: «бегает всё время, суетится»): хозяин остановился рядом - бот стоит, смотрит на него и
+//    ждёт (hostNear, gazePick); занят делом - хозяин, что прошёл мимо, его не тормозит и не отвлекает (escort.js).
+// 1) Песочница (sandboxing Сераны): хозяин стоит рядом дольше CALM - бот подходит к
 //    «точке возможности» рядом с ним (костёр, верстак, книжные полки, варочная стойка, наковальня, колокол,
 //    животное, житель) и занимается ею: смотрит, «работает» рукой, греется, поглядывает на хозяина. Хозяин пошёл -
 //    сразу назад следом. Без хозяина и без дел (idle) - то же самое у своих мест, недалеко.
@@ -36,7 +38,27 @@ const BARKS = {
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
+const CALM = 90000;   // столько рядом со стоящим хозяином просто ждать, без своих занятий
+
 class Companion {
+  /** Хозяин, который остановился рядом (1,5+ с в пределах 1,5 бл.): за кем иду или ближайший из своих. Мимо идущий - не он. */
+  hostNear(now = Date.now()) {
+    const b = this.bot, H = (this._host = this._host || { name: '', pos: null, since: 0 }), me = b.entity.position;
+    let who = null, bd = this.followName ? 10 : 8;
+    for (const n of this.followName ? [this.followName] : (this.opts && this.opts.masters) || []) {
+      const e = this.player(n); if (!e || !e.position || Math.abs(e.position.y - me.y) > 3) continue;
+      const d = e.position.distanceTo(me); if (d < bd) { bd = d; who = e; }
+    }
+    if (!who) { H.pos = null; return null; }
+    if (!H.pos || H.name !== who.username || who.position.distanceTo(H.pos) > 1.5) { H.name = who.username; H.pos = who.position.clone(); H.since = now; }
+    return now - H.since >= 1500 ? who : null;
+  }
+  /** Свободен и хозяин стоит рядом - ждать его спокойно (первые 5 мин: дальше он, видно, отошёл от компьютера). */
+  waitingFor(now = Date.now()) {
+    const h = this.hostNear(now); if (!h || now - this._host.since > 300000) return null;
+    return /^(follow|idle|hold)$/.test(this.mode) && !this._errandBusy && !this.travelling && !(this.guard && (this.guard.fighting || this.guard.fleeing)) ? h : null;
+  }
+
   /** Раз в секунду (slowTick): хозяин стоит - песочница; жесты; реплики; idle - свои места. */
   companionTick() {
     const b = this.bot;
@@ -69,8 +91,8 @@ class Companion {
       C.ownerSatAt = C.ownerSatAt || now;
       if (now - C.ownerSatAt > 2000 && now - (C.sitTry || 0) > 12000) { C.sitTry = now; this.sitNear(owner.position).catch(() => {}); }
     } else if (owner && !owner.vehicle) C.ownerSatAt = 0;
-    // хозяин стоит давно (20+ с) - иногда присесть рядом на ступеньку или подушку, как по РП
-    if (owner && this.mode === 'follow' && this.sitNear && !this.sandbox && now - C.stillSince > 20000 && now - (C.sitTry || 0) > 60000 && Math.random() < 0.1) {
+    // хозяин стоит давно (60+ с) - иногда присесть рядом на ступеньку или подушку, как по РП
+    if (owner && this.mode === 'follow' && this.sitNear && !this.sandbox && now - C.stillSince > 60000 && now - (C.sitTry || 0) > 180000 && Math.random() < 0.1) {
       C.sitTry = now; this.sitNear(owner.position).catch(() => {});
     }
     const busy = this.mode === 'task' || this.mode === 'life' || this.mode === 'hold' || this.mode === 'patrol' || this._errandBusy || this.travelling || this.eating || b.isSleeping || b.vehicle
@@ -82,6 +104,7 @@ class Companion {
     if (sb) {
       // конец занятия: хозяин пошёл, отошли далеко, пришло дело, время вышло
       const gone = owner && (owner.position.distanceTo(C.stop || owner.position) > 1.5 || now - C.stillSince < 1000 || owner.position.distanceTo(b.entity.position) > 14);
+      if (!owner && this.waitingFor(now)) { this.sandboxEnd('хозяин рядом'); return; }   // своё от скуки - бросить, подошёл хозяин
       if (busy || sb.token !== this.token || gone || now > sb.until || (this.mode === 'follow' && !owner)) { this.sandboxEnd(gone ? 'хозяин пошёл' : ''); return; }
       if (sb.phase === 'go' && b.entity.position.distanceTo(sb.spot) < 1.3) { sb.phase = 'at'; this.task = sb.what; if (!sb.hops) this.log('своё: ' + sb.what); }
       if (sb.phase === 'go' && now - sb.at > 12000) { this.sandboxEnd('не дошла'); return; }
@@ -104,17 +127,18 @@ class Companion {
       return;
     }
     if (busy || foeNear) return;
-    // начать: следом за хозяином, он стоит 6+ с - иногда (не каждый раз, чтобы было живо, а не по таймеру)
-    const ownerStill = owner && this.mode === 'follow' && now - C.stillSince > 4000 && owner.position.distanceTo(b.entity.position) < 10;
-    const idle = !owner && this.mode === 'idle' && now - (this.lastRunAt || 0) > 15000 && now - (C.endAt || 0) > 8000;
-    if (!(ownerStill || idle) || Math.random() > (ownerStill ? 0.35 : 0.2)) return;
+    // рядом с хозяином - ждать спокойно; занятие (костёр, верстак), только если он стоит давно, и не чаще раза в 3 мин
+    // (было: через 4 с ожидания, с переходами с места на место - «всё время суетится», владелец 23.12)
+    const ownerStill = owner && this.mode === 'follow' && now - C.stillSince > CALM && now - (C.endAt || 0) > 180000 && owner.position.distanceTo(b.entity.position) < 10;
+    const idle = !owner && this.mode === 'idle' && !this.waitingFor(now) && now - (this.lastRunAt || 0) > 15000 && now - (C.endAt || 0) > 8000;
+    if (!(ownerStill || idle) || Math.random() > (ownerStill ? 0.1 : 0.2)) return;
     const center = ownerStill ? owner.position : b.entity.position;
-    const o = this.findOpportunity(center, ownerStill ? 9 : 10);
+    const o = this.findOpportunity(center, ownerStill ? 9 : 10, ownerStill);
     if (o) this.sandboxStart(o, owner);
   }
 
   /** Точки возможностей рядом с центром: блоки-занятия и животные/жители. Взвешенный случайный выбор, без повторов. */
-  findOpportunity(center, r = 9) {
+  findOpportunity(center, r = 9, still = false) {
     const b = this.bot, C = this.comp || { spots: [] }, out = [];
     const recent = (p) => C.spots.some((s) => s.x === p.x && s.y === p.y && s.z === p.z);
     let pts = [];
@@ -137,6 +161,7 @@ class Companion {
       }
     }
     if (this.moreOpportunities) try { out.push(...this.moreOpportunities(center, r, recent, !!(this.followName && this.player(this.followName)))); } catch {}
+    if (still) out.splice(0, out.length, ...out.filter((o) => !o.looks && !o.ent));   // рядом с хозяином - не бродить и не ходить за животными
     if (!out.length) return null;
     let t = Math.random() * out.reduce((s, o) => s + o.w, 0);
     for (const o of out) { t -= o.w; if (t <= 0) return o; }
@@ -151,6 +176,16 @@ class Companion {
       for (const dy of [0, 1, -1]) { const y = Math.floor(prev.y) + dy; if (this.standOk && this.standOk(x, y, z) && !(this.narrowAt && this.narrowAt(x, y, z)) && this.harmlessSpot(x, y, z)) return new Vec3(x + 0.5, y, z + 0.5); }
     }
     return null;
+  }
+
+  /** Своё занятие - по эту сторону двери и узкого прохода: бот ходил осматриваться туда-сюда через дверь, у которой стоит
+   *  хозяин, и загораживал её (стенд 23.12, комната). Уже стою в проходе - выйти из него можно. */
+  sameRoom(spot) {
+    if (!this.narrowAt || !this.pathNow) return true;
+    const r = this.pathNow(new goals.GoalNear(spot.x, spot.y, spot.z, 0.6), 80); if (r.status !== 'success') return false;
+    let out = false;
+    for (const n of r.path) { const nar = this.narrowAt(Math.floor(n.x), Math.floor(n.y + 0.01), Math.floor(n.z)); if (nar && out) return false; if (!nar) out = true; }
+    return true;
   }
 
   /** Свободная клетка рядом с блоком (1-2 бл.), где можно стоять. */
@@ -187,6 +222,7 @@ class Companion {
     if (!spot) return;
     // занятие рядом с хозяином - на его ярусе (±1,5): не уходить в трюм или с палубы вниз (23.11)
     if (owner && owner.position && Math.abs(spot.y - owner.position.y) > 1.5) return;
+    if (owner && !o.ent && !this.sameRoom(spot)) return;
     C.spots.push(o.key); if (C.spots.length > 5) C.spots.shift();
     this.sandbox = { phase: 'go', spot, look: o.look, what: o.what, hand: o.hand, token: this.token, at: Date.now(), until: Date.now() + (o.looks ? rnd(14000, 24000) : /костр|рыбач|присела/.test(o.what) ? rnd(14000, 28000) : /верстак|наковальн|печ|варочн/.test(o.what) ? rnd(4000, 8000) : rnd(6000, 12000)), hops: 0, center: (owner ? owner.position : this.bot.entity.position).clone(), ent: o.ent || null, water: o.water || null, chest: o.chest || null, lay: !!o.lay, looks: o.looks || null };
     try { b.pathfinder.setGoal(o.ent ? new goals.GoalFollow(o.ent, 1.5) : new goals.GoalNear(spot.x, spot.y, spot.z, 0.6), !!o.ent); } catch { this.sandbox = null; }
@@ -243,7 +279,9 @@ class Companion {
     if (this.attendUntil > now) { const e = this.player(this.attendTo); if (e) return e.position.offset(0, 1.6, 0); }
     if (this.sandbox && this.sandbox.phase === 'at') return null;   // занята делом - смотрит на дело
     if (this.heardPrime && now - this.heardPrime.at < 2500 && this.heardPrime.pos) return this.heardPrime.pos.offset ? this.heardPrime.pos.offset(0, 1, 0) : null;
-    const owner = this.followName ? this.player(this.followName) : null;
+    const host = this.waitingFor(now);
+    if (host) return this.calmGaze(host, now);
+    const owner = this.followName ? this.player(this.followName) : null, busy = /^(life|patrol)$/.test(this.mode) || this._errandBusy;
     const r = Math.random();
     if (owner && r < 0.25) {
       // общее внимание: куда смотрит хозяин (блок по лучу его взгляда до 16 бл.)
@@ -259,6 +297,7 @@ class Companion {
       let best = null, bd = 12;
       for (const t of (this.tracks || new Map()).values()) {
         const sp = Math.hypot(t.vx || 0, t.vz || 0);
+        if (busy && b.players && b.players[t.name]) continue;   // занят - на прохожих не отвлекаться
         if (sp > 0.6 && t.d < bd && t.name !== (owner && owner.username)) { bd = t.d; best = t; }
       }
       if (best) return best.pos.offset(0, 1.2, 0);
@@ -266,6 +305,24 @@ class Companion {
     if (owner) return owner.position.offset(0, 1.6, 0);
     if (r < 0.8) return me.offset(rnd(-8, 8), rnd(0, 3), rnd(-8, 8));
     return null;
+  }
+
+  /** Ждёт хозяина: смотрит на него, раз в 9-18 с на пару секунд отводит взгляд - туда, куда смотрит он, или на движение. */
+  calmGaze(host, now) {
+    const b = this.bot, C = (this._calm = this._calm || { next: 0, until: 0, at: null });
+    if (C.at && now < C.until) return C.at;
+    C.at = null;
+    if (!C.next || now - C.next > 30000) C.next = now + rnd(9000, 18000);
+    if (now >= C.next) {
+      C.next = now + rnd(9000, 18000); C.until = now + rnd(1500, 2500);
+      try {
+        const c = Math.cos(host.pitch), hit = b.world.raycast(host.position.offset(0, 1.62, 0), new Vec3(-Math.sin(host.yaw) * c, Math.sin(host.pitch), -Math.cos(host.yaw) * c), 16);
+        if (hit && hit.position) C.at = hit.position.offset(0.5, 0.5, 0.5);
+      } catch {}
+      let bd = 12; for (const t of (this.tracks || new Map()).values()) if (Math.hypot(t.vx || 0, t.vz || 0) > 0.6 && t.d < bd && t.name !== host.username) { bd = t.d; C.at = t.pos.offset(0, 1.2, 0); }
+      if (C.at) return C.at;
+    }
+    return host.position.offset(0, host.crouching ? 1.3 : 1.6, 0);
   }
 
   /** Короткая реплика по шаблону: редко, только при хозяине рядом. */

@@ -157,6 +157,29 @@ F.room = async () => {
   if (ov.s > 0.6) bad.push(`мешал пройти ${ov.s.toFixed(1)} с`);
   return { bad, info: `стоял ${where}, в хозяине ${ov.s.toFixed(1)} с` };
 };
+// 23.12, владелец: «рядом с хозяином - ожидал, спокойным был; занят - чтобы не тормозило». Хозяин стоит 30 с: бот не ходит и
+// смотрит на него. Потом бот идёт по делу, а хозяин проходит мимо и поперёк: ни остановки, ни крюка
+F.calm = async () => {
+  const bad = [], c = [ri(792, 800), ri(-674, -668)], follow = rnd() < 0.6;
+  await tp(O, c[0] + 0.5, Y, c[1] + 0.5); await tp(A, c[0] + 4.5, Y, c[1] + 0.5); calm(A);
+  if (follow) await order(A, 'за мной'); else A.mode = 'idle';
+  await walk([c[0] + ri(-3, 3), Y, c[1] + ri(-3, 3)], false); await sleep(3500);
+  const p0 = pos(A).clone(); let far = 0, path = 0, last = p0, look = 0, n = 0;
+  const h = setInterval(() => { const p = pos(A), o = pos(O); far = Math.max(far, flat(p, p0)); path += flat(p, last); last = p.clone(); n++;
+    const y = Math.atan2(-(o.x - p.x), -(o.z - p.z)); let d = Math.abs(y - A.bot.entity.yaw) % (2 * Math.PI); if (d > Math.PI) d = 2 * Math.PI - d; if (d < 0.5) look++; }, 100);
+  await sleep(30000); clearInterval(h);
+  if (far > 1.5) bad.push(`ходил, пока хозяин стоял: отошёл на ${far.toFixed(1)}, прошёл ${path.toFixed(1)}`);
+  if (look / n < 0.7) bad.push(`смотрел на хозяина ${Math.round(look / n * 100)}% времени`);
+  // по делу мимо хозяина
+  const z = -671, x0 = 786, x1 = 806; await tp(A, x0 + 0.5, Y, z + 0.5); await tp(O, 796.5, Y, z + 4.5); await sleep(500);
+  let stop = 0, off = 0, q = pos(A).clone(); const go = A.run([{ act: 'goto', x: x1, y: Y, z }], 'дело', 'master').catch((e) => e.message); await sleep(700);
+  const h2 = setInterval(() => { const p = pos(A); if (p.x > x0 + 2 && p.x < x1 - 2) { if (flat(p, q) < 0.05) stop += 0.1; off = Math.max(off, Math.abs(p.z - z - 0.5)); } q = p.clone(); }, 100);
+  later(300, () => push(796.5, z - 4, 6000, rnd() < 0.5));
+  const t0 = Date.now(); await Promise.race([go, sleep(20000)]); clearInterval(h2); const sec = (Date.now() - t0) / 1000;
+  if (flat(pos(A), { x: x1 + 0.5, z: z + 0.5 }) > 2) bad.push('до места дела не дошёл');
+  if (stop > 0.4) bad.push(`останавливался на ${stop.toFixed(1)} с`); if (off > 2) bad.push(`крюк ${off.toFixed(1)}`);
+  return { bad, info: `${follow ? 'за мной' : 'без дел'}: отошёл ${far.toFixed(1)}, на хозяина ${Math.round(look / n * 100)}%; мимо: дошёл за ${sec.toFixed(1)} с, стоял ${stop.toFixed(1)} с` };
+};
 F.corridor = async () => {
   const k = ri(776, 782);
   await tp(O, k + 0.5, Y, -659.5); await tp(A, k - ri(2, 4) + 0.5, Y, -659.5); await sleep(600);
@@ -262,7 +285,12 @@ F.patrol = async () => {
   if (A.mode !== 'patrol') return { bad: ['патруль не начался'], info: '' };
   await tp(O, c[0] + 0.5, Y, c[1] + 0.5);
   const pts = A._duty.pts.map((q) => ({ x: q.x, z: q.z, n: 0 })), seq = []; let shut = -1;
-  poll(100, () => { const p = pos(A); pts.forEach((q, i) => { if (flat(p, { x: q.x + 0.5, z: q.z + 0.5 }) < 1.8 && seq[seq.length - 1] !== i) { q.n++; seq.push(i); } }); });
+  // бой уносит с маршрута: место, где бот отбивался, и дорога оттуда к своей точке - не обход. Прежний счёт брал и их и ругал
+  // верный обход (23.12: в журнале 1-6 и снова 1-6, а «порядок сбился», все три раза в бою с кадавром). Чужая точка вне боя -
+  // ошибка, как и была; и ещё сверяется, что сам бот считает точки подряд
+  let off0 = -1; const own = []; let di = A._duty.i;
+  poll(100, () => { const d = A._duty; if (!d) return; if (A.guard && (A.guard.fighting || A.guard.fleeing)) off0 = d.i; else if (off0 >= 0 && d.i !== off0) off0 = -1; if (d.i !== di) { own.push([di, d.i]); di = d.i; } });
+  poll(100, () => { const p = pos(A); pts.forEach((q, i) => { if (flat(p, { x: q.x + 0.5, z: q.z + 0.5 }) < 1.8 && seq[seq.length - 1] !== i && !(off0 >= 0 && i !== off0)) { q.n++; seq.push(i); } }); });
   if (rnd() < 0.7) every(8, 16, () => hit(A));
   const nm = ri(0, 2); for (let i = 0; i < nm; i++) { const a = rnd() * 6.28, d = ri(5, 10); later((8 + i * 20 + rnd() * 10) * 1000, () => husk(Math.round(c[0] + Math.cos(a) * d), Math.round(c[1] + Math.sin(a) * d))); }
   // точку заложили целиком (не пройти) или поставили стену поперёк маршрута (обойти)
@@ -271,6 +299,7 @@ F.patrol = async () => {
   else if (wall < 0.8) { const q1 = pts[(i0 + 1) % pts.length], mx = Math.round((q0.x + q1.x) / 2), mz = Math.round((q0.z + q1.z) / 2), ax = Math.abs(q1.x - q0.x) > Math.abs(q1.z - q0.z); later(3000, () => { note(`ПОМЕХА стена у ${mx} ${mz}`); ax ? fill(mx, Y, mz - 2, mx, Y + 2, mz + 2, BR) : fill(mx - 2, Y, mz, mx + 2, Y + 2, mz, BR); }); }
   const t = await until(() => pts.every((q, i) => i === shut || q.n >= 2), 200000, 300);
   if (t === null) bad.push(`за 200 с не обошёл дважды точки ${pts.map((q, i) => (i !== shut && q.n < 2 ? i + 1 : 0)).filter(Boolean)}`);
+  { const jump = own.filter(([a, b]) => b !== (a + 1) % pts.length); if (jump.length) bad.push(`бот сам сбил счёт точек: ${jump.map(([a, b]) => (a + 1) + '->' + (b + 1))}`); }
   const off = shut >= 0 ? 0 : seq.filter((v, i) => i && v !== (seq[i - 1] + 1) % pts.length).length; if (off > 1) bad.push(`порядок сбился ${off} раз: ${seq.map((v) => v + 1)}`);
   await until(() => !A.guard.fighting, 20000);
   for (const x of timers) x.stop || clearTimeout(x); await sleep(800);   // удары на посту проверяет hold

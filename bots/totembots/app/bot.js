@@ -690,7 +690,7 @@ class TotemBot extends EventEmitter {
       .map((p) => p.entity).sort((x, y) => x.position.distanceTo(b.entity.position) - y.position.distanceTo(b.entity.position))[0];
     const focus = owner || (nearest && nearest.position.distanceTo(b.entity.position) < 8 ? nearest : null);
     if (this.partOn('companion') && this.gazePick) {   // взгляд по вниманию: кто заговорил, звук, куда смотрит хозяин
-      if (Math.random() < 0.5 || (this.attendUntil || 0) > Date.now()) { const g = this.gazePick(); if (g) this.lookTarget = g; }
+      if (Math.random() < 0.5 || (this.attendUntil || 0) > Date.now() || this.waitingFor()) { const g = this.gazePick(); if (g) this.lookTarget = g; }
     } else if (Math.random() < 0.15 || !focus) {
       if (Math.random() < 0.3) this.lookTarget = b.entity.position.offset(rnd(-8, 8), rnd(0, 3), rnd(-8, 8));
     } else {
