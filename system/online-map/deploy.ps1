@@ -11,6 +11,7 @@
 #>
 param([switch]$Check, [switch]$Rollback, [switch]$Password, [string]$Conf = '')
 $ErrorActionPreference = 'Continue'
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Repo = (Resolve-Path (Join-Path $Here '..\..')).Path
 if (-not $Conf) { $Conf = Join-Path (Split-Path -Parent $Repo) 'deploy_site.conf' }
@@ -44,8 +45,7 @@ $Dir = "/tmp/tcsite_$Id"
 & $Scp @Opts -q $Tar "${Target}:$Dir.tar"
 $sent = $LASTEXITCODE; Remove-Item $Tar -ErrorAction SilentlyContinue
 if ($sent -ne 0) { Fail 'сервер недоступен или ключ не подходит' }
-$cmd = "mkdir -m 700 $Dir && tar xf $Dir.tar -C $Dir && cd $Dir/$Rel && find . -name '*.sh' -exec sed -i 's/\r//' {} + && bash release.sh $Action site $Version; rc=`$?; cd /; rm -r $Dir $Dir.tar; exit `$rc"
-[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+$cmd = "mkdir -m 700 $Dir && tar --warning=no-timestamp -xf $Dir.tar -C $Dir && cd $Dir/$Rel && find . -name '*.sh' -exec sed -i 's/\r//' {} + && bash release.sh $Action site $Version; rc=`$?; cd /; rm -r $Dir $Dir.tar; exit `$rc"
 $out = @(& $Ssh @Opts $Target $cmd 2>&1 | ForEach-Object { "$_" })
 $out | Where-Object { $_ -notmatch '^(STATUS|ROLLBACK|TESTS)_' } | ForEach-Object { Write-Host "  $_" }
 if ($out -contains 'STATUS_OK') { Write-Host 'Готово, сайт работает.' -ForegroundColor Green; exit 0 }

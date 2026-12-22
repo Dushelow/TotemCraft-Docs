@@ -28,6 +28,7 @@
 ## Быстрый старт
 
 - **[Деплой сервера с нуля](/docs/deployment/Deployment%20on%20Hetzner%20VPS.md)**
+- **[Если ИИ недоступен: что работает само и что делать руками](/docs/deployment/Without%20AI.md)**
 - **[Общая документация проекта](/docs/General%20Documentation.md)**
 - **[Многоуровневая оптимизация](/docs/optimized%20server%20configuration/)**
 
