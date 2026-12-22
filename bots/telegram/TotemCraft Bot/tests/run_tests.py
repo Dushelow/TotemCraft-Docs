@@ -8,6 +8,8 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TESTS = ['test_migration.py', 'test_scenarios.py', 'test_edge.py', 'test_auto.py', 'test_load.py', 'test_lang.py', 'test_ui.py', 'test_outbox.py', 'test_followup.py']
+if os.path.exists(os.path.join(HERE, 'test_group_guard.py')):  # правил защиты группы в открытом репозитории нет
+    TESTS.append('test_group_guard.py')
 
 failed = []
 with tempfile.TemporaryDirectory() as tmp:

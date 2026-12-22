@@ -9,6 +9,10 @@ from tcbot.config import TOKEN, ADMIN_ID, DISCORD_WEBHOOK_URL, CONSOLE_WEBHOOK_U
 from tcbot.logs import log_error, log_warning, scrub
 from tcbot.rcon import rcon_command
 from tcbot import autoaccept, bans, badwords, mmdb, tgage, i18n
+try:
+    from tcbot import guard, lexicon  # правила защиты группы: в открытый репозиторий не кладём, чтобы спамеры не видели пороги
+except ImportError:
+    guard = lexicon = None
 
 # 4 потока: одно медленное действие (профиль, досье, рассылка команде) не держит очередь нажатий
 bot = telebot.TeleBot(TOKEN, num_threads=4)
@@ -1126,6 +1130,7 @@ ACTION_NAMES = {
     'auto_on': '🤖 включил автопринятие', 'auto_off': '🤖 выключил автопринятие', 'auto_limit': '🤖 упёрся в лимит автопринятия',
     'raid_on': '🛡 включил рейд-режим', 'raid_off': '🛡 выключил рейд-режим',
     'raid_auto_on': '🛡 включил автовключение рейд-режима', 'raid_auto_off': '🛡 выключил автовключение рейд-режима',
+    'group_mute': '🔇 мут в группе', 'group_ban': '🚫 бан в группе', 'group_unmute': '✅ снял мут в группе', 'group_unban': '✅ разбанил в группе',
     'word_added': '📖 добавил слово в словарь', 'word_removed': '📖 убрал слово из словаря',
     'twin_suspect': '🔴 возможный твинк: IP связан с баном',
     'ticket_answered': '✅ ответил и закрыл обращение', 'outbox_refused': '⛔ ответ не отправлен',
@@ -2675,7 +2680,8 @@ def guarded(handler):
                 except Exception:
                     pass
             else:
-                log_group_message(obj)  # только запоминаем, в группу ничего не пишем
+                log_group_message(obj)
+                group_guard(obj)  # спам, реклама, политика: удаляет и мутит, больше в группу ничего не пишет
             return None
         started = time.time()
         try:
@@ -2730,6 +2736,191 @@ def group_log_cleanup():
         storage.execute("DELETE FROM group_log WHERE ts < ?", (border,))
     except Exception as e:
         log_error(e)
+
+# ---------- Защита группы ----------
+# Те же правила, что в боте Discord (tcbot/guard.py, tcbot/lexicon.py), сроки по слову владельца: реклама и лозунги
+# мут на месяц, продажа запрещённого и призывы к ненависти бан. Сомнительное только показывает команде.
+GROUP_GUARD_ON = os.getenv('GROUP_GUARD', '1') == '1' and guard is not None
+GROUP_WHY = {'invite': 'реклама запрещена', 'promo': 'реклама запрещена', 'politics': 'политика запрещена', 'flood': 'флуд запрещён',
+             'same': 'спам запрещён', 'scam': 'мошеннические ссылки запрещены', 'porn': 'такие ссылки запрещены',
+             'mentions': 'массовые упоминания запрещены'}
+group_rules = guard.Guard({'MWeUjNWJG3'}, ad_mute=guard.MONTH, telegram=True) if guard else None
+_group_lock = threading.Lock()
+_group_punished = {}       # tg_id -> до какого времени удаляем опоздавшие сообщения
+_group_admins = (0, set())
+
+def group_admin_ids():
+    """Админы группы, список обновляется раз в час."""
+    global _group_admins
+    if time.time() - _group_admins[0] > 3600:
+        try:
+            _group_admins = (time.time(), {a.user.id for a in bot.get_chat_administrators(group_chat_id())})
+        except Exception as e:
+            log_warning(f"админы группы не прочитаны: {e}")
+            _group_admins = (time.time() - 3300, _group_admins[1])
+    return _group_admins[1]
+
+def is_our_group(chat):
+    """Наша ли это группа: по адресу из самого сообщения, без запроса к Telegram."""
+    if _group_chat_id is not None:
+        return chat.id == _group_chat_id
+    return f"@{getattr(chat, 'username', None) or ''}".lower() == SUBSCRIBE_CHAT.lower()
+
+def group_message_text(m):
+    """Текст вместе со спрятанными ссылками: в словах («кликабельно») и в кнопках под постом."""
+    links = [e.url for e in (m.entities or []) + (m.caption_entities or []) if e.type == 'text_link' and e.url]
+    for line in (m.reply_markup.keyboard if getattr(m, 'reply_markup', None) else []):
+        links += [b.url for b in line if getattr(b, 'url', None)]
+    return "\n".join([m.text or m.caption or ''] + links).strip()
+
+def group_guard(m, edited=False):
+    """Проверка одного сообщения группы. Ошибка здесь не должна мешать остальной работе бота."""
+    try:
+        u, sender = m.from_user, getattr(m, 'sender_chat', None)
+        if not GROUP_GUARD_ON or not is_our_group(m.chat) or u is None or getattr(m, 'is_automatic_forward', None):
+            return
+        if sender is not None and sender.id == m.chat.id:
+            return  # админ пишет от имени группы
+        if sender is None and (u.is_bot or u.id in staff or u.id in group_admin_ids()):
+            return
+        who_id = sender.id if sender is not None else u.id
+        files = [f.file_unique_id for f in (m.photo[-1] if m.photo else None, m.document, m.video, m.animation, m.sticker, m.audio, m.voice) if f]
+        known, first = storage.query("SELECT COUNT(*), MIN(ts) FROM group_log WHERE from_id=? AND message_id<>?", (who_id, m.message_id))[0]
+        now = time.time()
+        item = guard.Msg(id=m.message_id, channel=m.chat.id, author=who_id, ts=now, text=group_message_text(m),
+                         mentions=len({e.user.id if e.type == 'text_mention' and e.user else (m.text or m.caption or '')[e.offset:e.offset + e.length]
+                                       for e in (m.entities or []) + (m.caption_entities or []) if e.type in ('mention', 'text_mention')}),
+                         files=tuple(files), joined=timeutil.parse(first).timestamp() if first else now, created=0, known=known,
+                         pushed=bool(getattr(m, 'via_bot', None) or getattr(m, 'forward_origin', None)), edited=edited)
+        with _group_lock:
+            late = _group_punished.get(who_id, 0) > now
+            verdict = None if late else group_rules.check(item)
+            if verdict and verdict.level != guard.ALERT:
+                _group_punished[who_id] = now + 60
+                group_rules.forget(who_id)
+        if late:
+            bot.delete_message(m.chat.id, m.message_id)
+        elif verdict:
+            group_punish(m, who_id, sender, verdict, item.text)
+    except Exception as e:
+        log_error(e)
+
+def group_punish(m, who_id, sender, verdict, text):
+    chat, u, done, failed = m.chat.id, m.from_user, [], []
+    name = sender.title if sender is not None else tg_name(u)
+    if verdict.level != guard.ALERT:
+        try:
+            if sender is not None:  # пишет от имени канала: мута для каналов в Telegram нет
+                bot.ban_chat_sender_chat(chat, who_id)
+                done.append("канал больше не может писать в группу")
+            elif verdict.level == guard.BAN:
+                bot.ban_chat_member(chat, who_id)
+                done.append("бан в группе")
+            else:
+                bot.restrict_chat_member(chat, who_id, until_date=int(time.time()) + verdict.mute, permissions=types.ChatPermissions(can_send_messages=False))
+                done.append(f"мут {guard.term(verdict.mute)}")
+        except Exception as e:
+            failed.append(f"наказать не вышло: {e}"[:150])
+        gone = 0
+        for _, mid in verdict.delete or [(chat, m.message_id)]:
+            try:
+                bot.delete_message(chat, mid)
+                gone += 1
+            except Exception as e:
+                log_warning(f"защита группы: {mid} не удалено: {e}")
+        if gone:
+            done.append(f"удалено сообщений: {gone}")
+        if sender is None and verdict.level == guard.MUTE and not failed:
+            mention = f"@{u.username}" if u.username else f'<a href="tg://user?id={u.id}">{escape_html(name)}</a>'
+            safe_send(chat, f"{mention} выдан мут {guard.term(verdict.mute)}, {GROUP_WHY.get(verdict.rule, 'спам запрещён')}.", parse_mode='HTML')
+        audit(None, 'group_ban' if verdict.level == guard.BAN else 'group_mute', who_id, player_nick(who_id) if sender is None else '',
+              f"{verdict.reason}; {'; '.join(done + failed)}; текст: {text[:500]}")
+    title = {guard.BAN: "🚫 Бот забанил в группе", guard.MUTE: "🔇 Бот выдал мут в группе", guard.ALERT: "👀 В группе подозрительно, посмотрите"}[verdict.level]
+    lines = [f"<b>{title}</b>", f"Кто: {escape_html(name)}" + (f" @{u.username}" if sender is None and u.username else "") + f" (<code>{who_id}</code>)",
+             f"Что не так: {escape_html(verdict.reason)}"]
+    if text:
+        lines.append(f"Текст: <i>{escape_html(text[:400])}</i>")
+    if done or failed:
+        lines.append("Сделано: " + escape_html('; '.join(done + failed)))
+    else:
+        lines.append(f"https://t.me/{SUBSCRIBE_CHAT.lstrip('@')}/{m.message_id}")
+    markup = types.InlineKeyboardMarkup()
+    if sender is None:
+        acts = {guard.BAN: (('unban', "Разбанить"),), guard.MUTE: (('ban', "Забанить"), ('unmute', "Снять мут")),
+                guard.ALERT: (('mute', "Удалить и мут на месяц"), ('ban', "Удалить и забанить"), ('ok', "Всё в порядке"))}[verdict.level]
+        for act, label in acts:
+            markup.add(types.InlineKeyboardButton(label, callback_data=f"gg_{act}_{who_id}_{m.message_id}"))
+    notify_staff('block', "\n".join(lines), markup if sender is None else None, kind='group_guard', ref=f"{who_id}_{m.message_id}")
+
+def group_guard_button(call, data, uid):
+    """Кнопки под карточкой защиты группы."""
+    if not can(uid, 'block'):
+        answer_cb(call.id, "Недостаточно прав.", show_alert=True)
+        return
+    _, act, who, mid = data.split('_')
+    chat, who = group_chat_id(), int(who)
+    if act in ('mute', 'ban') and (who in staff or who in group_admin_ids()):
+        answer_cb(call.id, "Это член команды, бот его не наказывает.", show_alert=True)
+        return
+    try:
+        if act == 'mute':
+            bot.restrict_chat_member(chat, who, until_date=int(time.time()) + guard.MONTH, permissions=types.ChatPermissions(can_send_messages=False))
+        elif act == 'ban':
+            bot.ban_chat_member(chat, who)
+        elif act == 'unban':
+            bot.unban_chat_member(chat, who, only_if_banned=True)
+        elif act == 'unmute':
+            bot.restrict_chat_member(chat, who, permissions=types.ChatPermissions(
+                can_send_messages=True, can_send_audios=True, can_send_documents=True, can_send_photos=True, can_send_videos=True,
+                can_send_video_notes=True, can_send_voice_notes=True, can_send_polls=True, can_send_other_messages=True, can_invite_users=True))
+    except Exception as e:
+        answer_cb(call.id, f"Не получилось: {e}"[:190], show_alert=True)
+        return
+    if act in ('mute', 'ban'):
+        try:
+            bot.delete_message(chat, int(mid))
+        except Exception:
+            pass  # уже удалено вместе с наказанием
+    with _group_lock:
+        _group_punished.pop(who, None)
+        group_rules.forget(who)
+    word = {'mute': "мут на месяц", 'ban': "бан в группе", 'unban': "разбанен", 'unmute': "мут снят", 'ok': "всё в порядке"}[act]
+    answer_cb(call.id, word)
+    if act != 'ok':
+        audit(uid, f'group_{act}', who, player_nick(who))
+    close_notices('group_guard', f"{who}_{mid}", f"<b>Решение: {word}</b> {{t}} · {escape_html(staff_name(uid))}")
+
+@bot.edited_message_handler(content_types=['text', 'photo', 'video', 'document', 'animation'], func=lambda m: m.chat.type != 'private')
+def group_edited(m):
+    group_guard(m, edited=True)
+
+@bot.message_handler(content_types=['document', 'voice', 'video', 'video_note', 'audio', 'sticker', 'animation', 'poll', 'contact', 'location'],
+                     func=lambda m: m.chat.type != 'private')
+def group_media(m):
+    """Видео, файлы и стикеры в группе: журнал их не хранит, но реклама бывает и в подписи к видео."""
+    group_guard(m)
+
+@bot.message_handler(content_types=['new_chat_members'], func=lambda m: m.chat.type != 'private')
+def group_joined(m):
+    """Имя с лозунгом или рекламой и волна заходов: только показываем команде."""
+    try:
+        if not GROUP_GUARD_ON or not is_our_group(m.chat):
+            return
+        for u in m.new_chat_members or []:
+            if u.is_bot:
+                continue
+            with _group_lock:
+                wave = group_rules.join(time.time())
+            hit = lexicon.check(tg_name(u))
+            if hit and hit.level != lexicon.DOUBT:
+                notify_staff('block', f"👀 <b>В группу зашёл человек с таким именем</b>\n{escape_html(tg_name(u))} (<code>{u.id}</code>): {escape_html(hit.reason)}")
+            if wave:
+                notify_staff('block', f"👀 <b>Похоже на налёт на группу</b>\nЗа 3 минуты зашли {wave} новых участников.")
+    except Exception as e:
+        log_error(e)
+
+def tg_name(u):
+    return " ".join(x for x in (u.first_name, u.last_name) if x) or f"ID {u.id}"
 
 # ---------- Очередь ответов от Claude ----------
 # Claude кладёт ответ в таблицу outbox (tcbot/outbox_cli.py на сервере), бот раз в 10 секунд отправляет.
@@ -3482,6 +3673,10 @@ def callback_handler(call):
     if not check_rate_limit(call.from_user.id):
         answer_cb(call.id); return
     data, uid, msg = call.data, call.from_user.id, call.message
+
+    if data.startswith('gg_'):
+        group_guard_button(call, data, uid)
+        return
 
     # --- Поддержка ---
     if data == "support_confirmed":

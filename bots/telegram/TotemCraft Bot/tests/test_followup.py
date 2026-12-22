@@ -109,7 +109,9 @@ check(any('только текст и картинки' in x for x in sent_to(ct
 group = types.Message.de_json({'message_id': 5, 'date': 0, 'chat': {'id': -100, 'type': 'supergroup'}, 'from': {'id': F, 'is_bot': False, 'first_name': 'X'},
                                'sticker': {'file_id': 's', 'file_unique_id': 's', 'type': 'regular', 'width': 1, 'height': 1, 'is_animated': False, 'is_video': False}})
 matched = [h for h in bot.bot.message_handlers if bot.bot._test_message_handler(h, group)]
-check(not matched, "стикеры в группе бот не трогает")
+check([h['function'].__name__ for h in matched] == ['group_media'], "стикер в группе видит только защита группы")
+ctx.tg_log.clear(); bot.group_media(group)
+check(not ctx.tg_log, "на стикер в группе бот не отвечает")
 
 print("\n=== 5. Анкета: исправить ник и пароль перед отправкой ===")
 G = 7007
