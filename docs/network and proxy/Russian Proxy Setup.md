@@ -202,6 +202,15 @@ nginx -t && systemctl reload nginx
 frpc сам повторяет попытку каждые ~30 секунд и занимает порт после `reload`.
 
 
+### Память картинок (23.12.2026)
+
+Российский VPS хранит у себя картинки карты, стили, скрипты и шрифты сайта (до 1 ГБ, `/var/cache/nginx-totemcraft`), а не ходит за каждой в Европу. Картинка живёт час, потом игрок сразу видит прежнюю, а свежая подтягивается в фоне. Страницы, вход и заявки не хранятся. Файлы: `system/online-map/ru-proxy/`.
+
+- **Поставить заново:** скопировать папку `ru-proxy` на российский VPS, от root `bash install.sh IP_сервера_сайта`. Копия настроек делается сама: `/root/nginx-backup-дата`.
+- **Проверить:** в ответе на картинку карты есть заголовок `X-Cache: HIT`.
+- **Сбросить память:** `rm -r /var/cache/nginx-totemcraft/* && systemctl reload nginx`.
+- **Откатить:** вернуть `sites-enabled/ru.conf` из копии, удалить `/etc/nginx/conf.d/totemcraft-cache.conf` и `/etc/nginx/snippets/tc-ru-*.conf`, затем `nginx -t && systemctl reload nginx`. Игровой вход это не затрагивает.
+
 ### 7. Сертификат ru.totemcraft.net (Let's Encrypt)
 
 Сертификат на `ru.totemcraft.net` и `ru.wiki.totemcraft.net` выпущен certbot с плагином nginx (`authenticator = nginx` в `/etc/letsencrypt/renewal/ru.totemcraft.net.conf`) и продлевается сам по `certbot.timer`. Для этого на русском VPS должен стоять пакет `python3-certbot-nginx`:
