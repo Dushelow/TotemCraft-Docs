@@ -67,7 +67,7 @@ ru.totemcraft.net проксирует весь сайт, поэтому кар�
 - Запустить дорисовку сейчас: `systemctl start --no-block tc-map.service`
 - Ход отрисовки: `grep complete /home/mapper/render.log | tail -1`
 - Остановить: `systemctl stop tc-map.service`
-- Перерисовать всё с нуля: остановить, `rm -rf /home/mapper/out/*`, запустить.
+- Перерисовать всё с нуля: остановить, `rm -rf /home/mapper/out-smooth/*`, запустить.
 
 ## Откат
 
@@ -80,6 +80,6 @@ ru.totemcraft.net проксирует весь сайт, поэтому кар�
 
 - 12.11.2026 22:55: первая полная карта (lighting) готова. 13.11 обычная дорисовка заняла 1 ч 9 мин.
 - 14.11.2026 06:14: автообновления системы (`needrestart`) перезапустили отрисовку посреди работы. Overviewer после оборванного запуска перепроверяет все картинки (в журнале «5592405 картинок»). Исправлено: `tc-map.service` добавлен в исключения `/etc/needrestart/conf.d/totemcraft.conf` (копия до правки `/root/needrestart-totemcraft.conf.before-map`).
-- 14.11.2026: переход на мягкие тени (`smooth_lighting`, по замеру так же быстро, как `lighting`). Новая карта рисуется в `/home/mapper/out-smooth`, сайт пока смотрит на старую: `/home/mapper/out` теперь ссылка на `out-lighting`. После первого успешного запуска `ExecStartPost` из `tc-map.service.d/swap-smooth.conf` переключает ссылку на `out-smooth`. После этого `out-lighting` (27 ГБ), `config-lighting.py` и `swap-smooth.conf` можно удалить.
+- 14.11.2026: переход на мягкие тени (`smooth_lighting`, по замеру так же быстро, как `lighting`). Новая карта рисуется в `/home/mapper/out-smooth`, сайт пока смотрит на старую: `/home/mapper/out` теперь ссылка на `out-lighting`. После первого успешного запуска `ExecStartPost` из `tc-map.service.d/swap-smooth.conf` переключает ссылку на `out-smooth`. Старая карта `out-lighting` (27 ГБ) удалена 22.12.2026.
 - 16.11.2026 18:39: карта с мягкими тенями готова, сайт переключился на `out-smooth`.
 - 22.12.2026: удобство карты (см. «Что умеет страница /map»), http перенаправляется на https (раньше была заглушка nginx), своя страница 404, `/wiki` ведёт на вики, на главной версия 26.3 и кнопка IP по ширине телефона.
