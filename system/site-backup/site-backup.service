@@ -1,0 +1,12 @@
+[Unit]
+Description=TotemCraft: копия сайта и вики
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/site-backup/site-backup.sh run
+Nice=19
+IOSchedulingClass=idle
+MemoryMax=500M
+TimeoutStartSec=45min

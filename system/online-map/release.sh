@@ -29,6 +29,8 @@ restore() { # $1: папка копии. Файла не было до выкл�
 	if [ -e "$1/VERSION" ]; then cp -a "$1/VERSION" "$VER"; else echo "нет отметки" > "$VER"; fi
 }
 copies() { ls -1 "$BK" 2>/dev/null | grep -E '^[0-9]{4}-[0-9-]+_[0-9-]+$' || true; }
+# Копий перед выкладками храним 15, старшие убираем (вместе с .failed и .undone)
+trim() { local n; ls -1 "$BK" | grep -E '^[0-9]{4}-[0-9-]+_[0-9-]+(\.failed|\.undone)?$' | head -n -15 | while read -r n; do rm -r "${BK:?}/${n:?}"; done; }
 case "${1:-}" in
 deploy)
 	SRC=$2; HERE=$(dirname "$(realpath "$0")"); P=$(mktemp -d /tmp/tc-release.XXXXXX); trap 'rm -r "${P:?}"' EXIT
@@ -37,7 +39,7 @@ deploy)
 	B=$BK/$(date +%Y-%m-%d_%H-%M-%S); mkdir -p "$B/site"; (cd "$W"; for f in $FILES; do [ ! -e "$f" ] || cp -a --parents "$f" "$B/site/"; done)
 	cp -a /usr/local/bin/map-places "$B/"; [ ! -e "$VER" ] || cp -a "$VER" "$B/"; cp -a /var/lib/totemcraft-map "$B/data"; echo "Копия: $B"
 	if bash "$P/install.sh" "$P" "$W" "$CABINET" && install -m 755 "$P/map-places" /usr/local/bin/map-places && smoke; then
-		echo "${3:-?} $(date '+%Y-%m-%d %H:%M')" > "$VER"; echo STATUS_OK
+		echo "${3:-?} $(date '+%Y-%m-%d %H:%M')" > "$VER"; trim; echo STATUS_OK
 	else restore "$B"; mv "$B" "$B.failed"; if smoke; then echo ROLLBACK_OK; else echo ROLLBACK_FAIL; fi; exit 1; fi ;;
 rollback)
 	N=$(copies | tail -1); [ -n "$N" ] || { echo "Копий нет, откатывать некуда"; exit 1; }

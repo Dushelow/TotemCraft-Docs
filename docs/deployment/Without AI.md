@@ -11,6 +11,7 @@
 | Заявки и обращения в Telegram | служба `totemcraftbot` | команда бота в Telegram |
 | Роли, журнал, защита от спама в Discord | служба `totemcraftcore` | `journalctl -u totemcraftcore` |
 | Онлайн-карта, 05:30 | `tc-map.timer` | `/home/mapper/render.log` |
+| Копия сайта и вики, 06:40 | `site-backup.timer` | `journalctl -u site-backup`, о сбое напишет в админ-чат |
 | Копия данных карты, новые заявки, «сайт не отвечает» | `map-watch.timer`, каждые 10 минут | админ-чат, `journalctl -u map-watch` |
 
 ## Что ИИ-ассистент делал за людей
@@ -53,7 +54,7 @@
 
 ### Новый сервер сайта с нуля
 
-1. Поставить nginx, PHP 8.3 FPM с `mbstring`, curl; вернуть остальной сайт в `/var/www/totemcraft`, настройки nginx: `docs/network and proxy/nginx config/website`.
+1. Поставить nginx, PHP 8.3 FPM с `mbstring`, curl, docker; вернуть файлы и вики из копии (раздел «Копия сайта и вики»). Если вернули всё из копии, пункты 2-5 уже сделаны, останется `-Check`.
 2. `install -d -o www-data -g www-data -m 750 /var/lib/totemcraft-map`.
 3. Записать `/etc/totemcraft-site.conf`: `CABINET=имя-страницы` (латиница, цифры, дефис).
 4. Создать `/var/lib/totemcraft-map/trusted.json` (владелец `www-data`): `{"cloudflare": [сети с cloudflare.com/ips-v4], "proxy": ["IP российского прокси"]}`. Без него защита от подбора пароля будет считать всех посетителей одним.
@@ -69,6 +70,35 @@
 | Нет сообщений о заявках | основной сервер | `journalctl -u map-watch -n 20`, проверка без отправки: `python3 /opt/map-watch/map_watch.py --dry-run` |
 | Молчит бот | основной сервер | `systemctl restart totemcraftbot` или `totemcraftcore`, причина в `journalctl -u <служба> -n 50` |
 
-## Чего пока нет
+## Копия сайта и вики
 
-Сервер сайта целиком (картинки, остальные страницы и **вики с её базой**) никуда не копируется. Копируются только данные карты.
+Где: основной сервер, от root. Каждый день в 06:40 служба `site-backup` забирает с сервера сайта файлы сайта, базу вики, данные карты и кабинета, настройки nginx и PHP. Код: `system/site-backup/`.
+
+**Сколько места.** Хранится 7 ежедневных, 4 еженедельных и 6 ежемесячных копий, старые удаляются сами. Borg хранит только изменения: первая копия 128 МБ, каждая следующая около 0,4 МБ (замер 23.12.2026). Больше 1 ГБ или нет копии двое суток: придёт сообщение в админ-чат.
+
+| Задача | Команда |
+|---|---|
+| Какие копии есть | `/opt/site-backup/site-backup.sh list` |
+| Сделать сейчас | `systemctl start site-backup` |
+| Достать копию | `/opt/site-backup/site-backup.sh extract last /root/restore` (вместо `last` можно имя из списка, папка должна быть новой). На сайте ничего не меняется |
+
+### Вернуть вики
+
+Заменяет нынешнюю вики целиком: правки после копии пропадут. Где: сервер сайта, файл `wiki.sql` из копии перенести туда через WinSCP в `/root/`.
+
+1. Копия того, что есть: `docker exec wiki_db pg_dump -U wiki --no-owner wiki > /root/wiki-before.sql`
+2. Остановить вики: `docker stop wiki`
+3. Пустая база: `docker exec wiki_db dropdb -U wiki wiki`, затем `docker exec wiki_db createdb -U wiki wiki`
+4. Загрузить: `docker exec -i wiki_db psql -q -v ON_ERROR_STOP=1 -U wiki -d wiki < /root/wiki.sql`
+5. Запустить: `docker start wiki`, открыть вики в браузере.
+6. Откат: повторить шаги 2-5 с `/root/wiki-before.sql`.
+
+На новом сервере сначала вернуть `/opt/wiki` и выполнить там `docker compose up -d db`.
+
+Проверено 23.12.2026 на отдельной временной базе: 215 страниц и вся история совпали с живой вики.
+
+### Доступ для копий
+
+Ключ `/etc/totemcraft-site-backup.key` на основном сервере умеет только забрать копию: в `/root/.ssh/authorized_keys` сервера сайта у него `restrict`, `from=` и `command=`. Отозвать: удалить там строку `totemcraft-site-backup-readonly`. Адрес: `/etc/totemcraft-site-backup.conf`. Сменится сервер сайта, обновить ещё `/etc/totemcraft-site-backup.known` (отпечаток сервера).
+
+В копии есть пароль базы вики и отпечатки паролей, поэтому папка `/var/backups/totemcraft-site` открыта только root. Сертификаты сайта не копируются: их заново выдаст certbot.

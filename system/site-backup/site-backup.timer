@@ -1,0 +1,10 @@
+[Unit]
+Description=TotemCraft: копия сайта и вики каждый день 06:40 МСК
+
+[Timer]
+OnCalendar=*-*-* 06:40
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

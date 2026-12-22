@@ -1,7 +1,7 @@
 """python test_map_watch.py: логика оповещений без сети."""
 import unittest
 
-from map_watch import decide, good
+from map_watch import backup, decide, good
 
 
 def site(*wait, places=1):
@@ -31,6 +31,18 @@ class Watch(unittest.TestCase):
         s, b = decide(s, None)
         s, c = decide(s, site())
         self.assertEqual(a + b + c, [])
+
+    def test_backup(self):
+        day = 86400
+        s, say = backup({}, {'at': 10 * day, 'mb': 150}, 11 * day)
+        self.assertEqual(say, [])
+        s, say = backup(s, {'at': 10 * day, 'mb': 150}, 13 * day)
+        self.assertEqual(len(say), 1)
+        s, say = backup(s, {'at': 10 * day, 'mb': 150}, 14 * day)
+        self.assertEqual(say, [])
+        s, say = backup(s, {'at': 14 * day, 'mb': 2000}, 14 * day)
+        self.assertEqual(len(say), 2)
+        self.assertEqual(len(backup({}, {}, 14 * day)[1]), 1)
 
     def test_bad_copy(self):
         self.assertTrue(good(site()))
