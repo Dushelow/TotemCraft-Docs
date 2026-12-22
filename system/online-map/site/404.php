@@ -9,6 +9,7 @@
 <?php include 'lib/module/sys-js.php';?>
 <script data-cfasync="false">
 window.particlesJS = function () {};
+window.pJSDom = [{ pJS: {} }];
 </script>
 <style>
 html, body { background: #1a1a1a; }

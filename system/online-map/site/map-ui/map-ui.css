@@ -1,0 +1,95 @@
+/* Оформление онлайн-карты TotemCraft. Подключается внутри окна карты (map.php). */
+@font-face { font-family: Roboto-Regular; src: url(/lib/font/Roboto-Regular.woff) format("woff"); }
+@font-face { font-family: Roboto-Bold; src: url(/lib/font/Roboto-Bold.woff) format("woff"); }
+:root {
+	--bg: rgba(27, 28, 30, .94); --line: #3b3d41; --text: #f3f1ea; --dim: #b1afa7;
+	--gold: #f2c14e; --hover: #34363a; --reg: Roboto-Regular, Arial, sans-serif; --bold: Roboto-Bold, Arial, sans-serif;
+}
+.worldcontrol, .leaflet-control-layers, .progress, .coordbox { display: none !important; }
+.compass img, img.compass { width: 100px; height: auto; pointer-events: none; }
+
+/* Кнопки масштаба */
+.leaflet-bar { border: 2px solid #111 !important; border-radius: 6px !important; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,.4) !important; }
+.leaflet-bar a { width: 40px !important; height: 40px !important; line-height: 38px !important; background: var(--bg) !important; color: var(--text) !important; border-color: var(--line) !important; font-size: 22px !important; }
+.leaflet-bar a:hover, .leaflet-bar a:focus-visible { background: var(--hover) !important; color: var(--gold) !important; }
+.leaflet-bar a.leaflet-disabled { color: #6c6d70 !important; }
+.tc-home a { display: flex !important; align-items: center; justify-content: center; }
+.leaflet-control-attribution { background: rgba(27,28,30,.6) !important; color: var(--dim) !important; font-size: 10px !important; }
+.leaflet-control-attribution a { color: var(--dim) !important; }
+
+/* Метки: ячейка инвентаря со значком */
+/* position не трогать: метку расставляет Leaflet */
+.tc-pin { width: 34px; height: 34px; cursor: pointer; }
+.tc-pin:hover { z-index: 9000 !important; }
+.tc-slot { position: absolute; inset: 0; background: #2b2c2f; border: 2px solid; border-color: #77797d #141416 #141416 #77797d; box-shadow: 0 0 0 2px #0c0c0d, 0 3px 6px rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; }
+.tc-slot::after { content: ""; position: absolute; left: 50%; bottom: -10px; width: 8px; height: 6px; margin-left: -4px; background: #0c0c0d; }
+.tc-pin:hover .tc-slot, .tc-pin.is-on .tc-slot, .tc-pin:focus-visible .tc-slot { border-color: #ffe39a #a87c1c #a87c1c #ffe39a; background: #44391f; }
+.tc-pin.is-on { transform-origin: 50% 100%; }
+.tc-label { position: absolute; top: 42px; left: 50%; transform: translateX(-50%); padding: 2px 7px; background: rgba(12,12,13,.82); color: var(--text); font: 12px/17px var(--bold); white-space: nowrap; pointer-events: none; }
+.tc-pin.no-label .tc-label { visibility: hidden; }
+.tc-pin:hover .tc-label, .tc-pin.is-on .tc-label { visibility: visible; }
+.tc-pin.is-on .tc-label { color: var(--gold); }
+.tc-more { position: absolute; top: -9px; right: -11px; min-width: 18px; padding: 0 3px; background: var(--gold); color: #1b1c1e; font: 11px/18px var(--bold); text-align: center; box-shadow: 0 0 0 2px #0c0c0d; }
+
+/* Панель */
+.tc-panel { position: absolute; z-index: 1200; top: 12px; left: 12px; width: 316px; max-height: calc(100% - 24px); display: flex; flex-direction: column; background: var(--bg); border: 2px solid #111; border-radius: 6px; box-shadow: 0 4px 18px rgba(0,0,0,.45); color: var(--text); font: 14px/20px var(--reg); cursor: default; }
+.tc-panel button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.tc-panel :focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+.tc-top { display: flex; align-items: center; flex: none; }
+.tc-top input { flex: 1; min-width: 0; height: 46px; box-sizing: border-box; padding: 0 4px 0 14px; border: 0; background: none; color: var(--text); font: 16px var(--reg); outline: none !important; }
+.tc-top input::placeholder { color: var(--dim); opacity: 1; }
+.tc-top input::-webkit-search-cancel-button { display: none; }
+.tc-top:focus-within { box-shadow: inset 0 -2px 0 var(--gold); }
+.tc-top button { width: 46px; height: 46px; flex: none; display: flex; align-items: center; justify-content: center; color: var(--dim); }
+.tc-top button:hover { color: var(--gold); }
+.tc-top svg { transition: transform .15s; }
+.tc-panel.is-open .tc-top svg.tc-arrow { transform: rotate(180deg); }
+.tc-body { display: none; min-height: 0; flex-direction: column; border-top: 1px solid var(--line); }
+.tc-panel.is-open .tc-body { display: flex; }
+.tc-chips { display: flex; flex-wrap: wrap; gap: 5px; padding: 10px 12px; flex: none; font-size: 13px; }
+.tc-chips button { padding: 4px 9px; border: 1px solid var(--line); border-radius: 4px; color: var(--dim); }
+.tc-chips button:hover { color: var(--text); background: var(--hover); }
+.tc-chips button[aria-pressed=true] { background: var(--gold); border-color: var(--gold); color: #1b1c1e; font-family: var(--bold); }
+.tc-list { overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding-bottom: 6px; scrollbar-width: thin; scrollbar-color: #5a5c60 transparent; }
+.tc-panel .tc-row { display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; padding: 7px 12px; min-height: 50px; }
+.tc-row:hover { background: var(--hover); }
+.tc-row svg, .tc-card-head svg { flex: none; }
+.tc-row b, .tc-card h2 { font-family: var(--bold); font-weight: normal; }
+.tc-row b { display: block; }
+.tc-row small { display: block; color: var(--dim); font-size: 12px; line-height: 16px; }
+.tc-empty { padding: 14px; color: var(--dim); }
+.tc-foot { flex: none; padding: 9px 12px; border-top: 1px solid var(--line); color: var(--dim); font-size: 12px; line-height: 17px; }
+.tc-panel a { color: var(--gold); text-decoration: none; }
+.tc-panel a:hover { text-decoration: underline; }
+.tc-card { overflow-y: auto; padding: 12px 14px 14px; }
+.tc-panel .tc-back { color: var(--dim); padding: 4px 0 8px; }
+.tc-panel .tc-back:hover { color: var(--gold); }
+.tc-card-head { display: flex; align-items: center; gap: 12px; }
+.tc-card h2 { margin: 0; font-size: 19px; line-height: 24px; color: var(--text); }
+.tc-card p { margin: 10px 0; }
+.tc-facts { margin: 10px 0 14px; display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; color: var(--dim); }
+.tc-facts dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
+.tc-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.tc-acts > * { box-sizing: border-box; min-height: 38px; padding: 8px 13px !important; border: 1px solid var(--line) !important; border-radius: 4px; }
+.tc-acts > *:hover { background: var(--hover) !important; text-decoration: none !important; }
+.tc-panel .tc-acts .tc-main { background: var(--gold); border-color: var(--gold) !important; color: #1b1c1e; font-family: var(--bold); }
+.tc-panel .tc-acts .tc-main:hover { background: #ffd673 !important; }
+
+/* Координаты под курсором */
+.tc-coords { position: absolute; z-index: 1100; bottom: 12px; left: 50%; transform: translateX(-50%); padding: 5px 12px; background: var(--bg); border: 2px solid #111; border-radius: 6px; color: var(--text); font: 13px/18px var(--reg); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.tc-coords span { color: var(--dim); margin-left: 12px; }
+.tc-coords:empty { display: none; }
+@media (hover: none) { .tc-coords { display: none; } }
+
+/* Телефон: панель снизу, под большим пальцем */
+@media (max-width: 700px) {
+	.compass img, img.compass { width: 74px; }
+	.tc-panel { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 62%; }
+	.tc-top svg.tc-arrow { transform: rotate(180deg); }
+	.tc-panel.is-open .tc-top svg.tc-arrow { transform: none; }
+	.tc-coords { display: none; }
+	.leaflet-bottom { bottom: 62px !important; }
+	.tc-open .leaflet-bottom { display: none; }
+	.tc-panel .tc-back { padding: 8px 0 10px; }
+}
+@media (prefers-reduced-motion: reduce) { .tc-top svg { transition: none; } }
