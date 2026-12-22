@@ -63,7 +63,8 @@ GUARD_PING         = os.getenv("GUARD_PING", "&1454170537113681967,&145417053711
 # Полезные чужие серверы: приглашения туда не реклама (tmcc: TMC Catalogue, каталог схем ферм)
 GUARD_INVITES_OK   = os.getenv("GUARD_INVITES_OK", "tmcc")
 GUARD_PUBLIC       = {"invite": "реклама запрещена", "promo": "реклама запрещена", "scam": "мошеннические ссылки запрещены",
-                      "porn": "такие ссылки запрещены", "illegal": "запрещённые темы", "politics": "агрессивная политика запрещена"}  # остальное: «спам запрещён»
+                      "porn": "такие ссылки запрещены", "illegal": "запрещённые темы", "politics": "политика запрещена",
+                      "nazi": "нацистские отсылки запрещены", "family": "оскорбление родных запрещено"}  # остальное: «спам запрещён»
 
 GREEN, RED, ORANGE = 0x43B581, 0xF04747, 0xFAA61A
 
@@ -580,7 +581,7 @@ class TotemCraftCore(discord.Client):
                 log(f"Защита: журнал не отправлен: {ex}")
         general = self.get_channel(GENERAL_CHANNEL_ID)
         if general is not None and verdict.level == guard.MUTE and any(d.startswith("мут") for d in done):
-            await self._as_server(general, text=f"<@{member.id}> выдан мут {guard.term(verdict.mute)}, {GUARD_PUBLIC.get(verdict.rule, 'спам запрещён')}.", ping=True)
+            await self._as_server(general, text=f"<@{member.id}> выдан мут {guard.term(verdict.mute)}, {GUARD_PUBLIC.get(verdict.rule, 'спам запрещён')}." + (" " + verdict.note if verdict.note else ""), ping=True)
 
     async def on_interaction(self, interaction: discord.Interaction):
         """Кнопки карточки защиты. Работают и после перезапуска бота: всё нужное записано в самой кнопке."""

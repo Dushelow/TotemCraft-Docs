@@ -2741,7 +2741,7 @@ def group_log_cleanup():
 # Те же правила, что в боте Discord (tcbot/guard.py, tcbot/lexicon.py), сроки по слову владельца: реклама и лозунги
 # мут на месяц, продажа запрещённого и призывы к ненависти бан. Сомнительное только показывает команде.
 GROUP_GUARD_ON = os.getenv('GROUP_GUARD', '1') == '1' and guard is not None
-GROUP_WHY = {'invite': 'реклама запрещена', 'promo': 'реклама запрещена', 'politics': 'политика запрещена', 'flood': 'флуд запрещён',
+GROUP_WHY = {'invite': 'реклама запрещена', 'promo': 'реклама запрещена', 'politics': 'политика запрещена', 'nazi': 'нацистские отсылки запрещены', 'family': 'оскорбление родных запрещено', 'flood': 'флуд запрещён',
              'same': 'спам запрещён', 'scam': 'мошеннические ссылки запрещены', 'porn': 'такие ссылки запрещены',
              'mentions': 'массовые упоминания запрещены'}
 group_rules = guard.Guard({'MWeUjNWJG3'}, ad_mute=guard.MONTH, telegram=True) if guard else None
@@ -2837,7 +2837,7 @@ def group_punish(m, who_id, sender, verdict, text):
             done.append(f"удалено сообщений: {gone}")
         if sender is None and verdict.level == guard.MUTE and not failed:
             mention = f"@{u.username}" if u.username else f'<a href="tg://user?id={u.id}">{escape_html(name)}</a>'
-            safe_send(chat, f"{mention} выдан мут {guard.term(verdict.mute)}, {GROUP_WHY.get(verdict.rule, 'спам запрещён')}.", parse_mode='HTML')
+            safe_send(chat, f"{mention} выдан мут {guard.term(verdict.mute)}, {GROUP_WHY.get(verdict.rule, 'спам запрещён')}." + (' ' + verdict.note if verdict.note else ''), parse_mode='HTML')
         audit(None, 'group_ban' if verdict.level == guard.BAN else 'group_mute', who_id, player_nick(who_id) if sender is None else '',
               f"{verdict.reason}; {'; '.join(done + failed)}; текст: {text[:500]}")
     title = {guard.BAN: "🚫 Бот забанил в группе", guard.MUTE: "🔇 Бот выдал мут в группе", guard.ALERT: "👀 В группе подозрительно, посмотрите"}[verdict.level]
