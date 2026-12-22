@@ -19,7 +19,7 @@
 .tc-scrolled .landing-ico-scrolldown { opacity: 0; visibility: hidden; animation: none; }
 .tc-far .menu-btn-backtotop { display: block; }
 /* Спрятанная плашка «скопировано» размывала фон под собой всё время */
-.copy-notification { visibility: hidden; max-width: calc(100vw - 32px); box-sizing: border-box; }
+.copy-notification { z-index: 10000; visibility: hidden; max-width: calc(100vw - 32px); box-sizing: border-box; }
 .copy-notification.show { visibility: visible; }
 
 /* Свечение постоянное: мигание тенью заставляло браузер перерисовывать текст каждый кадр */

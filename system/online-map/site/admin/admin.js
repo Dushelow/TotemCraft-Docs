@@ -27,6 +27,12 @@
 	}
 	var CROSS = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
 	function eye(off) { return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>' + (off ? '<path d="M4 20 20 4"/>' : '') + '</svg>'; }
+	function draw24(path) { return '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + path + '</svg>'; }
+	var ART = {
+		queue: draw24('<path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5.5 5h13L21 13v6H3v-6z"/>'), places: draw24('<path d="M12 21s-7-6.2-7-11.500a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'),
+		notice: draw24('<path d="M4 10v4h4l8 5V5L8 10z"/><path d="M19.5 9.500a4 4 0 0 1 0 5"/>'), log: draw24('<path d="M4 12a8 8 0 1 0 2.5-5.800L4 8.5"/><path d="M4 4v4.500h4.500M12 8v4.500l3 2"/>'),
+		me: draw24('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'), site: draw24('<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>'), out: draw24('<path d="M14 4H5v16h9M10 12h11M17.5 8.5 21 12l-3.5 3.5"/>')
+	};
 	function sign(html, title, fn) { return el('button', { type: 'button', className: 'sign', title: title, 'aria-label': title, html: html, on: { click: fn } }); }
 	function api(data) {
 		return fetch(location.pathname, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }).then(function (r) {
@@ -94,7 +100,8 @@
 		app.textContent = ''; app.className = 'cab';
 		side = el('nav'); main = el('section', { className: 'work' });
 		frame = el('iframe', { src: '/map?embed=1', title: 'Карта' });
-		app.appendChild(el('header', {}, [el('a', { href: '/', className: 'home', title: 'На сайт' }, 'Админ-панель'), side])); app.appendChild(main); app.appendChild(el('div', { className: 'map' }, frame));
+		app.appendChild(el('header', {}, [el('div', { className: 'brand' }, [el('b', {}, 'TotemCraft'), el('small', {}, 'Админ-панель')]), side, el('div', { className: 'exits' }, [
+			el('a', { href: '/' }, [el('span', { html: ART.site }), 'Открыть сайт']), btn([el('span', { html: ART.out }), 'Выйти'], function () { if (leave()) out('logout'); })])])); app.appendChild(main); app.appendChild(el('div', { className: 'map' }, frame));
 		draw();
 		fromHash();
 	}
@@ -111,7 +118,7 @@
 		document.title = (n ? '(' + n + ') ' : '') + 'Админ-панель';
 		side.textContent = '';
 		[['queue', 'Заявки'], ['places', 'Места'], ['notice', 'Объявление'], ['log', 'Журнал'], ['me', 'Настройки']].forEach(function (t) {
-			var b = btn(t[1], function () { if (!leave()) return; tab = t[0]; edit = null; draw(); onMap(function (m) { m.clear(); }); });
+			var b = btn([el('span', { html: ART[t[0]] }), t[1]], function () { if (!leave()) return; tab = t[0]; edit = null; draw(); onMap(function (m) { m.clear(); }); });
 			if (t[0] === 'queue' && n) b.appendChild(el('i', {}, String(n)));
 			if (tab === t[0]) b.setAttribute('aria-current', 'page');
 			side.appendChild(b);
@@ -164,7 +171,7 @@
 	}
 	function openEdit(p, fromQueue, at) {
 		if (!leave()) return;
-		setSpot(null);
+		setSpot(null); if (edit) onMap(function (m) { m.clear(); });
 		edit = { p: Object.assign({ name: '', kind: 'build', icon: 'house', x: at ? at.x : '', y: at ? at.y : 64, z: at ? at.z : '', text: '', wiki: '', by: fromQueue ? p.nick : '', keys: fromQueue ? p.nick : '', rank: 20, zoom: -2 }, p), q: fromQueue, isNew: !p, f: {} };
 		if (!fromQueue) tab = 'places';
 		draw(); edit.was = JSON.stringify(values()); if (p) look(p); else if (!at) onMap(function (m) { m.clear(); });
@@ -194,6 +201,7 @@
 				if (confirm('Удалить «' + p.name + '» с карты? Вернуть можно будет в журнале.')) act(this, { do: 'delete', id: p.id }, 'Удалено', function () { edit = null; });
 			}, 'bad')])]);
 		main.appendChild(form);
+		[f.x, f.z].forEach(function (i) { i.addEventListener('change', function () { if (/^-?\d+$/.test(f.x.value) && /^-?\d+$/.test(f.z.value)) onMap(function (m) { m.move(+f.x.value, +f.z.value); }); }); });
 	}
 	function drawNotice() {
 		var n = S.notice, on = n.text && (!n.until || n.until > S.now);
@@ -215,12 +223,12 @@
 			}, 'link') : null]));
 		});
 	}
+	function out(what) { api({ do: what }).then(function () { edit = null; location.href = '/'; }, function (e) { if (e.code === 401) location.href = '/'; else toast(e.error, true); }); }
 	function drawMe() {
 		var a = el('input', { type: 'password', autocomplete: 'current-password' }), b = el('input', { type: 'password', autocomplete: 'new-password' });
-		function out(what) { return function () { api({ do: what }).then(function () { edit = null; location.href = '/'; }, function (e) { toast(e.error, true); }); }; }
 		main.appendChild(el('h1', {}, 'Настройки'));
 		main.appendChild(el('p', { className: 'dim' }, 'Открытых входов: ' + S.sessions + '. Вход держится 30 дней.'));
-		main.appendChild(el('div', { className: 'acts' }, [btn('Выйти', out('logout')), btn('Выйти на всех устройствах', out('logoutall'))]));
+		main.appendChild(el('div', { className: 'acts' }, btn('Выйти на всех устройствах', function () { out('logoutall'); })));
 		main.appendChild(el('h2', {}, 'Копия мест и заявок'));
 		main.appendChild(el('p', { className: 'dim' }, 'Копии делаются сами каждый день. Этой кнопкой можно забрать свежую себе на компьютер.'));
 		main.appendChild(el('div', { className: 'acts gap' }, btn('Скачать копию', function () {

@@ -1,22 +1,42 @@
-/* Окно входа поверх страницы. Скрипт: login.js */
-.tc-login { width: min(360px, calc(100vw - 32px)); box-sizing: border-box; margin: auto; padding: 22px 24px 24px; border: 2px solid #111; border-radius: 6px; background: #232427; color: #f3f1ea; font: 15px/22px Roboto-Regular, Arial, sans-serif; box-shadow: 0 16px 60px rgba(0,0,0,.6); }
-.tc-login::backdrop { background: rgba(10, 10, 12, .65); }
-.tc-login[open] { animation: tc-login .16s ease-out; }
-@keyframes tc-login { from { opacity: 0; transform: translateY(10px); } }
+/* Окно входа и меню вошедшего. Скрипт: login.js */
+.tc-login { width: min(400px, calc(100vw - 32px)); max-height: calc(100vh - 32px); box-sizing: border-box; margin: auto; padding: 32px; border: 1px solid #3b3d41; border-radius: 16px; background: #1f2023; color: #f3f1ea; font: 15px/22px Roboto-Regular, Arial, sans-serif; box-shadow: 0 24px 80px rgba(0,0,0,.6); }
+.tc-login::backdrop { background: rgba(10, 10, 12, .72); }
+.tc-login[open] { animation: tc-login .18s ease-out; }
+@keyframes tc-login { from { opacity: 0; transform: translateY(12px) scale(.98); } }
 .tc-login * { box-sizing: border-box; }
-.tc-login-head { display: flex; align-items: center; justify-content: space-between; }
-.tc-login h2 { margin: 0; font: 22px/28px Roboto-Bold, Arial, sans-serif; color: inherit; }
+.tc-login form { position: relative; }
+.tc-login [hidden] { display: none; }
+.tc-login-logo { width: 64px; height: 64px; margin: 0 auto 14px; background: url(/img/meta/mobile/192.png) center/contain no-repeat; }
+.tc-login h2 { margin: 0; font: 24px/30px Roboto-Bold, Arial, sans-serif; color: inherit; text-align: center; }
 .tc-login p { margin: 8px 0 0; }
-.tc-login .tc-login-err { color: #ff9c8f; }
+.tc-login .tc-login-sub { margin: 4px 0 22px; color: #b1afa7; text-align: center; }
+.tc-login .tc-login-err { padding: 9px 12px; border-radius: 8px; background: rgba(200,72,61,.18); color: #ffb3a8; }
 .tc-login .tc-login-err:empty { display: none; }
-.tc-login label { display: block; margin-top: 14px; color: #b1afa7; font-size: 13px; }
-.tc-login input { display: block; width: 100%; height: 44px; margin-top: 4px; padding: 0 12px; border: 1px solid #55585d; border-radius: 4px; background: #141517; color: #f3f1ea; font: 16px Roboto-Regular, Arial, sans-serif; }
-.tc-login input[hidden] { display: none; }
-.tc-login button { border: 0; border-radius: 4px; background: none; color: #b1afa7; font: inherit; cursor: pointer; }
+.tc-login .tc-login-caps { color: #f2c14e; font-size: 13px; }
+.tc-login label { display: block; margin-top: 14px; font: 14px/20px Roboto-Bold, Arial, sans-serif; }
+.tc-login input { display: block; width: 100%; height: 48px; margin-top: 6px; padding: 0 14px; border: 1px solid #55585d; border-radius: 8px; background: #141517; color: #f3f1ea; font: 16px Roboto-Regular, Arial, sans-serif; outline: none; }
+.tc-login input:hover { border-color: #7a7d83; }
+.tc-login input:focus { border-color: #f2c14e; box-shadow: 0 0 0 3px rgba(242,193,78,.25); }
+.tc-login label input { padding-right: 52px; }
+.tc-login button { border: 0; border-radius: 8px; background: none; color: #b1afa7; font: inherit; cursor: pointer; }
 .tc-login button:hover { color: #f2c14e; }
-.tc-login .tc-login-x { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; margin-right: -10px; }
-.tc-login .tc-login-go { width: 100%; height: 44px; margin-top: 18px; background: #f2c14e; color: #1b1c1e; font-family: Roboto-Bold, Arial, sans-serif; }
+.tc-login .tc-login-eye { position: relative; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: -46px 2px 2px auto; }
+.tc-login .tc-login-x { position: absolute; top: -20px; right: -20px; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; }
+.tc-login .tc-login-go { width: 100%; height: 48px; margin-top: 20px; background: #f2c14e; color: #1b1c1e; font: 16px Roboto-Bold, Arial, sans-serif; }
 .tc-login .tc-login-go:hover { background: #ffd673; color: #1b1c1e; }
 .tc-login .tc-login-go:disabled { opacity: .6; cursor: default; }
-.tc-login :focus-visible { outline: 2px solid #f2c14e; outline-offset: 1px; }
+.tc-login details { margin-top: 16px; color: #b1afa7; font-size: 14px; line-height: 20px; text-align: center; }
+.tc-login summary { list-style: none; cursor: pointer; }
+.tc-login summary::-webkit-details-marker { display: none; }
+.tc-login summary:hover { color: #f2c14e; }
+.tc-login button:focus-visible, .tc-login summary:focus-visible, .tc-acc :focus-visible { outline: 2px solid #f2c14e; outline-offset: 2px; }
+
+.tc-acc { position: absolute; top: 14px; right: -50px; }
+.tc-acc summary { position: static; list-style: none; cursor: pointer; }
+.tc-acc summary::-webkit-details-marker { display: none; }
+.tc-acc-menu { position: absolute; top: 52px; right: 0; width: 190px; padding: 6px; border: 1px solid #3b3d41; border-radius: 10px; background: #1f2023; box-shadow: 0 12px 40px rgba(0,0,0,.5); }
+.tc-acc-menu a, .tc-acc-menu button { display: block; width: 100%; box-sizing: border-box; padding: 10px 12px; border: 0; border-radius: 6px; background: none; color: #f3f1ea; font: 15px/20px Roboto-Regular, Arial, sans-serif; text-align: left; text-decoration: none; cursor: pointer; }
+.tc-acc-menu a:hover, .tc-acc-menu button:hover { background: #2f3135; color: #f2c14e; }
+@media (max-width: 800px) { .tc-acc { display: none; } }
+@media (max-width: 480px) { .tc-login { padding: 28px 20px 24px; } .tc-login .tc-login-x { top: -18px; right: -10px; } }
 @media (prefers-reduced-motion: reduce) { .tc-login[open] { animation: none; } }

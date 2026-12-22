@@ -57,7 +57,7 @@ CK=__Host-tc_cab=aaaa; cab "поддельная кука" 401 error '{"do":"sta
 ok "без входа админ-панель отправляет к окну входа" 302 '' "$B/admin"
 ok "вошедшему админ-панель открыта" 200 admin.js -H "Cookie: $CK" "$B/admin"
 ok "старый адрес ведёт на новый" 302 '' "$B/cabinet"
-ok "в шапке кнопка «Вход»" 200 'data-login' "$B/"; ok "вошедшему она ведёт в админ-панель" 200 'href="/admin"' -H "Cookie: $CK" "$B/"
+ok "в шапке кнопка «Вход»" 200 'data-login' "$B/"; ok "у вошедшего меню с выходом" 200 'data-logout' -H "Cookie: $CK" "$B/"; yes "и с админ-панелью" 'grep -q "href=\"/admin\"" "$T/r"'
 yes "заголовки защиты" 'curl -sI "$B/admin" | grep -qi "frame-ancestors .none." && curl -sI "$B/admin" | grep -qi "noindex"'
 # места, журнал, объявление
 cab "плохая ссылка на вики" 400 error '{"do":"save","id":"spawn","place":{"name":"Ab",'$P',"wiki":"javascript:alert(1)"}}'

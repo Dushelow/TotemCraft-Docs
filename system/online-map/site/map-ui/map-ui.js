@@ -10,7 +10,7 @@
 	var narrow = window.matchMedia('(max-width: 700px)');
 	var filter = '', selected = null, point = null, pointMarker = null, zone = null, hashLock = '', moving = false;
 	var form = null, draft = {}, byCoords = false, MINE = 'tcMapMine';
-	var listOpen = false, listScroll = 0;
+	var listOpen = false;
 
 	var icon = window.tcIcon; // map-icons.js
 
@@ -53,7 +53,7 @@
 	/* ---------- Панель и кнопки ---------- */
 	function svg(path) { return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" aria-hidden="true">' + path + '</svg>'; }
 	var GLYPH = { search: svg('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>'), add: svg('<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21zM12 6.5v6M9 9.5h6"/>'), close: svg('<path d="m6 6 12 12M18 6 6 18"/>'), aim: svg('<circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>') };
-	function glyph(cls, name, title, fn) { var b = button(cls, '', fn); b.innerHTML = GLYPH[name]; b.setAttribute('aria-label', title); b.setAttribute('data-tip', title); return b; }
+	function glyph(cls, name, title, fn) { var b = button(cls, '', fn); b.innerHTML = GLYPH[name]; b.setAttribute('aria-label', title); if (!cls && name !== 'close') b.setAttribute('data-tip', title); return b; } // крестик понятен без подсказки
 	var panel = el('section', 'tc-panel'), top = el('div', 'tc-top'), body = el('div', 'tc-body'), bar = el('div', 'tc-bar');
 	panel.setAttribute('aria-label', 'Места на карте');
 	var input = el('input'); input.type = 'search'; input.placeholder = 'Место или координаты'; input.autocomplete = 'off'; input.setAttribute('aria-label', 'Найти место или координаты');
@@ -62,7 +62,7 @@
 	bar.appendChild(bSearch); if (!EMBED) bar.appendChild(bAdd);
 	var bCoords = glyph('', 'aim', 'Перейти по координатам', function () { byCoords = !byCoords; showList(); if (byCoords) body.querySelector('.tc-go input').focus(); });
 	top.appendChild(input); top.appendChild(bCoords);
-	top.appendChild(glyph('', 'close', 'Закрыть поиск', function () { if (input.value) { input.value = ''; showList(); layout(); input.focus(); } else closeList(); }));
+	top.appendChild(glyph('', 'close', 'Закрыть поиск', closeList));
 	panel.appendChild(top); panel.appendChild(body); document.body.appendChild(panel); document.body.appendChild(bar);
 	[panel, bar].forEach(function (n) { L.DomEvent.disableClickPropagation(n); L.DomEvent.disableScrollPropagation(n); });
 
@@ -78,11 +78,8 @@
 		if (focus && !narrow.matches) input.focus();
 	}
 	function closeList() { listOpen = false; input.value = ''; filter = ''; byCoords = false; showList(); open(false); layout(); }
-	/* Крестик карточки: если пришли из списка, возвращаемся в него на то же место */
-	function closeCard() {
-		clearExtras(); showList(); open(listOpen); layout(); say(viewHash());
-		if (listOpen) body.querySelector('.tc-list').scrollTop = listScroll;
-	}
+	/* Один крестик закрывает всё. Поиск рядом, на кнопке с лупой */
+	function closeCard() { clearExtras(); closeList(); say(viewHash()); }
 	function head(title, art) {
 		var h = el('div', 'tc-card-head'); if (art) h.innerHTML = icon(art, 40);
 		h.appendChild(el('h2', '', title)); h.appendChild(glyph('tc-x', 'close', 'Закрыть', closeCard)); return h;
@@ -128,11 +125,11 @@
 			if (outside(c)) list.appendChild(el('div', 'tc-empty', 'На карте только центр мира: до 10 000 блоков в каждую сторону.'));
 			else list.appendChild(row('Перейти к ' + xz(c.x, c.z), fromSpawn(c.x, c.z), 'pin', function () { showPoint(c.x, c.z, true, true, c.y); }));
 		} else {
-			items.forEach(function (p) { list.appendChild(row(p.name, p.reason ? 'Не добавлено' : p.wait ? 'На проверке' : p.kind === 'start' ? 'Здесь появляются новички' : KINDS[p.kind] + ', ' + fromSpawn(p.x, p.z, true), p.icon, function () { select(p, true); })); });
+			items.forEach(function (p) { list.appendChild(row(p.name, p.reason ? 'Не добавлено' : p.wait ? 'На проверке' : p.kind === 'start' ? 'Здесь появляются новички' : KINDS[p.kind] + ', ' + fromSpawn(p.x, p.z, true), p.icon, function () { if (EMBED) tell('place', { id: p.id }); else select(p, true); })); });
 			if (!items.length) list.appendChild(el('div', 'tc-empty', 'Ничего не нашлось. Можно ввести координаты, например: -1628 140'));
 			if (!items.length && !EMBED) list.appendChild(row('Добавить своё место', 'Мы проверим, и его увидят все', 'flag', function () { showForm(); }));
 		}
-		list.addEventListener('scroll', function () { listScroll = list.scrollTop; }); body.appendChild(list);
+		body.appendChild(list);
 		var foot = el('div', 'tc-foot'), day = new Date(conf.last_rendertime * 1000);
 		foot.appendChild(document.createTextNode('Карта обновлена ' + day.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' }) + '. '));
 		body.appendChild(foot);
@@ -277,16 +274,26 @@
 				var b = L.latLngBounds([p.at].concat(p.hidden.map(function (h) { return h.at; })));
 				var pad = padding();
 				map.fitBounds(b, { paddingTopLeft: [pad.left + 50, 70], paddingBottomRight: [50, pad.bottom + 60], maxZoom: level(-1) });
-			} else { select(p, false); tell('place', { id: p.id }); }
+			} else if (EMBED) { if (p !== selected) tell('place', { id: p.id }); } // выбирает админ-панель: там может быть несохранённая правка
+			else select(p, false);
 		});
-		p.marker.on('dragend', function () { var w = world(p.marker.getLatLng()); p.marker.setLatLng(p.at); moved(w); });
+		p.marker.on('dragend', function () { moved(world(p.marker.getLatLng())); });
 		return p;
 	}
-	/* Хозяин перетащил метку: точка на карте и координаты в форме админ-панели */
+	/* Метка едет туда, куда её бросили, и остаётся там. Отмена правки возвращает её домой (goHome) */
+	function put(p, c) { p.x = c.x; p.y = c.y; p.z = c.z; p.at = ll(c.x, c.y, c.z); p.marker.setLatLng(p.at); }
+	function goHome(p) { if (p && p.home) { put(p, p.home); delete p.home; } }
+	function shift(c) {
+		var p = selected; if (!p.home) p.home = { x: p.x, y: p.y, z: p.z };
+		put(p, c); drawZone(p); layout();
+	}
 	function moved(w) {
-		if (Math.abs(w.x) > EDGE || Math.abs(w.z) > EDGE) return;
-		// не сразу: за броском браузер присылает ещё и щелчок, Leaflet отбрасывает его, пока метка на месте
-		setTimeout(function () { showPoint(w.x, w.z, false); tell('point', { x: Math.round(w.x), y: 64, z: Math.round(w.z) }); }, 0);
+		// не сразу: за броском браузер присылает ещё и щелчок
+		setTimeout(function () {
+			var out = Math.abs(w.x) > EDGE || Math.abs(w.z) > EDGE, c = { x: Math.round(w.x), y: 64, z: Math.round(w.z) };
+			if (selected) { if (out) put(selected, selected); else shift(c); } else if (!out) showPoint(c.x, c.z, false);
+			if (!out) tell('point', c);
+		}, 0);
 	}
 	places.forEach(addMarker);
 	function hits(a, b) { return a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]; }
@@ -327,16 +334,18 @@
 	}
 	function clearExtras() {
 		if (pointMarker) { pointMarker.remove(); pointMarker = null; } if (zone) { zone.remove(); zone = null; }
-		point = null; selected = null; form = null;
+		goHome(selected); point = null; selected = null; form = null;
 	}
 	function select(p, fly, animate) {
 		clearExtras(); selected = p; p.link = p.id; showCard(p);
-		if (p.radius) {
-			var ring = []; for (var i = 0; i < 72; i++) ring.push(ll(p.x + p.radius * Math.cos(i * Math.PI / 36), p.y, p.z + p.radius * Math.sin(i * Math.PI / 36)));
-			zone = L.polygon(ring, { color: '#f2c14e', weight: 3, dashArray: '9 7', fillOpacity: .13, interactive: false }).addTo(map);
-		}
+		drawZone(p);
 		layout(); say('#' + p.id);
 		if (fly || !map.getBounds().contains(p.at)) go(p.at, level(p.zoom), animate); else reveal(p.at);
+	}
+	function drawZone(p) {
+		if (zone) { zone.remove(); zone = null; } if (!p.radius) return;
+		var ring = []; for (var i = 0; i < 72; i++) ring.push(ll(p.x + p.radius * Math.cos(i * Math.PI / 36), p.y, p.z + p.radius * Math.sin(i * Math.PI / 36)));
+		zone = L.polygon(ring, { color: '#f2c14e', weight: 3, dashArray: '9 7', fillOpacity: .13, interactive: false }).addTo(map);
 	}
 	/* Метку не должна закрывать открывшаяся карточка */
 	function reveal(at) {
@@ -409,14 +418,17 @@
 
 	/* Щелчок мышью показывает координаты точки, на телефоне это долгое нажатие, а касание закрывает карточку */
 	var clickTimer = null;
-	function pointAt(e) { var p = world(e.latlng); if (Math.abs(p.x) <= EDGE && Math.abs(p.z) <= EDGE) { if (form) form.pick(p); else { showPoint(p.x, p.z, false); tell('point', { x: Math.round(p.x), y: 64, z: Math.round(p.z) }); } } }
+	function pointAt(e) {
+		var p = world(e.latlng); if (Math.abs(p.x) > EDGE || Math.abs(p.z) > EDGE) return;
+		if (form) form.pick(p); else if (EMBED) moved(p); else showPoint(p.x, p.z, false);
+	}
 	map.on('click', function (e) {
 		clearTimeout(clickTimer);
 		var touch = e.originalEvent.pointerType ? e.originalEvent.pointerType === 'touch' : window.matchMedia('(hover: none)').matches;
 		clickTimer = setTimeout(function () {
 			if (form || EMBED) pointAt(e); // в админ-панели щелчок всегда ставит точку
-			else if (selected || point) { if (narrow.matches) listOpen = false; closeCard(); }
-			else if (narrow.matches && listOpen) closeList();
+			else if (selected || point) closeCard(); // мимо карточки или поиска: закрыть, не целясь в крестик
+			else if (listOpen) closeList();
 			else if (!touch) pointAt(e);
 		}, 260);
 	});
@@ -448,7 +460,7 @@
 	});
 
 	/* Для админ-панели: показать свежие места без перезагрузки карты, подвести к месту или точке */
-	if (EMBED) window.tcMap = {
+	if (EMBED) var api = window.tcMap = {
 		set: function (list) {
 			var id = selected && selected.id;
 			places.forEach(function (p) { p.marker.remove(); });
@@ -458,8 +470,11 @@
 		},
 		go: function (id) { places.forEach(function (p) { if (p.id === id) select(p, true); }); },
 		point: function (x, z, fly) { showPoint(x, z, fly); },
+		move: function (x, z) { if (selected) shift({ x: x, y: 64, z: z }); else showPoint(x, z, false); },
 		clear: function () { clearExtras(); layout(); }
 	};
+	/* Команды панели выполняем от имени самой карты: иначе Overviewer пишет положение в адрес панели, и карта пропадает (Online Map.md, «Ловушка») */
+	if (EMBED) Object.keys(api).forEach(function (k) { var f = api[k]; api[k] = function () { var a = arguments; setTimeout(function () { f.apply(null, a); }, 0); }; });
 
 	if (!EMBED) loadMine(); showList(); open(false);
 	if (!route(window.TC_MAP.hash || '', false)) { go(ll(START.x, 67, START.z), level(START_ZOOM), false); layout(); }

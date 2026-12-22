@@ -52,9 +52,14 @@ $tcName = $tcIn ? 'Админ-панель' : 'Вход';
 				<span>Чат в Telegram</span>
 			</div>
 			</a>
-			<a <?php echo $tcAttr; ?> class="menu-btn-login" rel="nofollow" title="<?php echo $tcName; ?>" aria-label="<?php echo $tcName; ?>">
-				<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="<?php echo $tcIn ? '#f2c14e' : '#fff'; ?>" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
-			</a>
+<?php if ($tcIn): ?>
+			<details class="tc-acc">
+				<summary class="menu-btn-login" title="Аккаунт" aria-label="Аккаунт"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#f2c14e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></summary>
+				<div class="tc-acc-menu"><a href="/admin" rel="nofollow">Админ-панель</a><button type="button" data-logout>Выйти</button></div>
+			</details>
+<?php else: ?>
+			<a <?php echo $tcAttr; ?> class="menu-btn-login" rel="nofollow" title="Вход" aria-label="Вход"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></a>
+<?php endif; ?>
 		</div>
 	</div>
 </div>
@@ -111,6 +116,15 @@ $tcName = $tcIn ? 'Админ-панель' : 'Вход';
 					<span><?php echo $tcName; ?></span>
 				</div>
 				</a>
+<?php if ($tcIn): ?>
+				<a href="/" data-logout>
+				<div class='mobile-menu-btn-icon'>
+				</div>
+				<div class='mobile-menu-btn-select'>
+					<span>Выйти</span>
+				</div>
+				</a>
+<?php endif; ?>
 				<div class='mobile-menu-btn-spacer'>
 				</div>
 			</div>

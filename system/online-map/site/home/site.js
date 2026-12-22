@@ -23,6 +23,7 @@
 
 	/* Кнопка «Скопировать IP» */
 	var ip = $('.copy-ip-button'), note = $('.copy-notification'), hide;
+	if (note) document.body.appendChild(note); // внутри первого экрана его закрывала чёрная полоса
 	function copied() { if (!note) return; note.classList.add('show'); clearTimeout(hide); hide = setTimeout(function () { note.classList.remove('show'); }, 2200); }
 	function byHand(text) {
 		var t = document.createElement('textarea'); t.value = text; t.style.cssText = 'position:fixed;left:-9999px';
