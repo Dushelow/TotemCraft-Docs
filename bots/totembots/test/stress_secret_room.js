@@ -14,6 +14,9 @@ let st = SEED; const rnd = () => { st = (st + 0x6D2B79F5) | 0; let t = Math.imul
 const pick = (a) => a[Math.floor(rnd() * a.length)];
 
 const IN = process.env.MODE === 'in';
+// 22.12: больше одного нажатия за заход - промах, даже если бот в итоге вышел: раньше это не считалось, и в
+// документах стояло «все с первого нажатия», хотя половина выходов была со второго
+const presses = (tb, since) => { const L = (tb._pressLog || []).filter((q) => q.at >= since), by = new Map(); for (const q of L) by.set(q.name + ' ' + q.key, (by.get(q.name + ' ' + q.key) || 0) + 1); return { n: L.length, again: L.length > 1, text: L.length ? [...by].map(([k, v]) => k + ' x' + v).join(', ') : 'без нажатий' }; };
 // выход - старт в комнате; вход - снаружи у канала (клетки под небом из копии места, 6-12 бл. от плиты)
 const STARTS = IN ? [[216, 71, -577], [216, 70, -580], [217, 70, -577], [218, 70, -581], [215, 71, -575], [219, 70, -576], [214, 70, -586], [220, 69, -578]]
   : [[204, 50, -579], [205, 50, -579], [204, 50, -582], [206, 50, -579]];
@@ -74,7 +77,7 @@ let tb_;
     // (216 70 -580 - трава), и бот оказывался не там (испытание входа 06.12)
     { const st = (y) => { const f = B.bot.blockAt(new Vec3(sx, y - 1, sz)), a = B.bot.blockAt(new Vec3(sx, y, sz)), h = B.bot.blockAt(new Vec3(sx, y + 1, sz)); return f && f.boundingBox === 'block' && a && a.boundingBox === 'empty' && h && h.boundingBox === 'empty'; };
       const ys = [0, 1, -1, 2, -2, 3].map((d) => sy + d).find(st); if (ys !== undefined) sy = ys; }
-    for (let i = 0; i < 6; i++) { rcon(`execute in minecraft:overworld run tp TbAlex ${sx + 0.5} ${sy} ${sz + 0.5}`); await sleep(800); const p = B.bot.entity.position; if (Math.abs(p.x - sx - 0.5) < 1 && Math.abs(p.z - sz - 0.5) < 1 && Math.abs(p.y - sy) < 1) break; }
+    for (let i = 0; i < 15; i++) { rcon(`execute in minecraft:overworld run tp TbAlex ${sx + 0.5} ${sy} ${sz + 0.5}`); await sleep(800); const p = B.bot.entity.position; if (Math.abs(p.x - sx - 0.5) < 1 && Math.abs(p.z - sz - 0.5) < 1 && Math.abs(p.y - sy) < 1) break; }
     await sleep(1500);
     // голод: сытость тратится первой (до 20), потом еда; 255 - около 5 с на всё. Еда 6 и ниже - бегать нельзя
     if (P.hungry) { await sleep(2200); rcon('effect give TbAlex minecraft:hunger 5 255 true'); for (let i = 0; i < 40 && B.bot.food > 6; i++) await sleep(250); rcon('effect clear TbAlex minecraft:hunger'); }
@@ -93,17 +96,19 @@ let tb_;
     clearTimeout(watchdog); timers.forEach(clearTimeout);
     const sec = ((Date.now() - t1) / 1000).toFixed(0);
     if (kicks > kick0) { r = `ВЫКИНУЛО С СЕРВЕРА: ${kickWhy} | ` + r; }
-    const p = B.bot.entity.position, ok = kicks === kick0 && (IN ? Math.hypot(p.x - ROOM[0] - 0.5, p.z - ROOM[2] - 0.5) < 2.5 && Math.abs(p.y - ROOM[1]) < 1.5 : underSky(p) && p.y > 70 && /вышел наружу/.test(r));
+    const PR = presses(tb, t1);
+    const p = B.bot.entity.position, got = kicks === kick0 && (IN ? Math.hypot(p.x - ROOM[0] - 0.5, p.z - ROOM[2] - 0.5) < 2.5 && Math.abs(p.y - ROOM[1]) < 1.5 : underSky(p) && p.y > 70 && /вышел наружу/.test(r));
     const desc = `старт ${sx} ${sz}, люки ${P.hatch.map((o) => (o ? 'откр' : 'закр')).join('/')}${P.bump ? `, толчок на ${P.bump.toFixed(0)} с` : ''}${P.lag ? `, замирания ${P.lag[0]} мс раз в ${(P.lag[1] / 1000).toFixed(1)} с` : ''}${P.hungry ? `, голод (еда ${food})` : ''}`;
-    rows.push({ n, ok, sec, desc, r, at: `${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)}` });
-    console.log(`${ok ? (IN ? 'ВОШЁЛ ' : 'ВЫШЕЛ ') : 'НЕТ   '} #${n} ${sec} с | ${desc}${ok ? '' : ' | стою ' + rows[rows.length - 1].at + ' | ' + r.slice(0, 160)}`);
+    const ok = got && !PR.again;
+    rows.push({ n, ok, got, first: !PR.again, sec, desc, r, at: `${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)}` });
+    console.log(`${ok ? (IN ? 'ВОШЁЛ ' : 'ВЫШЕЛ ') : 'НЕТ   '} #${n} ${sec} с | ${got ? (IN ? 'вошёл' : 'вышел') : (IN ? 'НЕ вошёл' : 'НЕ вышел')}, ${PR.again ? 'НЕ с первого нажатия' : 'с первого нажатия'} (${PR.text}) | ${desc}${ok ? '' : ' | стою ' + rows[rows.length - 1].at + ' | ' + r.slice(0, 160)}`);
     if (!ok || process.env.VERBOSE) { console.log('   журнал захода:'); LOG.slice(process.env.VERBOSE ? 0 : -25).forEach((l) => console.log('   ' + l)); }
     restore();
     await sleep(1500);
   }
   restore();
-  const good = rows.filter((x) => x.ok);
-  console.log(`--- испытание с помехами (${IN ? 'вход' : 'выход'}): ${IN ? 'вошёл' : 'вышел'} ${good.length} из ${rows.length}, время ${good.length ? Math.min(...good.map((x) => +x.sec)) + '-' + Math.max(...good.map((x) => +x.sec)) + ' с' : '-'}, SEED=${SEED}`);
+  const good = rows.filter((x) => x.ok), out = rows.filter((x) => x.got);
+  console.log(`--- испытание с помехами (${IN ? 'вход' : 'выход'}): ${IN ? 'вошёл' : 'вышел'} ${out.length} из ${rows.length}, с первого нажатия ${good.length} из ${rows.length}, время ${out.length ? Math.min(...out.map((x) => +x.sec)) + '-' + Math.max(...out.map((x) => +x.sec)) + ' с' : '-'}, SEED=${SEED}`);
   tb.stop && tb.stop();
   process.exit(good.length === rows.length ? 0 : 1);
 })();

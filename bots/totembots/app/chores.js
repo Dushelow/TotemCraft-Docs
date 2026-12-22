@@ -77,6 +77,7 @@ class Chores {
   closeBehindTick() {
     const b = this.bot, M = this._opened;
     if (!b || !b.entity || !M || !M.size) return;
+    if (this._leanUntil > Date.now()) return;   // у секретной стены: повернул голову закрыть люк и упирался в другую сторону (стенд 22.12)
     const me = b.entity.position;
     for (const [k, o] of M) {
       const bl = b.blockAt(o.pos);

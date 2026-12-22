@@ -40,5 +40,16 @@ for (const [n, b, p] of [['плита', 'oak_slab', { type: 'bottom', ...W }], [
     for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) for (let y = 65; y <= 71; y++) set(x, y, z, 'stone'); });
   run(`${n} над лестницей - не проход`, mk, [0, 68, 0], new goals.GoalBlock(0, 65, 0), false);
 }
+// 4. высокая крыша без спуска: со здоровьем - спрыгнуть (урон), слабому - честно пути нет
+for (const [fall, want] of [[7, true], [3, false]]) {
+  const mk = () => { const b = world((set) => { for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) set(x, 69, z, 'stone'); }); b.navFall = fall; return b; };
+  run(`с 5 блоков, прыгать можно с ${fall}`, mk, [0, 70, 0], new goals.GoalNear(6, 65, 0, 1), want);
+}
+// лестница рядом - по ней, а не прыжком с уроном
+{ const mk = () => { const b = world((set) => { for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) set(x, 69, z, 'stone'); for (let y = 65; y <= 69; y++) set(3, y, 0, 'ladder', { facing: 'east', ...W }); }); b.navFall = 7; return b; };
+  const r = find(mk(), [0, 70, 0], new goals.GoalNear(6, 65, 0, 1)); check('рядом лестница - вниз по ней', r.status === 'success' && r.path.some((p) => p.x === 3 && p.z === 0), r.path.map((p) => `${p.x},${p.y},${p.z}`).join(' ')); }
+// 5. падает, а цель сменилась: путь - от места приземления
+{ const mk = () => { const b = world(() => {}); b.entity.position = new Vec3(0.5, 71.4, 0.5); b.entity.onGround = false; return b; };
+  const r = find(mk(), [0, 71, 0], new goals.GoalNear(6, 65, 0, 1)); check('в воздухе - путь от места приземления', r.status === 'success' && r.path[0].y === 65, r.path.slice(0, 4).map((p) => `${p.x},${p.y},${p.z}`).join(' ')); }
 console.log(`--- крыши и полы: ${ok} из ${all}`);
 process.exitCode = ok === all ? 0 : 1;

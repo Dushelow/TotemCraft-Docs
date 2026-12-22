@@ -3,6 +3,7 @@
 // сервера), замирания программы, мобы, двери, блок на пути. Площадка - из кирпича: бот считает её постройкой и не копает.
 //   follow   - хозяин ходит и бегает по станциям: лестница и вышка (вниз по приставной лестнице), вода, коридор в одну
 //              клетку, мостик в одну клетку над ямой, комната с дверью; прыгает на ходу
+//   roof     - оба на крыше или настиле из неполных блоков; хозяин спрыгнул и убегает вприпрыжку с поворотами
 //   room     - тесная комната 3x3 с дверью: бот входит, не стоит в дверях и не мешает выйти
 //   corridor - хозяин разворачивается в коридоре в одну клетку и идёт на бота: уступить
 //   boat     - хозяин уплывает на лодке: сесть к нему; в лодке с сундуком - следом в своей; вышел - выйти
@@ -80,9 +81,9 @@ async function walk(p, run = true, ms = 45000) {
   O.mode = 'hold'; return ok;
 }
 // хозяин идёт прямо на точку клавишами, как игрок: не обходит и не останавливается
-async function push(x, z, ms = 8000, run = false) {
+async function push(x, z, ms = 8000, run = false, hop = false) {
   const b = O.bot; b.pathfinder.setGoal(null); O.mode = 'task'; const s = Date.now(); let left = Math.hypot(x - pos(O).x, z - pos(O).z);
-  while (Date.now() - s < ms && left > 0.5 && O.bot && O.bot.entity) { const p = pos(O); b.look(Math.atan2(-(x - p.x), -(z - p.z)), 0, true); b.setControlState('forward', true); b.setControlState('sprint', run); await sleep(50); left = Math.hypot(x - pos(O).x, z - pos(O).z); }
+  while (Date.now() - s < ms && left > 0.5 && O.bot && O.bot.entity) { const p = pos(O); b.look(Math.atan2(-(x - p.x), -(z - p.z)), 0, true); b.setControlState('forward', true); b.setControlState('sprint', run); if (hop) b.setControlState('jump', b.entity.onGround && left > 2); await sleep(50); left = Math.hypot(x - pos(O).x, z - pos(O).z); }
   b.clearControlStates(); O.mode = 'hold'; return left <= 0.8;
 }
 // отбросить по-настоящему: урон от точки рядом (сервер сам считает отбрасывание)
@@ -118,6 +119,29 @@ F.follow = async () => {
     slow = Math.max(slow, t); await sleep(500 + rnd() * 2500);
   }
   return { bad, info: `разрыв до ${g.far.toFixed(1)}, подходил до ${slow.toFixed(1)} с${put ? '; хозяина ставил тест: ' + put : ''}` };
+};
+F.roof = async () => {
+  const x0 = ri(803, 810), z0 = ri(-649, -646), z1 = z0 + ri(4, 7), bad = []; fill(800, Y, -651, 822, Y + 7, -637, 'air');
+  const slope = rnd() < 0.5, KIND = ['oak_slab[type=bottom]', 'oak_slab[type=top]', 'oak_trapdoor[half=bottom,facing=north]', 'oak_trapdoor[half=top,facing=east]', 'stone_brick_stairs[facing=east,half=bottom]', 'снег'];
+  let kind = slope ? 'скат из плит' : any(KIND), h = ri(2, 4), top;
+  if (slope) { h = ri(3, 4); for (let i = 0; i < 6; i++) { const L = h - i / 2; if (L < 2.5) break; fill(x0 + i, Y + Math.ceil(L) - 1, z0, x0 + i, Y + Math.ceil(L) - 1, z1, `oak_slab[type=${L % 1 ? 'bottom' : 'top'}]`); } }
+  else if (kind === 'снег') { fill(x0, Y + h - 1, z0, x0 + 5, Y + h - 1, z1, 'oak_slab[type=top]'); fill(x0, Y + h, z0, x0 + 5, Y + h, z1, `snow[layers=${ri(2, 7)}]`); }
+  else fill(x0, Y + h - 1, z0, x0 + 5, Y + h - 1, z1, kind);
+  if (rnd() < 0.4) { const i = ri(1, 3), y = slope ? Y + Math.ceil(h - i / 2) : Y + h; if (kind !== 'снег') fill(x0 + i, y, z0, x0 + i, y, z1, 'tripwire'); }   // нить на крыше, как в игре
+  top = Y + h + 1.2; const zc = (z0 + z1) / 2 + 0.5;
+  await tp(O, x0 + 1.5, top, zc - 1); await tp(A, x0 + (slope ? 1.5 : ri(1, 4) + 0.5), top, zc + 1); await sleep(900);
+  await order(A, 'за мной'); await sleep(600 + rnd() * 1200);
+  if (rnd() < 0.5) every(4, 8, () => hit(A));
+  const y1 = pos(A).y, g = gap(), hop = rnd() < 0.7; let up = 0, left = Date.now(); poll(100, () => { if (pos(O).y > Y + 1.5) left = Date.now(); else if (pos(A).y > Y + 0.8 && A.bot.entity.onGround) up = Math.max(up, (Date.now() - left) / 1000); });
+  // прочь с крыши и дальше ломаной по полю; последняя точка бывает под крышей
+  let x = any([x0 - 6, x0 + 11]), z = zc; note(`[хозяин] с крыши (${kind}, высота ${h}) ${hop ? 'вприпрыжку' : 'бегом'}`); await push(x, z, 6000, true, hop);
+  for (let i = 0, n = ri(2, 4); i < n; i++) { do { x = ri(772, 838) + 0.5; } while (Math.abs(x - pos(O).x) < 12); z = rnd() < 0.5 ? z0 - 2.5 : -638.5; if (Math.abs(x - x0 - 2) < 8) x = x0 - 9; await push(x, z, 14000, true, hop); }
+  if (rnd() < 0.4) await push(x0 + 1.5, zc, 14000, true, hop);
+  const t = await until(() => dist() < 6.5 && Math.abs(pos(A).y - pos(O).y) < 2.6, 8000);
+  if (t === null) bad.push(`не догнал за 8 с: ${dist().toFixed(1)}, стоит ${pos(A).floored()}`); if (up > 5) bad.push(`на крыше ещё ${up.toFixed(1)} с после хозяина`); if (g.far > 16) bad.push(`отстал на ${g.far.toFixed(1)}`);
+  // крыши нет - дать боту упасть: дальше команды стенду идут подряд и держат программу 4 с, сервер выкинул «floating too long»
+  fill(800, Y, -651, 822, Y + 7, -637, 'air'); await sleep(1500);
+  return { bad, info: `${kind}, высота ${h}, ${hop ? 'вприпрыжку' : 'бегом'}; разрыв до ${g.far.toFixed(1)}, на крыше после хозяина ${up.toFixed(1)} с, догнал за ${t === null ? '-' : t.toFixed(1)} с` };
 };
 F.room = async () => {
   await tp(O, 801.5, Y, -664.5); await tp(A, 801.5 + ri(-2, 2), Y, -667.5); door(); await sleep(600); await order(A, 'за мной');
@@ -274,14 +298,16 @@ F.work = async () => {
   fill(792, Y, -676, 810, Y + 1, -666, 'air'); const cx = ri(794, 802), cz = ri(-675, -671); fill(cx, Y, cz, cx + 4, Y, cz + 4, 'dirt');
   await tp(A, cx - 2, Y, cz + rnd() * 4); await tp(B, cx + 7, Y, cz + rnd() * 4); await sleep(800);
   for (const t of [A, B]) { t.skills.builtNear = () => false; t.skills.builtChunk = () => false; t.skills.whyNot = () => ''; }   // земля лежит на кирпиче - для теста считать природной
+  const dug = new Map([[A, 0], [B, 0]]), off = [A, B].map((t) => { const f = () => dug.set(t, dug.get(t) + 1), b = t.bot; b.on('diggingCompleted', f); return () => b.removeListener('diggingCompleted', f); });
   let clash = 0; poll(50, () => { const a = A.bot.targetDigBlock, c = B.bot.targetDigBlock; if (a && c && a.position.equals(c.position)) clash++; });
   if (rnd() < 0.6) every(3, 7, () => hit(rnd() < 0.5 ? A : B));
   const s = Date.now(), acts = () => [{ act: 'gather', block: 'dirt', count: want }];
   const r = await Promise.race([Promise.all([A.run(acts(), 'накопай', 'master'), sleep(rnd() * 3000).then(() => B.run(acts(), 'накопай', 'master'))]), sleep(90000).then(() => null)]);
   const cnt = (t) => t.bot.inventory.items().filter((i) => i.name === 'dirt').reduce((n, i) => n + i.count, 0), a = cnt(A), c = cnt(B);
+  for (const f of off) f();
   note(JSON.stringify(r)); if (!r) bad.push('не уложились в 90 с');
-  if (a + c < want || a + c > want + 2) bad.push(`вместе ${a + c} вместо ${want}`); if (!a || !c) bad.push(`работал один: ${a} и ${c}`); if (clash > 4) bad.push(`копали один блок: ${clash}`);
-  return { bad, info: `${a} + ${c} из ${want} за ${((Date.now() - s) / 1000).toFixed(0)} с` };
+  if (a + c < want || a + c > want + 2) bad.push(`вместе ${a + c} вместо ${want}`); if (!dug.get(A) || !dug.get(B)) bad.push(`работал один: сломали ${dug.get(A)} и ${dug.get(B)}`);   // сломанное, а не в руках: добытое рядом подбирает и сосед if (clash > 4) bad.push(`копали один блок: ${clash}`);
+  return { bad, info: `${a} + ${c} из ${want} (сломали ${dug.get(A)} и ${dug.get(B)}) за ${((Date.now() - s) / 1000).toFixed(0)} с` };
 };
 
 (async () => {

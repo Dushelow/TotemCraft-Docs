@@ -30,6 +30,7 @@ function find(bot, from, goal, stepCost) {
   const mv = new Movements(bot); mv.canDig = false; mv.allow1by1towers = false; mv.scafoldingBlocks = [];
   install(mv, bot);
   mv.windCount = () => bot.windCharges || 0;   // заряды ветра в инвентаре (сценарий задаёт bot.windCharges)
+  mv.navFall = () => bot.navFall || 3;
   if (stepCost) mv.navStepCost = stepCost;
   lastCtl = mv._nav.leapControl;
   const a = new AStar(new Move(from[0], from[1], from[2], 0, 0), mv, goal, 5000, 20000, -1, 0);

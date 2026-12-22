@@ -107,7 +107,7 @@ class Skills {
     const ids = Object.values(b.registry.blocksByName).filter((bl) => bl.name === q || bl.name.endsWith('_' + q) || (q === 'log' && /_log$/.test(bl.name)) || (q === 'wood' && /_log$/.test(bl.name))).map((bl) => bl.id);
     if (!ids.length) throw new Error(`не знаю блок «${q}»`);
     const radius = Math.min(48, +a.radius || 32);
-    let got = 0, skipped = new Set(), lastWhy = '';
+    let got = 0, broke = 0, skipped = new Set(), lastWhy = '';   // broke - сломал сам; got уменьшается, если подобрал сосед
     // счёт по тому, что в руках, а не по сломанным блокам: брёвна с верхушки падают мимо подбора (playtest 05.12: «добыл 6»,
     // в инвентаре +4). Сломал нужное, а в руках меньше - подобрать шире; не хватает - рубить дальше
     const invN = () => b.inventory.items().filter((it) => ids.some((id) => b.registry.blocks[id].name === it.name || (b.registry.blocks[id].drops || []).includes(it.type))).reduce((s, it) => s + it.count, 0);
@@ -144,13 +144,14 @@ class Skills {
       }
       if (!target) { if (got && gain() < got) await tb.pickup({ radius: 10 }, tok).catch((e) => { if (tb.isCancel(e)) throw e; }); break; }
       J.add(gain(), got + 1);   // этот блок уже считается: второй бот не возьмётся за лишний
-      try { await this.digOne(target, tok); got++; }
+      try { await this.digOne(target, tok); got++; broke++; }
       catch (e) { if (tb.isCancel(e)) throw e; skipped.add(target.position.toString()); lastWhy = e.message; }
     }
     J.add(gain());
-    if (!got && J.mates()) return `${q} добыли другие боты: вместе ${J.total()} из ${want}`;
+    if (!broke && J.mates()) return `${q} добыли другие боты: вместе ${J.total()} из ${want}`;
     if (!got) throw new Error(`не добыл ${q}${lastWhy ? ': ' + lastWhy : ' - рядом нет'}${/log|wood/.test(q) ? '. Рядом только брёвна построек - уйди от построек (!wander) и найди дерево с листвой (!find(oak_log))' : ''}`);
     const g = gain();
+    if (J.mates() && g < broke) return `добыл ${q}: сломал ${broke}, в руках ${g} - остальное подобрали другие боты, вместе ${J.total()} из ${want}`;
     if (J.mates()) return `добыл ${q}: ${g}, вместе с другими ботами ${J.total()} из ${want}`;
     return `добыл ${q}: ${g}${g < want ? ' из ' + want + (lastWhy ? ' (дальше: ' + lastWhy + ')' : '') : ''}${g < got ? ` (сломал ${got}, не всё подобрал)` : ''}`;
   }

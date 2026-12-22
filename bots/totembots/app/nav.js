@@ -253,6 +253,8 @@ function install(mv, bot) {
   /** Пол под ногами не даёт прыгнуть: мёд. */
   const noJumpFloor = (px, feet, pz) => { const k = mv.bot.blockAt(new Vec3(Math.floor(px), Math.floor(feet - 0.01), Math.floor(pz)), false); return !!(k && k.name === 'honey_block'); };
   /** «Прогулка» телом от (sx, sz) с высоты ног fy к центру (tx, tz). Итог: высота ног в конце, помехи, прыжок. */
+  /** Как глубоко спрыгнуть: без урона - 3 блока, а с запасом здоровья - глубже (mv.navFall задаёт тело), как игрок за другом. */
+  const fallMax = () => Math.max(mv.maxDropDown, mv.navFall ? mv.navFall() : 0);
   function walk(sx, fy, sz, tx, tz, flip, h = H) {
     const bd = (x, y, z, f) => body(x, y, z, f, h);
     // шаг 0,25: тело шириной 0,6 перекрывает соседние точки, тонкая стенка (люк 0,19) между ними не проскочит
@@ -265,7 +267,7 @@ function install(mv, bot) {
       // опора: шагом - любая до 0,6; прыжком (до 1,25) - только если телу там и над местом толчка хватает места,
       // иначе это не опора, а помеха на уровне груди или головы (люк в проёме, полка, край крыши)
       let s = null, jump = false;
-      for (const t of tops(nx, nz, feet + JUMP, feet - mv.maxDropDown - 0.01, flip, feet + STEP)) {
+      for (const t of tops(nx, nz, feet + JUMP, feet - fallMax() - 0.01, flip, feet + STEP)) {
         if (t <= feet + STEP + EPS) { s = t; break; }
         if (jumped || h < H) continue;   // присев и лёжа не прыгают (потолок над головой)
         // с медового блока толком не прыгнуть (прыжок вдвое ниже) - только шаг (22.11: стояла на мёде и прыгала на блок вверх
@@ -587,6 +589,15 @@ function install(mv, bot) {
     // полом и не находит пути вовсе (22.11: на втором этаже, «нет пути» к хозяину внизу за долю секунды)
     const hatchMoves = hatches(node);
     const fallback = (why) => { if (trapCheck) return hatchMoves; if (hatchMoves.length) return hatchMoves.concat(base(node)); mv._navFallback = { at: Date.now(), node: `${node.x},${node.y},${node.z}`, why }; return base(node); };   // проверка ловушки - только свои ходы (модуль пути не знает мёда); люк - свои ходы + его
+    // бот в воздухе (спрыгнул, отбросило), а цель сменилась: искать от места, куда упадёт. Из воздуха шагов нет, поиск
+    // отвечал «пути нет», и бот терял хозяина на 3 с (стенд 22.12)
+    if (fy0 === null && !trapCheck) {
+      const e = mv.bot.entity, q = e && e.position;
+      if (q && e.onGround === false && Math.floor(q.x) === node.x && Math.floor(q.z) === node.z && Math.abs(q.y - node.y) < 1.5 && !hatchMoves.length) {
+        const f = support(cx, cz, node.y, node.y - 40);
+        if (f !== null) { const m = new Move(node.x, Math.floor(f + EPS), node.z, node.remainingBlocks, 1, [], []); m.feet = f; m.cell = [node.x, node.z]; if (m.y < node.y) return [m]; }
+      }
+    }
     if (fy0 === null) return fallback('нет опоры под ногами');
     for (const c of body(cx, fy0, cz).hit) if (c.open) { inDoor.add(c.k); const p = pairKey(c); if (p) inDoor.add(p); }
     // этим шагом открыли дверь или люк - дальше считать их открытыми (22.11 случайные миры: открыла, вошла, а
@@ -644,7 +655,7 @@ function install(mv, bot) {
       const under = cell(nx, Math.floor(w.feet - 0.01), nz).b, uname = under ? under.name : '';
       const atB = blk(nx, Math.floor(w.feet + EPS), nz), sc = surfaceCost(uname, atB ? atB.name : '', w.jumped || rise < -0.25);
       if (!sc) continue;
-      let cost = (dx && dz ? Math.SQRT2 : 1) + (w.jumped ? 1 : rise > EPS ? 0.3 : 0) + (rise < -1 ? -rise * 0.5 : 0) + (w.opened ? (w.gentle ? 0.5 : 2) + penPenalty(toPlace) : 0);
+      let cost = (dx && dz ? Math.SQRT2 : 1) + (w.jumped ? 1 : rise > EPS ? 0.3 : 0) + (rise < -1 ? -rise * 0.5 : 0) + (rise < -3 ? Math.ceil(-rise - 3 - EPS) * 6 : 0) /* полсердца урона - как 6 блоков обхода */ + (w.opened ? (w.gentle ? 0.5 : 2) + penPenalty(toPlace) : 0);
       // ловушка: спуск туда, откуда не выбраться (яма, загон, медовая яма) - только если цель там же (очень дорого)
       if (rise < -0.7 && !trapCheck && !escapable(nx, ny, nz, fy)) cost += 60;
       cost += sc.cost;
@@ -884,6 +895,11 @@ function install(mv, bot) {
     if ((ax || az) && (!passable(cell(x, y + 1, z)) || (!passable(cell(x, y, z)) && !(isHatch(cell(x, y, z)) && cell(x, y, z).b.getProperties().half === 'bottom')))) continue;
     const own = cell(x, y, z), ownHatch = isHatch(own) && own.b.getProperties().half === 'bottom';
     const ty = ownHatch ? y : y - 1, t = ownHatch ? own : cell(x, y - 1, z);
+    // шаг вбок в свой уровень: поднятая створка не должна встать между ботом и люком (fuzz_nav, крыша 102, 22.12)
+    if ((ax || az) && ownHatch && !openHatch(own)) {
+      const x0 = Math.min(node.x, x) + 0.5 - HALF, x1 = Math.max(node.x, x) + 0.5 + HALF, z0 = Math.min(node.z, z) + 0.5 - HALF, z1 = Math.max(node.z, z) + 0.5 + HALF;
+      if (flipped(own).some((q) => q.x0 < x1 - EPS && q.x1 > x0 + EPS && q.z0 < z1 - EPS && q.z1 > z0 + EPS && q.y1 > y + STEP)) continue;
+    }
     if (isHatch(t)) {
       let ladder = false, yy = ty - 1, land = null;
       for (let i = 0; i < 26; i++, yy--) {

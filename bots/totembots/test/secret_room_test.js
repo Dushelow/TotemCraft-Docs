@@ -4,6 +4,7 @@
 const { execSync } = require('child_process');
 const { TotemBot } = require('../app/bot');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const presses = (tb, since) => { const L = (tb._pressLog || []).filter((q) => q.at >= since), by = new Map(); for (const q of L) by.set(q.name + ' ' + q.key, (by.get(q.name + ' ' + q.key) || 0) + 1); return { n: L.length, again: L.length > 1, text: L.length ? [...by].map(([k, v]) => k + ' x' + v).join(', ') : 'без нажатий' }; };
 const rcon = (c) => execSync(`docker exec tc-up rcon-cli "${c.replace(/"/g, '\\"')}"`).toString().replace(/\x1b\[[0-9;]*m/g, '').trim();
 const [SX, SY, SZ] = process.argv.length >= 5 ? process.argv.slice(2, 5).map(Number) : [205, 50, -579];
 
@@ -43,6 +44,8 @@ const [SX, SY, SZ] = process.argv.length >= 5 ? process.argv.slice(2, 5).map(Num
   if (spd) clearInterval(spd);
   console.log('время задания', ((Date.now() - tRun) / 1000).toFixed(1), 'с');
   const p = tb.bot.entity.position;
+  const PR = presses(tb, tRun), up = p.y > 70 && /вышел наружу/.test(String(r));
+  console.log(`${up ? 'вышел' : 'НЕ вышел'}, ${PR.again ? 'НЕ с первого нажатия' : 'с первого нажатия'} (${PR.text}), время ${((Date.now() - tRun) / 1000).toFixed(1)} с`);
   console.log('ИТОГ:', r, '| стою', p.x.toFixed(1), p.y.toFixed(1), p.z.toFixed(1));
   tb.stop && tb.stop();
   process.exit(0);

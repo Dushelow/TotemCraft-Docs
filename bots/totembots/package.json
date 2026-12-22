@@ -9,7 +9,7 @@
     "test": "node test/models.js",
     "postinstall": "patch-package",
     "dist": "electron-builder --win nsis",
-    "predist": "node scripts/bundle-textures.js && node scripts/bundle-python.js && node scripts/bundle-logos.js"
+    "predist": "node scripts/build-info.js && node scripts/bundle-textures.js && node scripts/bundle-python.js && node scripts/bundle-logos.js"
   },
   "devDependencies": {
     "electron": "^39.8.10",

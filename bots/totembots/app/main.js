@@ -171,6 +171,7 @@ function saveCfg() {
 }
 
 // --- боты
+const VERSION = require('./version').versionLine();   // дата сборки и коммит - в журнал каждого бота при запуске
 const live = new Map();   // name -> { body, brain, log: [] }
 function logTo(name, text) {
   const t = new Date().toLocaleTimeString('ru-RU');
@@ -187,6 +188,7 @@ function startBot(name) {
   let l = live.get(name);
   if (l && l.body && l.body.bot) return;
   if (!l) { l = { log: [] }; live.set(name, l); }
+  if (!l.ver) { l.ver = true; logTo(name, VERSION); }
   const memory = memFor(bc.name);   // своя память бота
   const body = new TotemBot({ name: bc.name, password: bc.password, host: cfg.host, port: +cfg.port, version: bc.version || cfg.mcVersion || undefined, combat: bc.combat || 'defend', followDist: bc.followDist || 3, features: cfg.features || {}, quiet: !!bc.quiet,
     gender: require('./brain').personaGender(bc) });   // пол - из характера (если там написан), иначе без родовых форм
@@ -1523,7 +1525,7 @@ function resetIfAsked() {
 // с сервера каждые 20-30 с, «Connection throttled», и вторая копия открывала проект в своём окне Qwen)
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 app.on('second-instance', () => { try { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } } catch {} });
-app.whenReady().then(() => { loadCfg(); resetIfAsked();
+app.whenReady().then(() => { loadCfg(); resetIfAsked(); crashLog('запуск: ' + VERSION);
   try { fs.writeFileSync(path.join(require('os').tmpdir(), 'totembots-start.log'), JSON.stringify({ at: new Date().toISOString(), cfg: cfgPath(), userData: app.getPath('userData'), host: cfg.host, port: cfg.port, argv: process.argv, cwd: process.cwd(), env: process.env.TOTEMBOTS_CONFIG || '' }, null, 1)); } catch {} worldMap = new WorldMap(process.env.TOTEMBOTS_MEMORY || app.getPath('userData')); travel = new Travel(process.env.TOTEMBOTS_MEMORY || app.getPath('userData'), worldMap); travel.memory = memory; passCache = new (require('./passcache').PassCache)(process.env.TOTEMBOTS_MEMORY || app.getPath('userData')); travel.passCache = passCache; Menu.setApplicationMenu(null); createWindow();
   // боты заходят по кнопке «Старт»; сами - только если на стартовом экране отмечено «запускать сразу»
   if (cfg.startOnLaunch) setTimeout(() => { cfg.paused = false; for (const b of cfg.bots.filter((x) => x.pick !== false)) { try { startBot(b.name); } catch (e) { logTo(b.name, 'автозапуск: ' + e.message); } } }, 8000);

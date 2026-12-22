@@ -455,6 +455,9 @@ class GoalFollowCalm extends goals.GoalFollow {
   spotNow() {
     const s = this.spot; if (!s) return null;
     const o = this.entity && this.entity.position, gone = o ? Math.hypot(o.x - s.ox, o.z - s.oz) : 99, far = o ? Math.hypot(o.x - s.x - 0.5, o.z - s.z - 0.5) : 99;
+    // уже прошёл мимо и уходит - не достаивать: уступал 2,5 с и отстал от бегущего на 13 бл. (стенд 22.12)
+    const v = this.entity && this.entity._tbSpd, past = o && v && v.dx !== undefined && speedOf(this.entity) > 1 && gone > 2.5 && far * far > this.rangeSq && v.dx * (o.x - s.x - 0.5) + v.dz * (o.z - s.z - 0.5) > 0;
+    if (past) { this.spot = null; this.renew = true; return null; }
     if (Date.now() > s.until && (gone > 2.5 || far * far > this.calmSq)) { this.spot = null; this.renew = true; return null; }
     return s;
   }
