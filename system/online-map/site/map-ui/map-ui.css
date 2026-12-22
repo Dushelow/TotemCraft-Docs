@@ -35,7 +35,10 @@
 .tc-bar { position: absolute; z-index: 1250; top: 12px; left: 12px; display: flex; flex-direction: column; border: 2px solid #111; border-radius: 6px; background: var(--bg); box-shadow: 0 2px 8px rgba(0,0,0,.4); }
 .tc-bar button, .tc-top button, .tc-x { position: relative; flex: none; display: flex; align-items: center; justify-content: center; width: 46px; height: 46px; padding: 0; border: 0; background: none; color: var(--text); cursor: pointer; }
 .tc-bar button + button { border-top: 1px solid var(--line); }
-.tc-bar button:hover, .tc-top button:hover, .tc-panel .tc-x:hover { background: var(--hover); color: var(--gold); }
+.tc-bar button:hover, .tc-panel .tc-x:hover { background: var(--hover); color: var(--gold); }
+.tc-bar button:first-child { border-radius: 4px 4px 0 0; }
+.tc-bar button:last-child { border-radius: 0 0 4px 4px; }
+.tc-bar button:only-child { border-radius: 4px; }
 .tc-bar button[aria-pressed=true] { background: var(--gold); color: #1b1c1e; }
 .tc-bar :focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
 @media (hover: hover) {
@@ -57,6 +60,7 @@
 .tc-top input::-webkit-search-cancel-button { display: none; }
 .tc-top:focus-within { box-shadow: inset 0 -2px 0 var(--gold); }
 .tc-panel .tc-top button { width: 42px; color: var(--dim); }
+.tc-panel .tc-top button:hover { color: var(--gold); }
 .tc-panel .tc-top button[aria-pressed=true] { color: var(--gold); }
 .tc-body { display: flex; min-height: 0; flex-direction: column; }
 .tc-chips { display: flex; flex-wrap: wrap; gap: 5px; padding: 10px 12px; flex: none; font-size: 13px; }
@@ -139,4 +143,29 @@
 	.tc-coords { display: none; }
 	.leaflet-bottom { bottom: 6px !important; }
 	.tc-open .leaflet-bottom, .tc-open .tc-bar { display: none; }
+}
+
+/* Движение: короткое и только через transform и opacity. Метку двигает Leaflet своим transform, поэтому оживает ячейка внутри неё */
+@keyframes tc-in { from { opacity: 0; transform: translateX(-10px); } }
+@keyframes tc-up { from { opacity: 0; transform: translateY(16px); } }
+@keyframes tc-show { from { opacity: 0; } }
+@keyframes tc-drop { from { opacity: 0; transform: translateY(-8px); } }
+@keyframes tc-hop { 35% { transform: translateY(-9px); } 65% { transform: none; } 82% { transform: translateY(-3px); } }
+@media (prefers-reduced-motion: no-preference) {
+	.tc-panel.is-open { animation: tc-in .2s cubic-bezier(.2,.8,.3,1); }
+	.tc-panel.tc-ghost { animation: none; pointer-events: none; }
+	.tc-card { animation: tc-show .2s; }
+	.tc-ghost .tc-card, .tc-ghost .tc-list { animation: none; }
+	.tc-go.is-new { animation: tc-drop .18s ease-out; }
+	.tc-slot, .tc-label { animation: tc-show .2s; }
+	.tc-pin.is-on .tc-slot { animation: tc-hop .45s ease-out; }
+	.tc-bar button, .tc-panel button, .tc-acts > *, .leaflet-bar a, .tc-row { transition: background-color .15s, color .15s, border-color .15s; }
+	.tc-bar svg, .tc-top svg, .tc-x svg, .tc-row svg { transition: transform .15s; }
+	.tc-bar button:active svg, .tc-top button:active svg, .tc-x:active svg { transform: scale(.8); }
+	.tc-row:hover svg { transform: scale(1.12); }
+	.tc-top [aria-pressed=true] svg { transform: rotate(45deg); }
+	.tc-panel .tc-acts .tc-main:active, .tc-panel .tc-send .tc-main:active, .tc-panel .tc-go .tc-main:active { transform: translateY(1px); }
+}
+@media (prefers-reduced-motion: no-preference) and (max-width: 700px) {
+	.tc-panel.is-open { animation-name: tc-up; }
 }

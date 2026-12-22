@@ -60,12 +60,22 @@
 	var bSearch = glyph('', 'search', 'Поиск мест', function () { if (listOpen && panel.classList.contains('is-list')) closeList(); else openList(true); });
 	var bAdd = glyph('', 'add', 'Добавить своё место', function () { if (form) closeCard(); else showForm(); });
 	bar.appendChild(bSearch); if (!EMBED) bar.appendChild(bAdd);
-	var bCoords = glyph('', 'aim', 'Перейти по координатам', function () { byCoords = !byCoords; showList(); if (byCoords) body.querySelector('.tc-go input').focus(); });
+	var bCoords = glyph('', 'aim', 'Перейти по координатам', function () { byCoords = !byCoords; showList(); if (byCoords) { body.firstChild.classList.add('is-new'); body.querySelector('.tc-go input').focus(); } });
 	top.appendChild(input); top.appendChild(bCoords);
 	top.appendChild(glyph('', 'close', 'Закрыть поиск', closeList));
 	panel.appendChild(top); panel.appendChild(body); document.body.appendChild(panel); document.body.appendChild(bar);
 	[panel, bar].forEach(function (n) { L.DomEvent.disableClickPropagation(n); L.DomEvent.disableScrollPropagation(n); });
 
+	/* Закрытие: содержимое меняется сразу, поэтому гаснет снимок панели, а не она сама */
+	var calm = window.matchMedia('(prefers-reduced-motion: reduce)'), ghost = null;
+	function fade() {
+		if (ghost || calm.matches || !panel.animate || !panel.classList.contains('is-open')) return;
+		var from = panel.querySelector('.tc-card, .tc-list'), g = ghost = panel.cloneNode(true), at = from ? from.scrollTop : 0;
+		g.classList.add('tc-ghost'); g.setAttribute('aria-hidden', 'true'); g.inert = true; document.body.appendChild(g);
+		if (at) g.querySelector('.tc-card, .tc-list').scrollTop = at;
+		g.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: narrow.matches ? 'translateY(16px)' : 'translateX(-10px)' }], { duration: 140, easing: 'ease-in', fill: 'forwards' });
+		setTimeout(function () { g.remove(); ghost = null; }, 140);
+	}
 	function open(yes) { panel.classList.toggle('is-open', yes); document.body.classList.toggle('tc-open', yes); marks(); }
 	function marks() {
 		var on = panel.classList.contains('is-open');
@@ -77,9 +87,9 @@
 		listOpen = true; showList(); open(true); layout();
 		if (focus && !narrow.matches) input.focus();
 	}
-	function closeList() { listOpen = false; input.value = ''; filter = ''; byCoords = false; showList(); open(false); layout(); }
+	function closeList() { fade(); listOpen = false; input.value = ''; filter = ''; byCoords = false; showList(); open(false); layout(); }
 	/* Один крестик закрывает всё. Поиск рядом, на кнопке с лупой */
-	function closeCard() { clearExtras(); closeList(); say(viewHash()); }
+	function closeCard() { fade(); clearExtras(); closeList(); say(viewHash()); }
 	function head(title, art) {
 		var h = el('div', 'tc-card-head'); if (art) h.innerHTML = icon(art, 40);
 		h.appendChild(el('h2', '', title)); h.appendChild(glyph('tc-x', 'close', 'Закрыть', closeCard)); return h;
