@@ -1025,6 +1025,9 @@ function install(mv, bot) {
     // прыжок через яму: модуль пути перед ямой стоит без клавиш - разбег и толчок делает тело (тем же правилом,
     // что проверяла физика при поиске пути)
     const safe = (name, fn) => () => { try { fn(); } catch (e) { if (bot._tb && bot._tb.fault) bot._tb.fault(name, e); } };
+    // цель снята - и путь забыт. Наши тики вели тело по старому пути и без цели: «вниз» каждый такт отпускал прыжок, пока
+    // навык лестницы прыгал вбок, и бот съезжал в шахту (выход из секретной комнаты, стенд 23.12)
+    bot.on('physicsTick', safe('nav-старый-путь', () => { if (bot._navPath && bot.pathfinder && bot.pathfinder.goal === null) bot._navPath = null; }));
     bot.on('physicsTick', safe('nav-прыжок', () => {
       const path = bot._navPath, m = path && path[0];
       if (!m || !m.leap || !bot.entity || !bot.pathfinder.isMoving()) return;

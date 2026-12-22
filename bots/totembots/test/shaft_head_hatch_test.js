@@ -26,5 +26,17 @@ for (const low of [true, false]) for (const head of [true, false]) {
   const ok = !!down && (low || down.includes(68)); if (!ok) bad++;
   console.log(`${ok ? 'да ' : 'НЕТ'} нижний ${low ? 'открыт' : 'закрыт'}, у головы ${head ? 'открыт' : 'закрыт'}: ${down ? 'вниз, люки на пути ' + (down.join(' ') || 'нет') : 'пути вниз нет'}`);
 }
+// цель снята, а старый путь ведёт вниз: прыжок навыка лестницы не гасить (стенд 23.12)
+{
+  n++;
+  const { EventEmitter } = require('events'), bot = new EventEmitter(), ctl = {};
+  const ladder = (v) => { const b = Block.fromProperties('ladder', { facing: 'west', waterlogged: false }, 0); b.position = v.floored(); return b; };
+  Object.assign(bot, { registry, version: '1.21.4', entities: {}, game: { minY: -64, height: 384 }, inventory: { items: () => [], slots: [] }, blockAt: ladder, setControlState: (k, v) => { ctl[k] = v; }, getControlState: (k) => !!ctl[k], look() {}, lookAt: async () => {},
+    entity: { position: new Vec3(209.5, 67.5, -578.5), velocity: new Vec3(0, 0, 0), onGround: false, height: 1.8 }, pathfinder: { goal: null, isMoving: () => false } });
+  const mv = new Movements(bot, registry); install(mv, bot);
+  bot._navPath = [{ x: 209, y: 50, z: -579 }]; ctl.jump = true; ctl.forward = true; bot.emit('physicsTick');
+  const ok = ctl.jump && ctl.forward; if (!ok) bad++;
+  console.log(`${ok ? 'да ' : 'НЕТ'} старый путь без цели не отпускает «вперёд» и «прыжок»`);
+}
 console.log(`--- лаз с двумя люками: ${n - bad} из ${n}`);
 process.exit(bad ? 1 : 0);

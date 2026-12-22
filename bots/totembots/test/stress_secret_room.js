@@ -77,10 +77,16 @@ let tb_;
     // (216 70 -580 - трава), и бот оказывался не там (испытание входа 06.12)
     { const st = (y) => { const f = B.bot.blockAt(new Vec3(sx, y - 1, sz)), a = B.bot.blockAt(new Vec3(sx, y, sz)), h = B.bot.blockAt(new Vec3(sx, y + 1, sz)); return f && f.boundingBox === 'block' && a && a.boundingBox === 'empty' && h && h.boundingBox === 'empty'; };
       const ys = [0, 1, -1, 2, -2, 3].map((d) => sy + d).find(st); if (ys !== undefined) sy = ys; }
+    // своё дело после прошлого захода (бродил по комнате) снять: бот после переноса шёл дальше и начинал заход в 11 бл. от старта
+    // (стенд 23.12, SEED=202). И перед самым началом сверить место
+    const calm = () => { try { tb.cancel(); tb.mode = 'hold'; B.bot.pathfinder.setGoal(null); } catch {} };
+    calm();
     for (let i = 0; i < 15; i++) { rcon(`execute in minecraft:overworld run tp TbAlex ${sx + 0.5} ${sy} ${sz + 0.5}`); await sleep(800); const p = B.bot.entity.position; if (Math.abs(p.x - sx - 0.5) < 1 && Math.abs(p.z - sz - 0.5) < 1 && Math.abs(p.y - sy) < 1) break; }
     await sleep(1500);
     // голод: сытость тратится первой (до 20), потом еда; 255 - около 5 с на всё. Еда 6 и ниже - бегать нельзя
     if (P.hungry) { await sleep(2200); rcon('effect give TbAlex minecraft:hunger 5 255 true'); for (let i = 0; i < 40 && B.bot.food > 6; i++) await sleep(250); rcon('effect clear TbAlex minecraft:hunger'); }
+    { const far = () => { const q = B.bot.entity.position; return Math.hypot(q.x - sx - 0.5, q.z - sz - 0.5) > 3; };
+      for (let i = 0; i < 5 && far(); i++) { calm(); rcon(`execute in minecraft:overworld run tp TbAlex ${sx + 0.5} ${sy} ${sz + 0.5}`); await sleep(700); } }
     const food = B.bot.food;
     tb._steps = [];   // след прошлого захода не в счёт
     LOG.length = 0; t0 = Date.now();
