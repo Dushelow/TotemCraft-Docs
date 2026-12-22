@@ -18,7 +18,7 @@ function world() {
   return { set, at };
 }
 
-async function run(name, start, { goal, lag = 0, closeHatch = false } = {}) {
+async function run(name, start, { goal, lag = 0, closeHatch = false, down = false, hatches = null } = {}) {
   n++;
   const W = world(), ctl = { forward: false, back: false, left: false, right: false, jump: false, sprint: false, sneak: false };
   const e = { position: new Vec3(...start), velocity: new Vec3(0, 0, 0), onGround: false, isInWater: false, isInLava: false, isInWeb: false, isCollidedHorizontally: false, isCollidedVertically: false, elytraFlying: false, yaw: 0, pitch: 0, height: 1.8, attributes: {}, effects: [] };
@@ -27,7 +27,7 @@ async function run(name, start, { goal, lag = 0, closeHatch = false } = {}) {
     blockAt: W.at, setControlState: (k, v) => { ctl[k] = v; }, getControlState: (k) => ctl[k], canSeeBlock: () => true,
     lookAt: async (t) => { const d = t.minus(e.position.offset(0, 1.62, 0)); e.yaw = Math.atan2(-d.x, -d.z); e.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z)); },
     findBlocks: ({ matching, maxDistance: r, count = 1 }) => { const out = [], c = e.position.floored(); for (let dx = -r; dx <= r; dx++) for (let dy = -r; dy <= r; dy++) for (let dz = -r; dz <= r; dz++) { const q = c.offset(dx, dy, dz); if (q.distanceTo(c) <= r && matching(W.at(q))) out.push(q); } return out.sort((a, b) => a.distanceTo(c) - b.distanceTo(c)).slice(0, count); },
-    activateBlock: async (b) => { if (/_button$/.test(b.name)) { press++; if (openAt < 0) openAt = T + 6; } },
+    activateBlock: async (b) => { if (/_trapdoor$/.test(b.name)) { const q = b.position, p = { ...b.getProperties() }; p.open = !(String(p.open) === 'true'); W.set(q.x, q.y, q.z, b.name, p); } if (/_button$/.test(b.name)) { press++; if (openAt < 0) openAt = T + 6; } },
     pathfinder: { goal: null, setGoal() {}, movements: {} } };
   const ph = Physics(reg, { getBlock: W.at }), st = { yaw: 0 };
   const tick = () => {
@@ -49,6 +49,14 @@ async function run(name, start, { goal, lag = 0, closeHatch = false } = {}) {
   let next = Date.now(); const timer = setInterval(() => { while (Date.now() - next >= 50) { next += 50; tick(); } }, 10);
   const lagT = lag ? setInterval(() => { const s = Date.now(); while (Date.now() - s < lag); }, 700) : null;
   let m = '', g = '';
+  if (hatches) for (const [y, o] of [[68, hatches[0]], [70, hatches[1]]]) W.set(209, y, Z, 'spruce_trapdoor', { half: y === 68 ? 'top' : 'bottom', facing: 'east', open: o, powered: false, waterlogged: false });
+  if (down) {   // спуск по лестнице от верха шахты: люк под ногами открыть и уехать вниз
+    try { m = await tb.climbLadder({ dir: 'down', toward: { x: 204, z: Z } }, 1); } catch (er) { m = 'ошибка: ' + (er && er.stack || er); }
+    clearInterval(timer); if (lagT) clearInterval(lagT);
+    const ok = e.position.y < 52 && /^спустился/.test(m); if (!ok) bad++;
+    console.log(`${ok ? 'да ' : 'НЕТ'} ${name}: стою ${e.position.x.toFixed(2)} ${e.position.y.toFixed(2)}; ${m}`);
+    return;
+  }
   try { m = await tb.useMechanism(goal || { x: 210, y: 71, z: Z }, 1); g = await tb.intoOpening(1, goal); } catch (er) { m = 'ошибка: ' + (er && er.stack || er); }
   await sleep(100); clearInterval(timer); if (lagT) clearInterval(lagT);
   const out = e.position.x > 212.2 && !late, ok = out && press === 1;
@@ -58,6 +66,9 @@ async function run(name, start, { goal, lag = 0, closeHatch = false } = {}) {
 
 (async () => {
   const up = { x: 204, y: 81, z: -581 };   // площадка над комнатой: путь туда только через стену, которая от неё в другую сторону
+  // стенд 23.12: стоял на кромке лестницы над открытым люком и у края столба на закрытом - и не спускался
+  for (const h of [[true, false], [false, false], [true, true], [false, true]]) await run(`спуск с пола у шахты, люки снизу ${h[0] ? 'открыт' : 'закрыт'}, у головы ${h[1] ? 'открыт' : 'закрыт'}`, [210.3, 69, -578.5], { down: true, hatches: h });
+  for (const x0 of [209.5, 209.62, 210.3]) for (const lag of [0, 350]) await run(`спуск с x ${x0}${lag ? ', замирания' : ''}`, [x0, x0 > 210 ? 69 : 68.2, -578.5], { down: true, lag });
   for (const f of [
     () => run('висит на лестнице под проходом', [210.5, 70.2, -578.5]),
     () => run('стоит на полу у кнопки', [210.5, 69, -578.5]),

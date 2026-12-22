@@ -28,11 +28,26 @@ function nextPoint(tb) {
     // по горизонтали: на поверхности бот всегда выше точки пути, и с высотой он «не доплывал» и кружил вокруг неё
     if (Math.hypot(q.x - p.x, q.z - p.z) > 0.6) {
       // точка впереди на 3 шага: туда смотреть и по ней решать, плыть ли рывком (плавнее и без рыскания)
-      const f = path[Math.min(path.length - 1, i + 3)];
+      // но только если туда можно плыть напрямую: в канале с поворотом курс на третью точку упирался в угол, и бот стоял
+      // в воде 7-20 с (вход в секретную комнату, стенд 23.12)
+      let k = Math.min(path.length - 1, i + 3); while (k > i && !clearLine(tb.bot, p, path[k])) k--;
+      const f = path[k];
       return { ...q, i, ahead: { x: Math.floor(f.x) + 0.5, y: f.y, z: Math.floor(f.z) + 0.5 }, last: path[path.length - 1] };
     }
   }
   return null;
+}
+
+/** Тело (0,6 в ширину) проплывёт по прямой до точки, не задев твёрдого на уровне ног и на блок выше. */
+function clearLine(b, p, n) {
+  const V = p.constructor, tx = Math.floor(n.x) + 0.5, tz = Math.floor(n.z) + 0.5, s = Math.ceil(Math.hypot(tx - p.x, tz - p.z) / 0.25);
+  for (let i = 1; i <= s; i++) {
+    const x = p.x + (tx - p.x) * i / s, z = p.z + (tz - p.z) * i / s;
+    for (const [ox, oz] of [[-0.29, -0.29], [0.29, -0.29], [-0.29, 0.29], [0.29, 0.29]]) for (const y of [p.y + 0.1, p.y + 0.7]) {
+      const k = b.blockAt(new V(Math.floor(x + ox), Math.floor(y), Math.floor(z + oz))); if (k && k.boundingBox === 'block') return false;
+    }
+  }
+  return true;
 }
 
 /** Каждый тик физики. Возвращает true, если управлял сам (тогда старая логика воды не нужна). */

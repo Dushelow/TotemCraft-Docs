@@ -892,7 +892,11 @@ function install(mv, bot) {
     // шагнуть на люк и спуститься (23.11: лаз сбоку от места, люки на разной высоте - бот стоял, «пути нет»)
     for (const [ax, az] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
     const x = node.x + ax, z = node.z + az;
-    if ((ax || az) && (!passable(cell(x, y + 1, z)) || (!passable(cell(x, y, z)) && !(isHatch(cell(x, y, z)) && cell(x, y, z).b.getProperties().half === 'bottom')))) continue;
+    // люк на уровне головы закрыт, а нижний открыт (секретная комната, стенд 23.12: бот стоял у шахты, «пути нет») - открыть
+    // и его, если поднятая створка не встанет между ботом и шахтой
+    const hd = cell(x, y + 1, z), hx0 = Math.min(node.x, x) + 0.5 - HALF, hx1 = Math.max(node.x, x) + 0.5 + HALF, hz0 = Math.min(node.z, z) + 0.5 - HALF, hz1 = Math.max(node.z, z) + 0.5 + HALF;
+    const headHatch = (ax || az) && isHatch(hd) && !openHatch(hd) && !flipped(hd).some((q) => q.x0 < hx1 - EPS && q.x1 > hx0 + EPS && q.z0 < hz1 - EPS && q.z1 > hz0 + EPS);
+    if ((ax || az) && (!(passable(hd) || headHatch) || (!passable(cell(x, y, z)) && !(isHatch(cell(x, y, z)) && cell(x, y, z).b.getProperties().half === 'bottom')))) continue;
     const own = cell(x, y, z), ownHatch = isHatch(own) && own.b.getProperties().half === 'bottom';
     const ty = ownHatch ? y : y - 1, t = ownHatch ? own : cell(x, y - 1, z);
     // шаг вбок в свой уровень: поднятая створка не должна встать между ботом и люком (fuzz_nav, крыша 102, 22.12)
@@ -917,7 +921,7 @@ function install(mv, bot) {
       // стену амбара из люков (house_test, 06.12)
       if (land !== null && land < y && (ladder || y - land <= 3) && landOk(land) && passable(cell(x, land + 1, z))) {
         const m = new Move(x, land, z, node.remainingBlocks, 6 + (y - land) * 0.3, [], []);   // через люк - дороже лестниц и лиан: люки не теребить без нужды (23.11)
-        m.opens = [{ x, y: ty, z, want: true }]; m.feet = land; m.cell = [x, z]; m.hatch = 'down';
+        m.opens = [...(headHatch ? [{ x, y: y + 1, z, want: true }] : []), { x, y: ty, z, want: true }]; m.feet = land; m.cell = [x, z]; m.hatch = 'down';
         out.push(m);
       }
     }

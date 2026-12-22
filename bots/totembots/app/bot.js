@@ -1698,8 +1698,22 @@ class TotemBot extends EventEmitter {
           }
         } else {
           ctl('jump', false);
-          if (await hatchOpen(fy - 1) || await hatchOpen(fy)) opened++;
-          if (b.entity.onGround && !CL.test((b.blockAt(new Vec3(x, fy - 1, z)) || {}).name || '') && Date.now() - t0 > 1500 && Math.abs(p.y - lastY) < 0.05) return `спустился по лестнице до ${fy}${opened ? `, открыл люков: ${opened}` : ''}`;
+          if (await hatchOpen(fy - 1) || await hatchOpen(fy) || ((Math.floor(p.x) !== x || Math.floor(p.z) !== z) && await hatchOpen(fy + 1))) opened++;   // рядом со столбом - и люк на уровне головы
+          // стою на верхней кромке самой лестницы (она выступает от стены на 0,19 и держит, как полка): отойти от стены на
+          // ладонь, и тело соскользнёт в столб (вход в секретную комнату, стенд 23.12: 5 с стоял на 68,0 над открытым люком)
+          const rim = b.entity.onGround && Math.floor(p.x) === x && Math.floor(p.z) === z ? b.blockAt(new Vec3(x, fy - 1, z)) : null;
+          if (rim && rim.name === 'ladder') {
+            const A = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] }[rim.getProperties().facing];
+            if (A) {
+              await b.lookAt(new Vec3(p.x + A[0] * 2, p.y + 1.6, p.z + A[1] * 2), true);
+              ctl('sneak', false); ctl('forward', true);
+              for (const t2 = Date.now(); Date.now() - t2 < 600 && b.entity.onGround && (b.entity.position.x - x - 0.5) * A[0] + (b.entity.position.z - z - 0.5) * A[1] < 0.1;) await sleep(25);
+              ctl('forward', false); this._ladFix = false; continue;
+            }
+          }
+          // «спустился» - только стоя в самом столбе: у края, на полу рядом с люком, это ещё не спуск. Бот открыл люк, при
+          // замирании 1,5 с прошли, доложил «спустился», стоя на месте, и сдался (вход в секретную комнату, стенд 23.12)
+          if (Math.floor(p.x) === x && Math.floor(p.z) === z && b.entity.onGround && !CL.test((b.blockAt(new Vec3(x, fy - 1, z)) || {}).name || '') && Date.now() - t0 > 1500) return `спустился по лестнице до ${fy}${opened ? `, открыл люков: ${opened}` : ''}`;
         }
         // продвижение - только новая высота: прыжки на месте под люком (68,5 -> 69,25 -> 68,5) тоже меняют высоту, и выход
         // вбок не пробовался минуту (стенд 05.12, секретная комната)
@@ -1711,6 +1725,9 @@ class TotemBot extends EventEmitter {
         else if (up && (Date.now() - still > 700 || (a.stopY !== undefined && fy >= Math.floor(a.stopY))) && !this._sideTried) {   // наверху не ждать: 0,7 с без подъёма - выход вбок
           // вверх не лезется (люк, потолок) - выход сбоку, как игрок: с последней ступеньки прыгнуть на блок рядом
           // (23.11: поднялся до 68 и дёргался под люком, а выход был сбоку)
+          // голова упёрлась в закрытый люк столба - сначала открыть его и лезть дальше. Раньше бот 6 с прыгал вбок под ним, а
+          // при замираниях так и не вылез (секретная комната, стенд 22.12)
+          if (a.stopY === undefined || fy < Math.floor(a.stopY)) if (await hatchOpen(fy + 1)) { opened++; still = Date.now(); continue; }
           this._sideTried = true; this._sideAtY = fy;
           // прыжок вбок на блок выше: голова поднимется до fy+2,8. Закрытый люк в столбе на fy+2 (нижняя половина) - прыжок
           // упрётся в него, и ни «вперёд», ни «вбок» не выходят (испытание выхода 06.12: нижний люк открыт, верхний закрыт,
@@ -2024,6 +2041,18 @@ class TotemBot extends EventEmitter {
     } catch (e) { this.log('копия места не сохранилась: ' + e.message); }
   }
 
+  /** Прошёл стену, а за ней поток: пока бот думал о пути, вода сносила его на плиту у входа, стена открывалась, и его
+   *  затягивало обратно внутрь (стенд 22.12). Сразу отойти на ближайшее сухое место по эту сторону. */
+  async leaveOpening(c, dir, tok) {
+    const b = this.bot, L = Math.hypot(dir.x, dir.z) || 1, side = (x, z) => ((x - c.x) * dir.x + (z - c.z) * dir.z) / L, me = b.entity.position;
+    if (!b.entity.isInWater || side(me.x - 0.5, me.z - 0.5) < 0.6) return;
+    const dry = (n) => !/water|_pressure_plate$/.test((b.blockAt(new Vec3(n.x, n.y, n.z)) || {}).name || '') && side(n.x, n.z) > 0.6;
+    const goal = { isEnd: (n) => dry(n), heuristic: () => 0, hasChanged: () => false, isValid: () => true };
+    const r = this.pathNow(goal, 200); if (r.status !== 'success' || !r.path.length || r.path.length > 10 || r.path.some((n) => side(n.x, n.z) < 0.6)) return;
+    const e = r.path[r.path.length - 1];
+    try { await this.goto(new goals.GoalBlock(e.x, e.y, e.z), tok, 6000); } catch (er) { if (this.isCancel(er)) throw er; }
+  }
+
   /** Счёт нажатий для испытаний и журнала: второй раз та же кнопка - значит, с первого не успел. */
   pressed(p, name) { const L = (this._pressLog = this._pressLog || []); L.push({ key: p.toString(), name, at: Date.now() }); if (L.length > 60) L.shift(); }
 
@@ -2145,9 +2174,9 @@ class TotemBot extends EventEmitter {
     // цель выше, а лестница здесь кончилась - годится любой проход: из секретной комнаты к площадке 204 81 путь только через
     // стену, которая от неё в другую сторону; бот открывал её, отказывался идти и жал снова (стенд 22.12, 4 нажатия)
     if (gd && !W && !(goal.y > me.y + 1.5) && (gd.x * dir.x + gd.z * dir.z) / L < -1) { this._mechOpened = null; return idle(); }
-    const far = c.offset(Math.round(dir.x / L * 2), 0, Math.round(dir.z / L * 2));
+    const deep = W && W.n ? W.n : 2, far = c.offset(Math.round(dir.x / L * deep), 0, Math.round(dir.z / L * deep));
     this._mechOpened = null;
-    this._passed = { at: Date.now(), keys: new Set(O.cells.map((v) => v.x + ',' + v.y + ',' + v.z)) };   // назад через них не планировать - закроются
+    this._passed = { at: Date.now(), tok, c, dir: { x: Math.sign(dir.x), z: Math.sign(dir.z) }, keys: new Set(O.cells.map((v) => v.x + ',' + v.y + ',' + v.z)) };   // назад через них не планировать - закроются
     // цель глубоко внизу, а проём ниже ног - люк вниз (склад-секретка 242 -576, 08.12): по клеткам к проёму, в нём - дальше
     // к цели бегом, упираясь (в воде спринт кладёт тело плыть, рост 0,6 - щель в блок проходит), открылся проём с пустотой
     // под ним - в него и вниз. Прыжок в воде здесь всплывал и не пускал в щель
@@ -2161,6 +2190,11 @@ class TotemBot extends EventEmitter {
     // через только что открытый проход с затёкшей водой не строился (23.11 стенд, копия лаза владельца)
     const ctl = (k, v) => { try { b.setControlState(k, v); } catch {} };
     const t1 = Date.now(); this._closedSaid = false;
+    const lowAt = (q) => { const up = b.blockAt(new Vec3(Math.floor(q.x), c.y + 2, Math.floor(q.z))); return !up || up.boundingBox === 'block'; };
+    // под потолком в два блока держаться у пола (как игрок с приседом в воде): тело в позе пловца всплывает на 0,2, а для сервера
+    // бот стоит в рост, голова в потолке - и он возвращает его назад каждый такт (вход, стенд 23.12)
+    const sink = () => { const e = b.entity; if (e && e.isInWater && e.position.y > c.y + 0.02 && e.position.y < c.y + 0.6 && lowAt(e.position)) e.velocity.y = Math.min(e.velocity.y, -0.1); };
+    if (b.on) b.on('physicsTick', sink);
     try {
       while (Date.now() - t1 < 3000) {
         this.check(tok);
@@ -2174,17 +2208,18 @@ class TotemBot extends EventEmitter {
         // в воде прыжок только если над проёмом есть место: под потолком в два блока он поднимал ноги на 0,2, голова на
         // сервере входила в потолок, и сервер каждый такт возвращал назад - бот стоял в проёме, пока тот не закроется
         // (стенд 22.12: я у 211.06 71.20, скорость 0)
-        const up = b.blockAt(new Vec3(Math.floor(q.x), c.y + 2, Math.floor(q.z))), low = !up || up.boundingBox === 'block';
+        const low = lowAt(q);
         ctl('jump', q.y < c.y - 0.2 || (b.entity.isInWater && (!low || q.y < c.y - 0.02)));
         if (process.env.TB_DEBUG_BACK && true) this.log(`в проём: ${Date.now() - O.at} мс ${q.x.toFixed(2)} ${q.y.toFixed(2)} v${b.entity.velocity.x.toFixed(3)},${b.entity.velocity.y.toFixed(3)} земля ${b.entity.onGround} упор ${b.entity.isCollidedHorizontally} ${(b.blockAt(q) || {}).name}`);
         await sleep(50);
       }
-    } finally { ctl('forward', false); ctl('sprint', false); ctl('jump', false); }
+    } finally { if (b.removeListener) b.removeListener('physicsTick', sink); ctl('forward', false); ctl('sprint', false); ctl('jump', false); }
     // не успел (проход закрылся перед носом) - та же кнопка снова, уже отсюда: теперь я у самого прохода, а кнопка
     // работает (не вычёркивать её на минуту как «не помогла»). До пути к дальней клетке: поиск пути сам жмёт механизмы
     // и без этого шёл к плите за стеной (стенд 05.12)
     { const q = b.entity.position; if (Math.floor(q.x) !== far.x || Math.floor(q.z) !== far.z) if ((c.x - q.x) * (dir.x / L) + (c.z - q.z) * (dir.z / L) > -0.6 && O.key && this._mechTried) { this._mechTried.set.delete(O.key); this._mechAt = 0; } }
     if (Math.floor(b.entity.position.x) !== far.x || Math.floor(b.entity.position.z) !== far.z) { try { await this.goto(new goals.GoalNear(far.x, far.y, far.z, 1), tok, 8000); } catch (e) { if (this.isCancel(e)) throw e; } }
+    if (deep > 1) await this.leaveOpening(c, dir, tok);
     const q = b.entity.position;
     return `прошёл в открывшийся проход у ${c.x} ${c.y} ${c.z} (стою ${Math.floor(q.x)} ${Math.floor(q.y)} ${Math.floor(q.z)})`;
   }
@@ -2556,7 +2591,15 @@ class TotemBot extends EventEmitter {
     clearTimeout(this._dashT); this._dashT = setTimeout(() => { try { mv.allowSprinting = was; } catch {} }, 6000);
   }
 
+  /** Одно дело с механизмом за раз: пока бот шёл к плите, сторож «застрял» запускал второе, они тянули тело в разные стороны и
+   *  жали плиту 4 раза (вход, стенд 23.12). */
   async useMechanism(goal, tok) {
+    if (this._mechRun && this._mechRun.tok === tok && Date.now() - this._mechRun.at < 45000) return '';
+    const run = this._mechRun = { tok, at: Date.now() };
+    try { return await this.useMechanismRun(goal, tok); } finally { if (this._mechRun === run) this._mechRun = null; }
+  }
+
+  async useMechanismRun(goal, tok) {
     const b = this.bot, me = b.entity.position;
     // только что сработал механизм - проход открыт: не бежать к другому, а идти (23.11 стенд: после кнопки ушёл к плите в канале)
     const dbg = (w) => { if (process.env.TB_DEBUG_BACK) this.log('механизм: не жму - ' + w); return ''; };
@@ -2603,11 +2646,14 @@ class TotemBot extends EventEmitter {
     const farSet = (k, from) => far.set(k, { at: Date.now(), from: (from || b.entity.position).clone() });
     const eye = me.offset(0, 1.62, 0);
     const reach = (q) => (/_pressure_plate$/.test((b.blockAt(q) || {}).name || '') || eye.distanceTo(q.offset(0.5, 0.5, 0.5)) > 4.3 ? 0 : 1);
+    // только что в этом же деле прошёл эту стену - механизм у неё ведёт обратно, не трогать (стенд 22.12: вышел наружу, нажал
+    // плиту у входа и вернулся внутрь)
+    const PA = this._passed, back = (p) => !!PA && !!PA.dir && PA.tok === tok && Date.now() - PA.at < 90000 && p.distanceTo(PA.c) < 5 && (me.x - PA.c.x - 0.5) * PA.dir.x + (me.z - PA.c.z - 0.5) * PA.dir.z > 0.5;
     const cands = b.findBlocks({ matching: (bl) => CTRL.test(bl.name), maxDistance: 10, count: 40 })
-      .filter((p) => !tried.set.has(p.toString()) && !farFrom(p.toString()) && near(p) && !(/_button$/.test((b.blockAt(p) || {}).name || '') && this.opensBehind(p, goal)) && (p.distanceTo(gp) < 12 || p.distanceTo(me) < 10))
+      .filter((p) => !back(p) && !tried.set.has(p.toString()) && !farFrom(p.toString()) && near(p) && !(/_button$/.test((b.blockAt(p) || {}).name || '') && this.opensBehind(p, goal)) && (p.distanceTo(gp) < 12 || p.distanceTo(me) < 10))
       .sort((u, v) => reach(v) - reach(u) || (u.distanceTo(me) + u.distanceTo(gp) * 0.5) - (v.distanceTo(me) + v.distanceTo(gp) * 0.5));
     // сначала - то, что недавно нажимал хозяин (скрытая дверь: механизм может быть далеко от поршней)
-    const own = (this._ownerMech || []).filter((x) => !tried.set.has(x.k) && x.p.distanceTo(me) < 32).sort((u, v) => u.p.distanceTo(me) - v.p.distanceTo(me)).map((x) => x.p);
+    const own = (this._ownerMech || []).filter((x) => !back(x.p) && !tried.set.has(x.k) && x.p.distanceTo(me) < 32).sort((u, v) => u.p.distanceTo(me) - v.p.distanceTo(me)).map((x) => x.p);
     // до чего не достаю рукой - только то, что вижу (до 10 бл.), или к чему есть путь: снаружи выбирал кнопку внутри, за
     // стеной, и шёл к ней впустую (испытание входа 06.12). Поиск пути через течение за 0,3 с не додумывался - и плиту в
     // канале, которую видно с берега, отбрасывал; как игрок: видно - можно дойти или доплыть
@@ -2633,6 +2679,9 @@ class TotemBot extends EventEmitter {
     if (process.env.TB_DEBUG_BACK) this.log(`механизм: выбран ${b.blockAt(p).name} у ${p.x} ${p.y} ${p.z}; кандидаты ${cands.map((q) => b.blockAt(q).name.replace(/_.*/, '') + ' ' + q + ' r' + reach(q)).join(', ')}; хозяина ${own.length}; не помогли ${[...tried.set].join(' ')}`);
     const bl = b.blockAt(p);
     if (/_pressure_plate$/.test(bl.name)) {
+      // стена на поршнях вплотную к плите: встал - ждать, пока откроется, и сразу в неё, сторона известна
+      const gate = Object.entries(PUSH).filter(([, v]) => !v[1]).map(([, v]) => ({ x: p.x + v[0], y: p.y, z: p.z + v[2], dx: v[0], dz: v[2], n: 1 }))
+        .find((w) => this.pistonWall(w.x, w.y, w.z) && this.pistonWall(w.x, w.y + 1, w.z) && !(goal && goal.x !== undefined && goal.z !== undefined && (goal.x - w.x) * w.dx + (goal.z - w.z) * w.dz < -1));
       // плита: встать на неё (в воде - доплыть), постоять, пока откроется
       // плита в воде (канал, течение): как игрок - встать по дну рядом с ней на её уровне и идти вперёд шагом, без
       // прыжков (прыжок в воде = всплыть, течение сносит; 23.11 владелец: «медленно иду вперёд или ныряю»)
@@ -2690,6 +2739,11 @@ class TotemBot extends EventEmitter {
       { const k = p.toString(); tried.plates = tried.plates || new Map(); const c = (tried.plates.get(k) || 0) + 1; tried.plates.set(k, c); if (c >= 2) tried.set.add(k); }
       this.pressed(p, bl.name);
       await sleep(300);   // поршням - полсекунды; дольше стоять нельзя: проход закрывается быстро (23.11)
+      if (gate) {
+        const open = () => [0, 1].every((d) => { const k = b.blockAt(new Vec3(gate.x, gate.y + d, gate.z)); return k && k.boundingBox === 'empty'; });
+        for (const t0 = Date.now(); Date.now() - t0 < 1500 && !open();) await sleep(50);
+        if (open()) { this._mechOpened = { at: Date.now(), cells: [new Vec3(gate.x, gate.y, gate.z), new Vec3(gate.x, gate.y + 1, gate.z)], key: p.toString(), snap: [], lean: gate }; this.log(`плита открыла стену ${gate.x} ${gate.y} ${gate.z} - вхожу`); }
+      }
       this.dashAfterMech();
       return `встал на ${bl.name} у ${p.x} ${p.y} ${p.z}`;
     }
