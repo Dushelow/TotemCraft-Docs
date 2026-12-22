@@ -502,7 +502,10 @@ def validate_nick_authme(nick, lang=i18n.DEFAULT):
     if len(nick) > 16:
         return False, i18n.text(lang, 'nick_long', n=len(nick))
     if not re.fullmatch(r'[A-Za-z0-9_]+', nick):
-        invalid = set(re.sub(r'[A-Za-z0-9_]', '', nick))
+        fixed = re.sub(r'\s+', '_', nick)  # Floodgate тоже меняет пробел в нике Bedrock на «_»
+        if re.fullmatch(r'[A-Za-z0-9_]+', fixed):
+            return False, i18n.text(lang, 'nick_space', fixed=fixed)
+        invalid = dict.fromkeys(re.sub(r'[A-Za-z0-9_\s]', '', nick))  # по порядку, без повторов
         return False, i18n.text(lang, 'nick_chars', chars=' '.join(invalid))
     return True, ''
 
@@ -882,15 +885,100 @@ def notify_new_ticket(user, text_msg, tid, nick=''):
     audit(uid, 'ticket_opened', uid, nick, text_msg)
     notify_staff('messages', notify, reply_markup=markup, kind='ticket', ref=uid)
 
-def notify_ticket_followup(user, text_msg, tid):
-    """Игрок дописал в открытое обращение, а диалога нет (никто не отвечал или админ отошёл)."""
-    notify = format_admin_notify(user, text_msg, extra="↩️ Дописал в открытое обращение", ticket_id=tid)
+def notify_ticket_followup(user, text_msg, tid, reopened=False):
+    """Игрок дописал в обращение, а диалога нет (никто не отвечал, админ отошёл или обращение уже закрыли)."""
+    extra = "↩️ Ответил после закрытия, обращение открыто снова" if reopened else "↩️ Дописал в открытое обращение"
+    notify = format_admin_notify(user, text_msg, extra=extra, ticket_id=tid)
     B = types.InlineKeyboardButton
     markup = types.InlineKeyboardMarkup()
     markup.row(B("💬 Ответить", callback_data=f"reply_{user.id}"), B("📜 Переписка", callback_data=f"hist_{user.id}"))
     markup.row(B("🔒 Закрыть без ответа", callback_data=f"askclose_{user.id}"),
                B("🏠 Меню", callback_data="admin_back"))
     notify_staff('messages', notify, reply_markup=markup, kind='ticket', ref=user.id)
+
+FOLLOWUP_DAYS = 7   # столько после нашего сообщения ответ игрока считается продолжением разговора
+THANKS_RE = re.compile(r"(большое |дуже |thank |ok |ок )?"
+                       r"(спасибо|спс|благодарю|дякую|thanks|thank you|thx|you|ок|окей|ok|okay|понял|поняла|хорошо|добре)"
+                       r"( большое| огромное| вам| велике| понял| поняла| you)?", re.I)
+
+def recently_answered(uid):
+    border = (timeutil.now_utc() - timedelta(days=FOLLOWUP_DAYS)).isoformat(timespec="seconds")
+    return bool(storage.query("SELECT 1 FROM messages WHERE tg_id=? AND sender='admin' AND created_at>=? LIMIT 1",
+                              (int(uid), border)))
+
+def is_thanks(text):
+    """«Спасибо», «ок» и смайлик: разговор окончен, обращение открывать незачем."""
+    words = " ".join(re.findall(r"\w+", text))
+    return not words or bool(THANKS_RE.fullmatch(words))
+
+def photo_text(caption=''):
+    return "[фото]" + (f": {caption}" if caption else "")
+
+def send_media(chat_id, file_id, caption='', kind='photo'):
+    """Картинка по file_id. Картинку, присланную файлом, Telegram принимает обратно только файлом."""
+    if kind == 'photo':
+        try:
+            return bot.send_photo(chat_id, file_id, caption=caption)
+        except telebot.apihelper.ApiTelegramException as e:
+            if e.error_code != 400:
+                raise
+    return bot.send_document(chat_id, file_id, caption=caption)
+
+def send_media_to_staff(uid, file_id, kind='photo'):
+    label = enrich_user_label(uid)
+    for aid in staff_with('messages'):
+        try:
+            send_media(aid, file_id, f"🖼 Фото от {label}", kind)
+        except Exception as e:
+            log_error(e)
+
+def player_followup(user, uid, text, file_id=None, kind='photo', ack=True):
+    """Сообщение игрока вне диалога, когда разговор ещё идёт: обращение открыто или мы недавно писали.
+    Сохраняем и сообщаем команде; закрытое обращение открываем снова. False — разговора нет."""
+    with decision_lock:  # альбом приходит несколькими сообщениями сразу: обращение должно открыться одно
+        ticket = get_ticket(uid)
+        reopened = ticket is None
+        if reopened:
+            if not recently_answered(uid):
+                return False
+            if not file_id and is_thanks(text):
+                add_to_history(uid, text, from_user=True)
+                send_main_menu(uid)
+                return True
+            open_ticket(uid, message_text=text, nick=player_nick(uid))
+            ticket = get_ticket(uid)
+    add_to_history(uid, text, from_user=True, file_id=file_id)
+    add_unread(uid)
+    audit(uid, 'ticket_followup', uid, player_nick(uid), text)
+    if file_id:
+        send_media_to_staff(uid, file_id, kind)
+    notify_ticket_followup(user, text, ticket['id'], reopened)
+    if reopened:
+        discord_player_message(user, uid, player_nick(uid) or f"ID {uid}", text)
+    if ack:
+        safe_send(uid, tr(uid, 'followup_reopened' if reopened else 'followup_added', id=ticket['id']),
+                  reply_markup=main_keyboard(is_admin=False, user_id=uid))
+    return True
+
+def submit_ticket(user, uid, text, nick='', guest=False, files=()):
+    """Новое обращение игрока: переписка, номер, уведомления команде и Discord."""
+    head = f"Гость: {text}" if guest else f"Ник: {nick}\nПроблема: {text}"
+    add_to_history(uid, head, from_user=True, file_id=files[0][0] if files else None)
+    for file_id, _ in files[1:]:
+        add_to_history(uid, photo_text(), from_user=True, file_id=file_id)
+    add_unread(uid)
+    tid = open_ticket(uid, message_text=text, nick=nick)
+    if uid in user_states:
+        del user_states[uid]
+    for file_id, kind in files:
+        send_media_to_staff(uid, file_id, kind)
+    notify_new_ticket(user, text, tid, nick=nick)
+    if guest:
+        discord_guest_message(user, uid)
+    else:
+        discord_player_message(user, uid, nick, text)
+    safe_send(uid, tr(uid, 'guest_sent' if guest else 'ticket_sent', tid=tid), parse_mode='HTML')
+    send_main_menu(uid)
 
 def player_nick(uid):
     """Самый свежий известный ник игрока: заявка в очереди, история заявок, тикет. Пусто, если не знаем."""
@@ -937,14 +1025,18 @@ def enrich_user_label(uid):
     parts = [p for p in (name, f"@{username}" if username else '', f"[{nick}]" if nick else '') if p]
     return " ".join(parts) or f"ID {uid}"
 
-def dialog_intro(viewer, target):
-    """Экран открытого диалога: с кем, все неотвеченные сообщения игрока, пометка о чужом нике."""
-    msgs = storage.get_messages(target, 30)
+def unanswered_messages(target):
+    """Сообщения игрока после последнего ответа команды."""
     tail = []
-    for x in reversed(msgs):  # сообщения игрока после последнего ответа команды
+    for x in reversed(storage.get_messages(target, 30)):
         if x['from'] != 'user':
             break
         tail.insert(0, x)
+    return tail
+
+def dialog_intro(viewer, target):
+    """Экран открытого диалога: с кем, все неотвеченные сообщения игрока, пометка о чужом нике."""
+    tail = unanswered_messages(target)
     try:
         chat = bot.get_chat(target)
         name = " ".join(p for p in (chat.first_name, chat.last_name) if p)
@@ -968,10 +1060,10 @@ def dialog_intro(viewer, target):
             lines.append(f"<i>{fmt_time(x['time'], viewer, '%d.%m %H:%M')}</i>\n{text}")
     return "\n".join(lines)
 
-def add_to_history(user_id, text, from_user=True, by=None):
-    """Сообщение в переписку. by — кто из команды написал (игрок этого не видит)."""
+def add_to_history(user_id, text, from_user=True, by=None, file_id=None):
+    """Сообщение в переписку. by — кто из команды написал (игрок этого не видит), file_id — картинка."""
     storage.add_message(user_id, 'user' if from_user else 'admin', text,
-                        staff_id=by, staff_name=staff_name(by) if by is not None else None)
+                        staff_id=by, staff_name=staff_name(by) if by is not None else None, file_id=file_id)
 
 def add_unread(user_id):
     unread_messages.add(str(user_id))
@@ -1264,16 +1356,19 @@ def send_main_menu(uid, edit_message=None):
         text += "\n\n" + tr(uid, 'menu_playing', nick=escape_html(nick_now))
     inline = types.InlineKeyboardMarkup(row_width=1)
     buttons = [
-        types.InlineKeyboardButton(tr(uid, 'btn_support'), callback_data="menu_support"),
         types.InlineKeyboardButton(tr(uid, 'btn_handbook'), callback_data="menu_handbook"),
         types.InlineKeyboardButton(tr(uid, 'btn_subscribe'), callback_data="menu_subscribe"),
         types.InlineKeyboardButton(i18n.LANG_BUTTONS[lang_of(uid)], callback_data="menu_lang"),
     ]
     if not app_now:
-        # пока заявка на рассмотрении, кнопки подачи нет: нажимать её всё равно бесполезно
-        buttons.insert(0, types.InlineKeyboardButton(tr(uid, 'btn_apply'), callback_data="menu_apply"))
+        # пока заявка на рассмотрении, подать вторую и обратиться нельзя: этих кнопок нет
+        buttons.insert(0, types.InlineKeyboardButton(tr(uid, 'btn_support'), callback_data="menu_support"))
+        if nick_now:  # уже играет: подача нужна редко, она внизу
+            buttons.insert(3, types.InlineKeyboardButton(tr(uid, 'btn_apply_more'), callback_data="menu_apply"))
+        else:
+            buttons.insert(0, types.InlineKeyboardButton(tr(uid, 'btn_apply'), callback_data="menu_apply"))
     if get_ticket(uid):
-        buttons.insert(1, types.InlineKeyboardButton(tr(uid, 'btn_my_tickets'), callback_data="menu_my_tickets"))
+        buttons.insert(0 if app_now else 1, types.InlineKeyboardButton(tr(uid, 'btn_my_tickets'), callback_data="menu_my_tickets"))
     if uid in player_view:
         # Кнопку видит только админ в режиме игрока, обычным игрокам её нет
         text = tr(uid, 'main_menu') + "\n\n🧪 <i>Режим игрока: вы видите бота как обычный игрок. Заявки отсюда помечаются как тестовые и не регистрируются на сервере.</i>"
@@ -1967,7 +2062,7 @@ def end_dialog(admin_id=None, player_id=None, user_initiated=False, quiet_admin=
         pass
     if not quiet_admin:
         send_admin_menu(admin_id)
-    safe_send(target, tr(target, 'dialog_ended'),
+    safe_send(target, tr(target, 'dialog_ended') + (tr(target, 'still_question') if recently_answered(target) else ""),
               reply_markup=main_keyboard(is_admin=False, user_id=target))
 
 # Какое право нужно для кнопки: первый подходящий префикс (порядок важен: approved_ раньше approve_)
@@ -2010,7 +2105,7 @@ def admin_help_text(uid):
                  "страна, другие аккаунты с того же IP.\n"
                  "Проверки те же, по которым решает автопринятие:\n"
                  "🔴 стоп: бан или мут когда-либо, твинк, блок в боте, брань и символика, раньше отклоняли, "
-                 "Telegram моложе 2 месяцев, писал в поддержку, пока ждёт\n"
+                 "Telegram моложе 2 месяцев\n"
                  "🟡 мелочь: нет аватарки, нет username, Telegram моложе года, есть комментарий, 6+ цифр в нике\n"
                  "✅ всё чисто")
     parts.append("🤖 <b>Автопринятие</b>\n"
@@ -2315,7 +2410,7 @@ def auto_facts(uid, app):
     nick = app.get('nick', '')
     nicks = name_variants([n for n in [nick] + [n for n in previous_nicks(uid) if n.lower() != nick.lower()] if n])
     f = {'nick': nick, 'comment': app.get('comment', ''), 'blocked': uid in blocked_users,
-         'asked_support': bool(app.get('asked')), 'subscribed': bool(app.get('subscribed'))}
+         'subscribed': bool(app.get('subscribed'))}
     tg = app.get('tg') or {}
     if 'photo' in tg:
         f['has_photo'] = tg['photo']
@@ -2507,7 +2602,7 @@ def show_auto_settings(chat_id, edit_message=None):
              "",
              "🔸 <b>Мелочи</b>: нет аватарки, нет username, Telegram моложе года, есть комментарий, 6+ цифр в нике",
              "✋ <b>Только вручную</b>: бан или мут когда-либо, твинк, блок в боте, брань и символика, раньше отклоняли, "
-             "Telegram моложе 2 месяцев, писал в поддержку, пока ждёт",
+             "Telegram моложе 2 месяцев",
              "",
              f"📖 Словарь: встроенный + своих слов {len(owner_words())}",
              "<i>Перед принятием бот всё перепроверяет. Игрок ничего этого не видит.</i>"]
@@ -2539,13 +2634,6 @@ def show_words(chat_id, edit_message=None):
         edit_message_safe(chat_id, edit_message.message_id, text, parse_mode='HTML', reply_markup=markup)
     else:
         safe_send(chat_id, text, parse_mode='HTML', reply_markup=markup)
-
-def mark_asked(uid):
-    """Игрок пытался обратиться, пока заявка ждёт: автомат такую заявку не примет."""
-    app = pending.get(str(uid))
-    if app and not app.get('asked'):
-        app['asked'] = True
-        schedule_auto(uid, app, keep_due=True)
 
 # ---------- Страховка обработчиков ----------
 SLOW_HANDLER_SEC = 5
@@ -2765,7 +2853,7 @@ def outbox_send(row_id, tg_id, text, close):
         ticket = get_ticket(tg_id)
         close_ticket(tg_id)
         if ticket:
-            safe_send(tg_id, tr(tg_id, 'ticket_closed_by_admin', id=ticket['id']),
+            safe_send(tg_id, tr(tg_id, 'ticket_closed_by_admin', id=ticket['id']) + tr(tg_id, 'still_question'),
                       reply_markup=main_keyboard(is_admin=False, user_id=tg_id))
             note = f"тикет #{ticket['id']} закрыт"
         audit(None, 'ticket_answered', tg_id, player_nick(tg_id), note, actor_name=OUTBOX_NAME)
@@ -3077,34 +3165,17 @@ def handle_all_messages(m):
                           reply_markup=cancel_keyboard(uid, 'btn_cancel'))
                 return
             state['support_nick'] = text.strip()
-            if not state.get('support_draft'):
+            if not state.get('support_draft') and not state.get('files'):
                 state['step'] = 'support_text'
                 safe_send(uid, tr(uid, 'support_describe'), parse_mode='HTML',
                           reply_markup=cancel_keyboard(uid, 'btn_cancel'))
                 return
-            step, text = 'support_text', state['support_draft']
+            step, text = 'support_text', state.get('support_draft') or photo_text()
         if step == 'support_text':
-            nick = state.get('support_nick', '')
-            text_msg = text
-            add_to_history(uid, f"Ник: {nick}\nПроблема: {text_msg}", from_user=True)
-            add_unread(uid)
-            tid = open_ticket(uid, message_text=text_msg, nick=nick)
-            notify_new_ticket(m.from_user, text_msg, tid, nick=nick)
-            discord_player_message(m.from_user, uid, nick, text_msg)
-            del user_states[uid]
-            safe_send(uid, tr(uid, 'ticket_sent', tid=tid), parse_mode='HTML')
-            send_main_menu(uid)
+            submit_ticket(m.from_user, uid, text, nick=state.get('support_nick', ''), files=state.get('files', ()))
             return
         elif step == 'guest_message':
-            text_msg = text
-            add_to_history(uid, f"Гость: {text_msg}", from_user=True)
-            add_unread(uid)
-            tid = open_ticket(uid, message_text=text_msg)
-            notify_new_ticket(m.from_user, text_msg, tid)
-            discord_guest_message(m.from_user, uid)
-            del user_states[uid]
-            safe_send(uid, tr(uid, 'guest_sent', tid=tid), parse_mode='HTML')
-            send_main_menu(uid)
+            submit_ticket(m.from_user, uid, text, guest=True)
             return
         else:
             handle_application(m)
@@ -3134,7 +3205,6 @@ def handle_all_messages(m):
     if text == "🚨 Жалоба/вопрос админу":
         # Запрет писать при активной заявке
         if str(uid) in pending:
-            mark_asked(uid)
             safe_send(uid, tr(uid, 'support_blocked_by_app'), parse_mode='HTML', reply_markup=main_keyboard(is_admin=False, user_id=uid))
             return
         # Предупреждение об использовании поддержки
@@ -3182,37 +3252,48 @@ def handle_all_messages(m):
         notify_staff(None, f"👤 {escape_html(label)}:\n{escape_html(shown)}", only=[talker])
         return
 
-    # Открытый тикет без диалога (никто не взял или админ отошёл): дописываем и сообщаем команде
-    ticket = get_ticket(uid)
-    if ticket:
-        add_to_history(uid, text, from_user=True)
-        add_unread(uid)
-        audit(uid, 'ticket_followup', uid, player_nick(uid), text)
-        notify_ticket_followup(m.from_user, text, ticket['id'])
-        safe_send(uid, tr(uid, 'followup_added', id=ticket['id']),
-                  reply_markup=main_keyboard(is_admin=False, user_id=uid))
+    # Диалога нет, но разговор идёт: обращение открыто или мы недавно отвечали
+    if player_followup(m.from_user, uid, text):
         return
 
     # Остальное — неизвестная команда, предлагаем меню
     send_main_menu(uid)
 
 # ---------- Фото ----------
+last_album = {}   # tg_id -> media_group_id: альбом приходит отдельными сообщениями, отвечаем на него один раз
+
+def media_of(m):
+    """(file_id, 'photo' или 'document') картинки в сообщении; (None, None), если это не картинка."""
+    if getattr(m, 'photo', None):
+        return m.photo[-1].file_id, 'photo'
+    doc = getattr(m, 'document', None)
+    if doc and (doc.mime_type or '').startswith('image/'):
+        return doc.file_id, 'document'
+    return None, None
+
 @bot.message_handler(content_types=['photo'])
+@bot.message_handler(content_types=['document'], func=lambda m: m.chat.type == 'private')
 @guarded
 def handle_photo(m):
-    if not check_rate_limit(m.chat.id): return
     uid = m.chat.id
+    album = getattr(m, 'media_group_id', None)
+    same_album = bool(album) and last_album.get(uid) == album
+    if album:
+        last_album[uid] = album
+    if not same_album and not check_rate_limit(uid): return
     if uid in blocked_users: return
+    file_id, kind = media_of(m)
+    if not file_id:
+        reply_unsupported(uid)
+        return
+    caption = (m.caption or "")[:900]  # запас под подпись «Фото от ...», лимит Telegram 1024
 
     # Админ отправляет фото игроку
     if is_staff(uid) and uid in dialogs:
         target = dialogs[uid]
-        file_id = m.photo[-1].file_id
-        caption = m.caption or ""
         try:
-            bot.send_photo(target, file_id,
-                           caption=tr(target, 'photo_from_admins') + (f"\n{caption}" if caption else ""))
-            add_to_history(target, f"[фото от админа]{': ' + caption if caption else ''}", from_user=False, by=uid)
+            send_media(target, file_id, tr(target, 'photo_from_admins') + (f"\n{caption}" if caption else ""), kind)
+            add_to_history(target, f"[фото от админа]{': ' + caption if caption else ''}", from_user=False, by=uid, file_id=file_id)
             clear_unread(target)
             audit(uid, 'msg_to_player', target, player_nick(target), f"[фото] {caption}")
         except Exception as e:
@@ -3223,23 +3304,60 @@ def handle_photo(m):
     # Игрок в активном диалоге отправляет фото своему админу
     talker = dialog_admin(uid)
     if talker:
-        label = enrich_user_label(uid)
-        file_id = m.photo[-1].file_id
-        caption = m.caption or ""
+        add_to_history(uid, photo_text(caption), from_user=True, file_id=file_id)
         try:
-            bot.send_photo(talker, file_id,
-                           caption=f"🖼 Фото от {label}" + (f"\n{caption}" if caption else ""))
-            add_to_history(uid, f"[фото]{': ' + caption if caption else ''}", from_user=True)
+            send_media(talker, file_id, f"🖼 Фото от {enrich_user_label(uid)}" + (f"\n{caption}" if caption else ""), kind)
         except Exception as e:
             log_error(e)
         return
 
-    # Вне диалога — подсказываем
     if is_staff(uid):
         send_admin_menu(uid)
         return
-    safe_send(uid, tr(uid, 'photo_only_dialog'),
-              reply_markup=main_keyboard(is_admin=False, user_id=uid))
+
+    # Игрок пишет обращение: скриншот становится его частью
+    state = user_states.get(uid) or {}
+    step = state.get('step')
+    if step == 'support_nick':
+        state.setdefault('files', []).append((file_id, kind))
+        if caption:
+            state['support_draft'] = f"{state['support_draft']}\n{caption}" if state.get('support_draft') else caption
+        if not same_album:
+            safe_send(uid, tr(uid, 'support_nick_retry'), parse_mode='HTML', reply_markup=cancel_keyboard(uid, 'btn_cancel'))
+        return
+    if step in ('support_text', 'guest_message'):
+        submit_ticket(m.from_user, uid, photo_text(caption), nick=state.get('support_nick', ''),
+                      guest=step == 'guest_message', files=[(file_id, kind)])
+        return
+    if step in ('nick', 'password', 'comment'):
+        safe_send(uid, tr(uid, 'photo_need_text'), reply_markup=cancel_keyboard(uid))
+        return
+    if step:
+        safe_send(uid, tr(uid, 'use_buttons'))
+        return
+
+    if player_followup(m.from_user, uid, photo_text(caption), file_id, kind, ack=not same_album):
+        return
+    if same_album:
+        return
+    if str(uid) in pending:
+        safe_send(uid, tr(uid, 'support_blocked_by_app'), parse_mode='HTML', reply_markup=main_keyboard(is_admin=False, user_id=uid))
+        return
+    safe_send(uid, tr(uid, 'photo_hint', btn=tr(uid, 'btn_support')), reply_markup=main_keyboard(is_admin=False, user_id=uid))
+
+def reply_unsupported(uid):
+    if is_staff(uid):
+        safe_send(uid, "Бот передаёт только текст и картинки." + (" Игроку это не ушло." if uid in dialogs else ""))
+    else:
+        safe_send(uid, tr(uid, 'unsupported_type'))
+
+@bot.message_handler(content_types=['voice', 'video', 'video_note', 'audio', 'sticker', 'animation', 'location', 'contact'],
+                     func=lambda m: m.chat.type == 'private')
+@guarded
+def handle_unsupported(m):
+    if not check_rate_limit(m.chat.id): return
+    if m.chat.id in blocked_users: return
+    reply_unsupported(m.chat.id)
 
 
 # ---------- Анкета ----------
@@ -3249,6 +3367,8 @@ def handle_application(m):
     step = state['step']
 
     if step == 'nick':
+        if config.BEDROCK_PREFIX and text.startswith(config.BEDROCK_PREFIX):
+            text = text[len(config.BEDROCK_PREFIX):]  # ник с точкой видят игроки Bedrock, .ник бот регистрирует сам
         ok, reason = validate_nick_authme(text, lang_of(uid))
         if not ok:
             safe_send(uid, tr(uid, 'bad_nick', reason=escape_html(reason)), parse_mode='HTML',
@@ -3267,6 +3387,14 @@ def handle_application(m):
             return
         state['nick'] = text
         state['step'] = 'password'
+        if state.get('editing'):
+            ok, reason = validate_password_authme(state['password'], nick=text, lang=lang_of(uid))
+            if ok:
+                show_confirmation(uid, state)
+            else:  # старый пароль не подходит к новому нику (например, совпал с ним)
+                safe_send(uid, tr(uid, 'bad_password', reason=escape_html(reason)), parse_mode='HTML',
+                          reply_markup=cancel_keyboard(uid))
+            return
         # Telegram может съесть подчёркивания как разметку, бот видит уже обрезанный ник (limon4k, 08.10)
         check = tr(uid, 'nick_check', nick=escape_html(text)) + "\n\n" if '_' in text else ""
         safe_send(uid, check + tr(uid, 'ask_password'), parse_mode='HTML', reply_markup=cancel_keyboard(uid))
@@ -3277,10 +3405,11 @@ def handle_application(m):
                       reply_markup=cancel_keyboard(uid))
             return
         state['password'] = text
+        if state.get('editing'):
+            show_confirmation(uid, state)
+            return
         state['step'] = 'comment'
-        markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
-        markup.add(tr(uid, 'btn_skip'), tr(uid, 'btn_cancel_app'))
-        safe_send(uid, tr(uid, 'ask_comment', skip=tr(uid, 'btn_skip')), parse_mode='HTML', reply_markup=markup)
+        ask_comment(uid)
     elif step == 'comment':
         if text in i18n.variants('btn_skip'):
             state['comment'] = ''
@@ -3293,7 +3422,13 @@ def handle_application(m):
     elif step in ('confirm', 'rules'):
         safe_send(uid, tr(uid, 'use_buttons'))
 
+def ask_comment(uid):
+    markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
+    markup.add(tr(uid, 'btn_skip'), tr(uid, 'btn_cancel_app'))
+    safe_send(uid, tr(uid, 'ask_comment', skip=tr(uid, 'btn_skip')), parse_mode='HTML', reply_markup=markup)
+
 def show_confirmation(uid, state):
+    state.pop('editing', None)
     try:
         # Убрать нижние кнопки «Пропустить / Отменить»: пустое сообщение Telegram не принимает,
         # поэтому отправляем короткое и сразу удаляем
@@ -3307,6 +3442,10 @@ def show_confirmation(uid, state):
     markup = types.InlineKeyboardMarkup(row_width=2)
     markup.add(types.InlineKeyboardButton(tr(uid, 'btn_confirm'), callback_data="confirm_yes"),
                types.InlineKeyboardButton(tr(uid, 'btn_cancel_inline'), callback_data="confirm_no"))
+    markup.add(types.InlineKeyboardButton(tr(uid, 'btn_edit_nick'), callback_data="edit_nick"),
+               types.InlineKeyboardButton(tr(uid, 'btn_edit_password'), callback_data="edit_password"))
+    if comment:
+        markup.add(types.InlineKeyboardButton(tr(uid, 'btn_edit_comment'), callback_data="edit_comment"))
     text = tr(uid, 'confirm_data', nick=nick, password=password)
     if comment: text += tr(uid, 'confirm_comment', comment=comment)
     text += tr(uid, 'confirm_q')
@@ -3412,6 +3551,26 @@ def callback_handler(call):
         except Exception:
             pass
         send_admin_menu(uid)
+        return
+
+    # --- Исправить ник, пароль или комментарий перед отправкой ---
+    if data in ("edit_nick", "edit_password", "edit_comment"):
+        state = user_states.get(uid)
+        if not state or state.get('step') != 'confirm':
+            answer_cb(call.id, tr(uid, 'app_outdated')); return
+        answer_cb(call.id)
+        try:
+            bot.edit_message_reply_markup(uid, msg.message_id, reply_markup=None)  # старая карточка больше не нужна
+        except Exception:
+            pass
+        state['editing'] = True
+        state['step'] = data[5:]
+        if data == "edit_comment":
+            ask_comment(uid)
+            return
+        state.pop('nick_offered', None)
+        safe_send(uid, tr(uid, 'ask_nick' if data == "edit_nick" else 'ask_password'), parse_mode='HTML',
+                  reply_markup=cancel_keyboard(uid))
         return
 
     # --- Подтверждение заявки ---
@@ -3565,6 +3724,9 @@ def callback_handler(call):
         if uid in blocked_users:
             safe_send(uid, tr(uid, 'blocked_short'), reply_markup=main_keyboard(is_admin=False, user_id=uid))
             return
+        if str(uid) in pending:
+            safe_send(uid, tr(uid, 'has_pending'))
+            return
         last_time_str = last_application.get(str(uid))
         if last_time_str:
             last_dt = timeutil.parse(last_time_str)
@@ -3575,16 +3737,12 @@ def callback_handler(call):
                 safe_send(uid, tr(uid, 'wait_reapply', h=hours_r, m=minutes_r),
                           reply_markup=main_keyboard(is_admin=False, user_id=uid))
                 return
-        if str(uid) in pending:
-            safe_send(uid, tr(uid, 'has_pending'))
-            return
         user_states[uid] = {'step': 'nick'}
         safe_send(uid, tr(uid, 'ask_nick'), parse_mode='HTML', reply_markup=cancel_keyboard(uid))
         return
     if data == "menu_support":
         answer_cb(call.id)
         if str(uid) in pending:
-            mark_asked(uid)
             safe_send(uid, tr(uid, 'support_blocked_by_app'), parse_mode='HTML')
             return
         markup = types.InlineKeyboardMarkup()
@@ -3809,10 +3967,12 @@ def callback_handler(call):
         if not target:
             ok("Диалог уже завершён."); return
         audit(uid, 'dialog_paused', target, player_nick(target))
+        if not get_ticket(target):  # админ написал первым: без тикета ответ игрока не дошёл бы
+            open_ticket(target, nick=player_nick(target))
         ticket = get_ticket(target)
         ok("Тикет остаётся открытым")
         safe_send(uid, f"⏸ Вы отошли от диалога с <b>{escape_html(get_user_label(target))}</b>. "
-                       f"Тикет{' #' + str(ticket['id']) if ticket else ''} открыт: когда игрок напишет, придёт уведомление "
+                       f"Тикет #{ticket['id']} открыт: когда игрок напишет, придёт уведомление "
                        f"с кнопкой «💬 Ответить». Ваши сообщения игроку больше не уходят.", parse_mode='HTML')
         send_admin_menu(uid)
         return
@@ -3875,6 +4035,7 @@ def callback_handler(call):
             safe_send(talker, f"👑 {staff_name(uid)} забрал(а) диалог с {enrich_user_label(target)}.")
         if uid in dialogs and dialogs[uid] != target:
             end_dialog(admin_id=uid, quiet_admin=True)  # у админа один диалог за раз
+        waiting, intro = unanswered_messages(target), dialog_intro(uid, target)
         dialogs[uid] = target
         clear_unread(target)
         audit(uid, 'dialog_opened', target, player_nick(target))
@@ -3887,7 +4048,12 @@ def callback_handler(call):
             row.append(types.InlineKeyboardButton("🚫 Заблокировать", callback_data=f"block_{target}"))
         i_markup.row(*row)
         i_markup.row(types.InlineKeyboardButton("🏠 Меню", callback_data="admin_back"))
-        safe_send(uid, dialog_intro(uid, target), parse_mode='HTML', reply_markup=i_markup)
+        for x in [x for x in waiting if x['file']][-5:]:
+            try:
+                send_media(uid, x['file'], f"🖼 {fmt_time(x['time'], uid, '%d.%m %H:%M')}")
+            except Exception as e:
+                log_error(e)
+        safe_send(uid, intro, parse_mode='HTML', reply_markup=i_markup)
         try:
             tchat = bot.get_chat(target)
             t_nick = next((a.get('nick', '') for a in pending.values() if str(a.get('user_id')) == str(target)), "")
@@ -4200,6 +4366,8 @@ def process_admin_decision(action, user_id_str, comment, state):
         if not test_by:
             storage.add_application(app, status, comment, actor, decider)
         del pending[user_id_str]
+        if action == 'reject':
+            last_application.pop(user_id_str, None)  # после отказа новую заявку можно подать сразу
     details = (comment or '') + (' [тестовая заявка]' if test_by else '')
     if actor is None and not state.get('decider_name'):
         details = "автоматически: " + state.get('auto_desc', '') + details
@@ -4240,7 +4408,8 @@ def process_admin_decision(action, user_id_str, comment, state):
     else:
         run_in_background(notify_player_decision, action, user_id_str, app, comment)
     discord_decision_notify(app["nick"], status, (comment or "") + (" [тестовая заявка]" if test_by else ""), decider)
-    send_admin_menu(actor)
+    if actor is not None:  # автомату и ИИ-ассистенту панель слать некуда
+        send_admin_menu(actor)
 
 def notify_player_decision(action, user_id_str, app, comment):
     try:
@@ -4261,6 +4430,7 @@ def notify_player_decision(action, user_id_str, app, comment):
             msg = tr(user_id_str, 'rejected')
             if comment:
                 msg += tr(user_id_str, 'rejected_comment', comment=comment)
+            msg += tr(user_id_str, 'rejected_retry', menu=tr(user_id_str, 'btn_main_menu'))
             safe_send_long(int(user_id_str), msg, reply_markup=main_keyboard(is_admin=False, user_id=int(user_id_str)))
     except Exception as e:
         log_error(e)

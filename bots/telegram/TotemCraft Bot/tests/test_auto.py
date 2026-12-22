@@ -42,7 +42,7 @@ for key, value, what in [('bans', ['GoodNick (бан)'], 'бан'), ('approved_b
                          ('blocked', True, 'блок в боте'),
                          ('bad_nick', [('мат', 'pidor')], 'брань в нике'), ('bad_password', [('символика', '14/88')], 'символика в пароле'),
                          ('bad_comment', [('мат', 'сука')], 'брань в комментарии'), ('rejected_before', 1, 'раньше отклоняли'),
-                         ('tg_age_days', 40, 'Telegram моложе 2 месяцев'), ('asked_support', True, 'писал в поддержку')]:
+                         ('tg_age_days', 40, 'Telegram моложе 2 месяцев')]:
     check(aa.decide(dict(base, **{key: value}))['manual'], f"стоп: {what}")
 check(not aa.decide(dict(base, tg_age_days=70))['manual'], "Telegram 70 дней: не стоп (только мелочь)")
 
@@ -138,7 +138,7 @@ check(a['auto']['icon'] == '🟡' and a['auto']['minor'] == ['Нет авата�
 bot.auto_job()
 check(str(R) in bot.pending, "12 часов не прошло: ждёт")
 ctx.press(R, 'menu_support')
-check(bot.pending[str(R)]['auto']['manual'], "пытался обратиться в поддержку: только вручную")
+check(not bot.pending[str(R)]['auto']['manual'], "нажал старую кнопку обращения, пока заявка ждёт: автопринятие не отключилось")
 bot.pending.pop(str(R))
 S = 6_000_000_004
 a = submit(S, 'Mr_pidor')

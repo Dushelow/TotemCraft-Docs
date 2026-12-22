@@ -93,7 +93,7 @@ check(any('недоступно' in x for x in sent_to(log, P)), "обращен
 log = say(P, 'когда рассмотрят???')
 check(not crashes, "случайный текст игрока не роняет бота")
 log = ctx.photo(P, 'скрин')
-check(any('Картинки' in x for x in sent_to(log, P)), "фото вне диалога: подсказка игроку")
+check(any('недоступно' in x for x in sent_to(log, P)), "фото, пока заявка ждёт: объяснено, что обратиться пока нельзя")
 
 print("\n=== 3. Решения: коллега уже решил, заявку отозвали ===")
 (t, _), log = press(ADMIN, 'admin_menu_applications', mid=300)

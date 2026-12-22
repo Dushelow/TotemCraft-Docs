@@ -36,6 +36,10 @@ T = {
     'btn_apply_short': {'ru': "📝 Подать заявку", 'uk': "📝 Подати заявку", 'en': "📝 Apply"},
     'btn_just_message': {'ru': "✉️ Просто сообщение", 'uk': "✉️ Просто повідомлення", 'en': "✉️ Just a message"},
     'btn_confirm': {'ru': "✅ Подтвердить", 'uk': "✅ Підтвердити", 'en': "✅ Confirm"},
+    'btn_edit_nick': {'ru': "✏️ Изменить ник", 'uk': "✏️ Змінити нік", 'en': "✏️ Change nickname"},
+    'btn_edit_password': {'ru': "✏️ Изменить пароль", 'uk': "✏️ Змінити пароль", 'en': "✏️ Change password"},
+    'btn_edit_comment': {'ru': "✏️ Изменить комментарий", 'uk': "✏️ Змінити коментар", 'en': "✏️ Change comment"},
+    'btn_apply_more': {'ru': "📝 Заявка на другой ник", 'uk': "📝 Заявка на інший нік", 'en': "📝 Apply with another nickname"},
     'btn_agree': {'ru': "Согласен", 'uk': "Згоден", 'en': "I agree"},
     'btn_disagree': {'ru': "Не согласен", 'uk': "Не згоден", 'en': "I disagree"},
     'btn_hb_back': {'ru': "🔙 К разделам", 'uk': "🔙 До розділів", 'en': "🔙 Back to sections"},
@@ -116,9 +120,9 @@ T = {
         'uk': "Ви написали <code>{typed}</code>, але на сервер пробували зайти з ніком <code>{other}</code>. Telegram міг прибрати підкреслення.\nНатисніть кнопку з вашим ніком:",
         'en': "You typed <code>{typed}</code>, but someone tried to join the server as <code>{other}</code>. Telegram may have removed underscores.\nTap the button with your nickname:"},
     'nick_check': {
-        'ru': "Ник записан так: <code>{nick}</code>\nПроверьте подчёркивания: Telegram может убрать часть из них. Если ник не совпадает, отмените заявку и подайте её заново.",
-        'uk': "Нік записано так: <code>{nick}</code>\nПеревірте підкреслення: Telegram може прибрати частину з них. Якщо нік не збігається, скасуйте заявку й подайте її знову.",
-        'en': "Your nickname was saved as: <code>{nick}</code>\nCheck the underscores: Telegram may remove some of them. If it does not match, cancel the application and submit it again."},
+        'ru': "Ник записан так: <code>{nick}</code>\nПроверьте подчёркивания: Telegram может убрать часть из них. Если ник не совпадает, его можно исправить в конце, перед отправкой.",
+        'uk': "Нік записано так: <code>{nick}</code>\nПеревірте підкреслення: Telegram може прибрати частину з них. Якщо нік не збігається, його можна виправити в кінці, перед надсиланням.",
+        'en': "Your nickname was saved as: <code>{nick}</code>\nCheck the underscores: Telegram may remove some of them. If it does not match, you can fix it at the end, before sending."},
     'ask_password': {
         'ru': "🔑 <b>Заявка · шаг 2 из 2</b>\nВведите пароль (6–26 символов, без пробелов):\n"
               "<i>Он понадобится при каждом заходе на сервер.</i>",
@@ -258,6 +262,10 @@ T = {
                  'en': "❌ Your application has been rejected by the admins."},
     'rejected_comment': {'ru': "\nКомментарий: {comment}", 'uk': "\nКоментар: {comment}", 'en': "\nComment: {comment}"},
 
+    'rejected_retry': {'ru': "\n\nНовую заявку можно подать сразу, через «{menu}».",
+                       'uk': "\n\nНову заявку можна подати одразу, через «{menu}».",
+                       'en': "\n\nYou can apply again right away from the «{menu}»."},
+
     # ---------- Блокировка ----------
     'blocked_by_admin': {'ru': "🚫 Вы были заблокированы администратором.", 'uk': "🚫 Вас заблокував адміністратор.",
                          'en': "🚫 You have been blocked by the admins."},
@@ -320,8 +328,8 @@ T = {
         'en': "📝 <b>Request · step 1 of 2</b>\nEnter your in-game nickname on the server:"},
     'q_want_apply': {'ru': "Хотите подать заявку на регистрацию?", 'uk': "Бажаєте подати заявку на реєстрацію?",
                      'en': "Would you like to apply for registration?"},
-    'write_message': {'ru': "✍️ Напишите ваше сообщение:", 'uk': "✍️ Напишіть ваше повідомлення:",
-                      'en': "✍️ Write your message:"},
+    'write_message': {'ru': "✍️ Напишите ваше сообщение, можно приложить скриншот:", 'uk': "✍️ Напишіть ваше повідомлення, можна додати скриншот:",
+                      'en': "✍️ Write your message, you can attach a screenshot:"},
     'support_nick_retry': {
         'ru': "Сообщение сохранил. Теперь напишите только игровой ник: латинские буквы, цифры и _, "
               "например <code>Steve_2010</code>.",
@@ -331,11 +339,11 @@ T = {
               "for example <code>Steve_2010</code>."},
     'support_describe': {
         'ru': "💬 <b>Обращение · шаг 2 из 2</b>\nОпишите вашу проблему или вопрос:\n"
-              "<i>Если это спор или пропажа вещей, напишите время и место.</i>",
+              "<i>Если это спор или пропажа вещей, напишите время и место. Можно прислать скриншот.</i>",
         'uk': "💬 <b>Звернення · крок 2 з 2</b>\nОпишіть вашу проблему або питання:\n"
-              "<i>Якщо це суперечка або зникнення речей, напишіть час і місце.</i>",
+              "<i>Якщо це суперечка або зникнення речей, напишіть час і місце. Можна надіслати скриншот.</i>",
         'en': "💬 <b>Request · step 2 of 2</b>\nDescribe your problem or question:\n"
-              "<i>For a dispute or missing items, add the time and place.</i>"},
+              "<i>For a dispute or missing items, add the time and place. You can send a screenshot.</i>"},
     'ticket_sent': {'ru': "✅ <b>Обращение #{tid} отправлено</b>\nВаше обращение отправлено администратору. Ожидайте ответа.",
                     'uk': "✅ <b>Звернення #{tid} надіслано</b>\nВаше звернення надіслано адміністратору. Очікуйте на відповідь.",
                     'en': "✅ <b>Request #{tid} sent</b>\nYour request has been sent to the admins. Please wait for a reply."},
@@ -377,10 +385,22 @@ T = {
                         'uk': "📨 <b>Повідомлення від адміністрації:</b>\n\n{text}",
                         'en': "📨 <b>Message from the admins:</b>\n\n{text}"},
     'photo_from_admins': {'ru': "📨 Фото от администрации", 'uk': "📨 Фото від адміністрації", 'en': "📨 Photo from the admins"},
-    'photo_only_dialog': {
-        'ru': "📷 Картинки можно отправлять только во время активного диалога с администратором. Напишите ваше сообщение:",
-        'uk': "📷 Зображення можна надсилати лише під час активного діалогу з адміністратором. Напишіть ваше повідомлення:",
-        'en': "📷 Pictures can only be sent during an active conversation with an admin. Write your message:"},
+    'followup_reopened': {'ru': "✉️ Обращение снова открыто, номер #{id}. Администратор ответит здесь.",
+                          'uk': "✉️ Звернення знову відкрито, номер #{id}. Адміністратор відповість тут.",
+                          'en': "✉️ Your request is open again, number #{id}. The admins will reply here."},
+    'still_question': {'ru': "\nЕсли вопрос остался, просто напишите сюда.",
+                       'uk': "\nЯкщо питання лишилося, просто напишіть сюди.",
+                       'en': "\nIf you still have a question, just write here."},
+    'photo_hint': {
+        'ru': "📷 Картинку можно приложить к обращению. Нажмите «{btn}» в главном меню и пришлите её вместе с описанием.",
+        'uk': "📷 Зображення можна додати до звернення. Натисніть «{btn}» у головному меню й надішліть його разом з описом.",
+        'en': "📷 You can attach a picture to a request. Press «{btn}» in the main menu and send it with a description."},
+    'photo_need_text': {'ru': "📷 Здесь нужен текст, а не картинка. Напишите ответ сообщением.",
+                        'uk': "📷 Тут потрібен текст, а не зображення. Напишіть відповідь повідомленням.",
+                        'en': "📷 Text is needed here, not a picture. Please type your answer."},
+    'unsupported_type': {'ru': "Бот понимает только текст и картинки. Напишите словами или пришлите скриншот.",
+                         'uk': "Бот розуміє лише текст і зображення. Напишіть словами або надішліть скриншот.",
+                         'en': "The bot understands only text and pictures. Please write in words or send a screenshot."},
 
     # ---------- Справочник ----------
     'handbook_index': {'ru': "📖 <b>Справочник TotemCraft</b>\n\nВыберите раздел:",
@@ -395,6 +415,10 @@ T = {
     'nick_long': {'ru': "Ник слишком длинный ({n} симв.). Максимум - 16 символов.",
                   'uk': "Нік занадто довгий ({n} симв.). Максимум 16 символів.",
                   'en': "Nickname is too long ({n} characters). Maximum is 16."},
+    'nick_space': {
+        'ru': "В нике не может быть пробелов. Если у вас Bedrock (телефон, консоль) и ник с пробелом, напишите так: {fixed}",
+        'uk': "У ніку не може бути пробілів. Якщо у вас Bedrock (телефон, консоль) і нік із пробілом, напишіть так: {fixed}",
+        'en': "A nickname cannot contain spaces. If you play on Bedrock (phone, console) and your nickname has a space, write it like this: {fixed}"},
     'nick_chars': {'ru': "Ник содержит недопустимые символы: {chars}.\nРазрешены только латинские буквы, цифры и знак подчёркивания (_).",
                    'uk': "Нік містить недопустимі символи: {chars}.\nДозволені лише латинські літери, цифри та знак підкреслення (_).",
                    'en': "Nickname contains invalid characters: {chars}.\nOnly Latin letters, digits and underscore (_) are allowed."},
@@ -459,6 +483,8 @@ HANDBOOK = {
             "• Воровство\n"
             "• PvP без согласия\n"
             "• Оскорбление родных\n"
+            "• Читы\n"
+            "• Реклама\n"
             "• Агрессивное обсуждение политики\n\n"
             "Если вы стали жертвой — узнайте ник нарушителя командой <code>/co i</code> "
             "и отправьте жалобу в Discord. Администрация откатит ущерб и вернёт лут.\n\n"
@@ -538,6 +564,8 @@ HANDBOOK = {
             "• Крадіжки\n"
             "• PvP без згоди\n"
             "• Образи рідних\n"
+            "• Чити\n"
+            "• Реклама\n"
             "• Агресивне обговорення політики\n\n"
             "Якщо ви стали жертвою, дізнайтеся нік порушника командою <code>/co i</code> "
             "і надішліть скаргу в Discord. Адміністрація відкотить шкоду й поверне лут.\n\n"
@@ -617,6 +645,8 @@ HANDBOOK = {
             "• Stealing\n"
             "• PvP without consent\n"
             "• Insulting other players' family\n"
+            "• Cheats\n"
+            "• Advertising\n"
             "• Aggressive political discussions\n\n"
             "If you become a victim, find out the offender's nickname with <code>/co i</code> "
             "and send a complaint on Discord. The admins will roll back the damage and return your loot.\n\n"

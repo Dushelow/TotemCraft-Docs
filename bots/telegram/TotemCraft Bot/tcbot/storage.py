@@ -16,7 +16,7 @@ from datetime import datetime
 from . import config, timeutil
 from .logs import log_error, log_warning
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 LEGACY_DIR = 'legacy_files'  # сюда переезжают старые файлы после переноса в базу
 
 _lock = threading.RLock()
@@ -130,7 +130,12 @@ def _v5(c):
         c.execute("ALTER TABLE outbox ADD COLUMN action TEXT")
 
 
-MIGRATIONS = {1: _v1, 2: _v2, 3: _v3, 4: _v4, 5: _v5}
+def _v6(c):
+    """Скриншоты игроков в обращениях: file_id картинки рядом с сообщением."""
+    c.execute("ALTER TABLE messages ADD COLUMN file_id TEXT")
+
+
+MIGRATIONS = {1: _v1, 2: _v2, 3: _v3, 4: _v4, 5: _v5, 6: _v6}
 
 
 def migrate():
@@ -409,16 +414,16 @@ def export_applications_csv(path):
 
 
 # ---------- Переписка ----------
-def add_message(tg_id, sender, text, staff_id=None, staff_name=None):
-    execute("INSERT INTO messages (tg_id, sender, staff_id, staff_name, text, created_at) VALUES (?,?,?,?,?,?)",
-            (int(tg_id), sender, staff_id, staff_name, text, timeutil.now_iso()))
+def add_message(tg_id, sender, text, staff_id=None, staff_name=None, file_id=None):
+    execute("INSERT INTO messages (tg_id, sender, staff_id, staff_name, text, created_at, file_id) VALUES (?,?,?,?,?,?,?)",
+            (int(tg_id), sender, staff_id, staff_name, text, timeutil.now_iso(), file_id))
 
 
 def get_messages(tg_id, limit=20):
-    """Последние сообщения переписки, старые сверху. Формат как раньше: from/text/time/by."""
-    rows = query("SELECT sender, text, created_at, staff_name FROM messages WHERE tg_id=? ORDER BY id DESC LIMIT ?",
+    """Последние сообщения переписки, старые сверху: from/text/time/by/file (file_id картинки или None)."""
+    rows = query("SELECT sender, text, created_at, staff_name, file_id FROM messages WHERE tg_id=? ORDER BY id DESC LIMIT ?",
                  (int(tg_id), limit))
-    return [{'from': s, 'text': t, 'time': ts, 'by': n or ''} for s, t, ts, n in reversed(rows)]
+    return [{'from': s, 'text': t, 'time': ts, 'by': n or '', 'file': fid} for s, t, ts, n, fid in reversed(rows)]
 
 
 def message_count(tg_id):

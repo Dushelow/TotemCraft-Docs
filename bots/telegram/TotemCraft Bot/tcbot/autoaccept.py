@@ -43,8 +43,6 @@ def decide(f):
     age = f.get('tg_age_days')
     if age is not None and age < YOUNG_STOP_DAYS:
         stop.append("Аккаунту Telegram меньше 2 месяцев")
-    if f.get('asked_support'):
-        stop.append("Писал в поддержку, пока заявка ждёт решения")
 
     if f.get('has_photo') is False:
         minor.append("Нет аватарки")

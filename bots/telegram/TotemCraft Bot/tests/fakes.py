@@ -107,7 +107,10 @@ def _rcon_server(port, log, mc_dir=None):
         c.close()
 
 
-def start(workdir, mc_dir, owner=1000, names=None, rcon_port=25597):
+def start(workdir, mc_dir, owner=1000, names=None):
+    with socket.socket() as probe:  # свободный порт: тесты можно запускать одновременно
+        probe.bind(('127.0.0.1', 0))
+        rcon_port = probe.getsockname()[1]
     os.makedirs(workdir, exist_ok=True)
     os.chdir(workdir)
     ctx = Ctx()
@@ -223,11 +226,14 @@ def start(workdir, mc_dir, owner=1000, names=None, rcon_port=25597):
             bot.handle_all_messages(m)
         return list(ctx.tg_log)
 
-    def photo(who, caption=''):
-        m = types.Message.de_json({
+    def photo(who, caption='', file_id='ph1', album=None, mime=None):
+        """mime задан — картинка или другой файл, присланный документом."""
+        body = ({'document': {'file_id': file_id, 'file_unique_id': 'u1', 'mime_type': mime}} if mime else
+                {'photo': [{'file_id': file_id, 'file_unique_id': 'u1', 'width': 10, 'height': 10}]})
+        m = types.Message.de_json(dict({
             'message_id': 90, 'date': 0, 'chat': {'id': who, 'type': 'private'},
-            'from': {'id': who, 'is_bot': False, 'first_name': ctx.names.get(who, 'X')},
-            'photo': [{'file_id': 'ph1', 'file_unique_id': 'u1', 'width': 10, 'height': 10}], 'caption': caption})
+            'from': {'id': who, 'is_bot': False, 'first_name': ctx.names.get(who, 'X')}, 'caption': caption},
+            **body, **({'media_group_id': album} if album else {})))
         ctx.tg_log.clear()
         bot.handle_photo(m)
         return list(ctx.tg_log)

@@ -62,17 +62,18 @@ for i in range(200):
 print(f"  10000 заявок, 40000 сообщений, 30000 записей журнала, 300 в очереди: {time.time() - t0:.1f} с")
 
 LIMIT_MS = 300
+BACKUP_LIMIT_MS = 2000   # копия базы делается ночью и упирается в диск, экраном не является
 results = []
 
 
-def measure(name, fn, repeat=5):
+def measure(name, fn, repeat=5, limit=LIMIT_MS):
     fn()  # прогрев: кэши файлов банов и т.п.
     t = time.perf_counter()
     for _ in range(repeat):
         fn()
     ms = (time.perf_counter() - t) / repeat * 1000
     results.append((name, ms))
-    check(ms < LIMIT_MS, f"{name}: {ms:.0f} мс")
+    check(ms < limit, f"{name}: {ms:.0f} мс")
 
 
 P = 5_000_000_000 + 5 * 397_000
@@ -98,7 +99,7 @@ def search():
 measure("поиск по нику", search)
 measure("проверка «ник занят» при подаче", lambda: bot.check_nick_already_approved('player9999'))
 measure("выгрузка истории в CSV", lambda: storage.export_applications_csv('export_test.csv'), repeat=1)
-measure("копия базы", lambda: storage.backup(), repeat=1)
+measure("копия базы", lambda: storage.backup(), repeat=1, limit=BACKUP_LIMIT_MS)
 
 print("\n=== Самые медленные ===")
 for name, ms in sorted(results, key=lambda r: -r[1])[:5]:
