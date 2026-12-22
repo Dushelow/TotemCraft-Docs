@@ -25,6 +25,13 @@
 		emerald: ['...eeee...', '..eewweE..', '.eewweeeE.', '.eeweeeeE.', '.eeeeeeeE.', '.eeeeeeEE.', '.eeeeeeEE.', '..eeeeEE..', '...EEEE...'],
 		gold: ['..........', '..yyyyyy..', '.yywwyyyo.', '.ywyyyyyoo', 'yyyyyyyyoo', 'yyyyyyyyoo', 'oooooooooo', '.ooooooooo', '..........'],
 		cherry: ['..pp..pp..', '.pppppppp.', '.ppPppPpp.', '..ppyypp..', 'pppyyyyppp', 'ppPyyyyPpp', '.pppyyppp.', '..pPppPp..', '.pppppppp.', '..pp..pp..'],
+		torii: ['rrrrrrrrrr', '.rrrrrrrr.', '..k....k..', '.rrrrrrrr.', '..r....r..', '..r....r..', '..r....r..', '..r....r..', '..r....r..', '.kk....kk.'],
+		statue: ['....gg....', '....gg....', 'w..gggg..w', 'ww.gggg.ww', 'wwwggggwww', '.wwggggww.', '...gggg...', '...gggg...', '..dddddd..', '.dddddddd.'],
+		island: ['..ee.ee...', '.eeEeEee..', '.e.Enn.e..', '....nn....', '....nn....', '...ynn....', '..yyyyyy..', '.yyyyyyyy.', 'ssyyyyyyss', '.ssssssss.'],
+		snow: ['...oooo...', '..oookoo..', '..okookk..', '...wwww...', '...wwww...', '.n.wwww.n.', '..nwwwwn..', '..wwwwww..', '..wwwwww..', '..wwwwww..'],
+		book: ['..........', '.rrrr.rrrr', '.rwwwrwwwr', '.rwgwrwgwr', '.rwwwrwwwr', '.rwgwrwgwr', '.rwwwrwwwr', '.rwwwrwwwr', '.rrrrrrrrr', '..........'],
+		fire: ['....r.....', '....rr....', '..r.rrr...', '..rrror...', '.rrroorr..', '.rrooorr..', '.rrooyor..', '.rroyyor..', '..rryyrr..', '...rrrr...'],
+		pit: ['..gggggg..', '.gddddddg.', 'gddkkkkddg', 'gdkkkkkkdg', 'gdkkkkkkdg', 'gdkkkkkkdg', 'gdkkkkkkdg', 'gddkkkkddg', '.gddddddg.', '..gggggg..'],
 		pin: ['..rrrrrr..', '.rrrrrrrr.', '.rrwwwwrr.', '.rrwwwwrr.', '.rrwwwwrr.', '.rrrrrrrr.', '..rrrrrr..', '...rrrr...', '....rr....', '....rr....']
 	};
 	function icon(name, size) {
