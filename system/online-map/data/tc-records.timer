@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily records after restart (04:30) and backup (05:00)
+
+[Timer]
+OnCalendar=*-*-* 05:20:00 Europe/Moscow
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,7 +1,7 @@
 <?php
 /* Хранилище карты и админ-панели. Общий код для map.php, map-add.php, map-review.php, admin.php и команды map-places.
    Файлы в /var/lib/totemcraft-map: places.json (всё, что на карте), queue.json (заявки), notice.json (объявление),
-   log.json (журнал), history/ (список мест до каждой правки), auth.json (вход), trusted.json (чьим заголовкам с адресом верим). */
+   log.json (журнал), site*.json и media/ (главная страница, см. home-store.php), history/ (список мест до каждой правки), auth.json (вход), trusted.json (чьим заголовкам с адресом верим). */
 define('TC_MAP_DIR', getenv('TC_MAP_DIR') ?: '/var/lib/totemcraft-map'); // своя папка нужна только тестам
 const TC_MAP_KINDS = ['city', 'build', 'trade'];
 const TC_MAP_ICONS = ['house', 'castle', 'church', 'clock', 'lighthouse', 'mill', 'shop', 'tent', 'bridge', 'pyramid', 'statue', 'torii', 'tree', 'spruce', 'cherry', 'flower', 'mushroom', 'cactus', 'wheat', 'mountain', 'island', 'fish', 'snow', 'fire', 'pit', 'portal', 'eye', 'rail', 'boat', 'anchor', 'sign', 'compass', 'flag', 'chest', 'emerald', 'gold', 'diamond', 'pickaxe', 'anvil', 'potion', 'book', 'swords', 'shield', 'creeper', 'skull', 'mug', 'cake', 'bed', 'note', 'bell', 'lantern', 'star', 'heart', 'crown'];
@@ -105,8 +105,9 @@ function tc_places_change(string $who, string $what, callable $change): bool {
 }
 /* Копия данных: всё, кроме входа в админ-панель и отпечатков адресов. Её же понимает map-places restore */
 function tc_export(): array {
+	$site = tc_map_read('site.json');
 	$queue = array_map(function ($q) { unset($q['who']); return $q; }, tc_map_read('queue.json'));
-	return ['format' => 1, 'at' => gmdate('Y-m-d H:i:s'), 'places' => tc_map_read('places.json'), 'queue' => $queue, 'notice' => (object) tc_map_read('notice.json'), 'log' => tc_map_read('log.json')];
+	return ['format' => 1, 'at' => gmdate('Y-m-d H:i:s'), 'places' => tc_map_read('places.json'), 'queue' => $queue, 'notice' => (object) tc_map_read('notice.json'), 'site' => (object) $site, 'log' => tc_map_read('log.json')];
 }
 function tc_queue_get(string $id): ?array {
 	foreach (tc_map_read('queue.json') as $q) if ($q['id'] === $id) return $q;

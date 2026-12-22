@@ -22,15 +22,16 @@
 	}
 
 	/* Кнопка «Скопировать IP» */
-	var ip = $('.copy-ip-button'), note = $('.copy-notification'), hide;
+	var note = $('.copy-notification'), hide;
 	if (note) document.body.appendChild(note); // внутри первого экрана его закрывала чёрная полоса
 	function copied() { if (!note) return; note.classList.add('show'); clearTimeout(hide); hide = setTimeout(function () { note.classList.remove('show'); }, 2200); }
 	function byHand(text) {
 		var t = document.createElement('textarea'); t.value = text; t.style.cssText = 'position:fixed;left:-9999px';
 		document.body.appendChild(t); t.select(); if (document.execCommand('copy')) copied(); t.remove();
 	}
-	if (ip) ip.addEventListener('click', function () {
-		var text = 'play.totemcraft.net';
+	document.addEventListener('click', function (e) {
+		var ip = e.target.closest && e.target.closest('.copy-ip-button'); if (!ip) return;
+		var text = ip.dataset.ip || 'play.totemcraft.net';
 		if (navigator.clipboard) navigator.clipboard.writeText(text).then(copied, function () { byHand(text); }); else byHand(text);
 	});
 

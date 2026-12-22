@@ -10,6 +10,15 @@ server {
     index index.html;
     access_log off;
 
+    # Онлайн, чат, рекорды и скины для сайта: их собирает data/tc_data.py
+    location ^~ /tc/ {
+        alias /var/lib/tc-site/pub/;
+        add_header Cache-Control "no-store";
+        location ~ ^/tc/(skins|blocks)/([\w.-]+\.png)$ {
+            alias /var/lib/tc-site/pub/$1/$2;
+            add_header Cache-Control "public, max-age=2592000, immutable";
+        }
+    }
     location ~* \.(jpg|png)$ {
         expires 1h;
         add_header Cache-Control "public";

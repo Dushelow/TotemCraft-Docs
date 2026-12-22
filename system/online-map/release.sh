@@ -7,7 +7,7 @@
 set -euo pipefail
 W=/var/www/totemcraft; BK=/root/site_backups/releases; VER=/var/lib/totemcraft-map/VERSION
 # Всё, что меняет выкладка: по этому списку делается и копия, и откат
-FILES="map.php map-add.php map-review.php 404.php admin.php cabinet.php lib/module/map-store.php lib/module/notice.php lib/module/sys-php.php lib/module/inc-menu.php lib/js/map-ui.js lib/js/map-icons.js lib/js/cabinet.js lib/css/map-ui.css lib/css/cabinet.css index.php lib/module/sys-css.php lib/module/sys-js.php lib/js/site.js lib/css/site.css lib/js/login.js lib/css/login.css lib/js/admin.js lib/css/admin.css img/site/bg-main.webp img/site/bg-main-s.webp img/site/hero-main.webp img/site/about-project.webp img/site/about-history.webp img/site/about-team.webp img/site/about-plugins.webp"
+FILES="live.php media.php lib/module/home-store.php lib/module/home-blocks.php lib/module/site-default.json lib/js/map-live.js lib/js/admin-site.js lib/js/home.js lib/js/home-preview.js lib/js/podium.js lib/css/home.css img/site/bg-soft.webp map.php map-add.php map-review.php 404.php admin.php cabinet.php lib/module/map-store.php lib/module/notice.php lib/module/sys-php.php lib/module/inc-menu.php lib/js/map-ui.js lib/js/map-icons.js lib/js/cabinet.js lib/css/map-ui.css lib/css/cabinet.css index.php lib/module/sys-css.php lib/module/sys-js.php lib/js/site.js lib/css/site.css lib/js/login.js lib/css/login.css lib/js/admin.js lib/css/admin.css img/site/bg-main.webp img/site/bg-main-s.webp img/site/hero-main.webp img/site/about-project.webp img/site/about-history.webp img/site/about-team.webp img/site/about-plugins.webp"
 
 page() { curl -sk --max-time 15 --resolve totemcraft.net:443:127.0.0.1 -o /tmp/tc-page -w '%{http_code}' "https://totemcraft.net/$1"; }
 smoke() { # живой сайт через свой nginx, без Cloudflare
@@ -16,6 +16,7 @@ smoke() { # живой сайт через свой nginx, без Cloudflare
 	want "" 200 "TotemCraft" "главная"
 	want map 200 '"id":"' "карта с местами"
 	want "map-add?ids=u0000000000" 200 "" "приём заявок"
+	want live 200 '"online"' "онлайн и чат"
 	want admin 302 "" "админ-панель"
 	want "lib/js/admin.js" 200 tcLogin "скрипт админ-панели"
 	want map-review 404 "" "закрытый вход ассистента"

@@ -1,7 +1,7 @@
 <?php
 /* Админ-панель сайта. Адрес /admin, окно входа открывает кнопка в шапке (inc-menu.php, login.js).
    Пароль владелец задаёт сам по одноразовой ссылке (map-places setup), хранится только его отпечаток. */
-require __DIR__ . '/lib/module/map-store.php';
+require __DIR__ . '/lib/module/home-store.php';
 const TC_DAYS = 30;
 header('X-Robots-Tag: noindex, nofollow');
 header('X-Frame-Options: DENY');
@@ -55,13 +55,15 @@ function tc_place(array $in): array {
 	$p['wiki'] = preg_replace('~^https://(?:ru\.)?wiki\.totemcraft\.net~', '', tc_text($in['wiki'] ?? '', 200));
 	if (mb_strlen($p['name']) < 2) tc_out(400, ['error' => 'Напишите название.']);
 	if ($p['x'] === null || $p['y'] === null || $p['z'] === null) tc_out(400, ['error' => 'Проверьте координаты: X и Z до 10 000, Y от -64 до 320.']);
+	/* Фото места: его показывает блок «Постройки» на главной. Поля нет в запросе: остаётся прежнее */
+	if (array_key_exists('img', $in)) { $p['img'] = is_string($in['img']) ? $in['img'] : ''; if ($p['img'] !== '' && !preg_match(TC_IMG, $p['img'])) tc_out(400, ['error' => 'Загрузите фото ещё раз.']); }
 	if ($p['wiki'] !== '' && !preg_match('~^/[A-Za-z0-9/_-]+$~', $p['wiki'])) tc_out(400, ['error' => 'Ссылка должна вести на wiki.totemcraft.net.']);
 	return $p;
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 	if (!tc_own_origin()) tc_out(403, ['error' => 'Обновите страницу.']);
-	$in = tc_body(16384);
+	$in = tc_body(tc_session() !== '' ? 1000000 : 16384); // большой запрос (картинка) только от вошедшего
 	$do = is_string($in['do'] ?? null) ? $in['do'] : '';
 	if ($do === 'login' || $do === 'setup') {
 		tc_attempt();
@@ -102,6 +104,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 			$hash = tc_hash(tc_password($in['password'] ?? null));
 			tc_auth(function (array $a) use ($hash) { $a['hash'] = $hash; $a['sessions'] = []; $a['fails'] = []; tc_enter($a); return $a; });
 			tc_log($me, 'Сменён пароль админ-панели'); break;
+		/* Раздел «Сайт». Правки копятся в черновике, на сайт уходят только по «Опубликовать» */
+		case 'site': tc_out(200, tc_site_state());
+		case 'site-save':
+			$rev = tc_site_save(tc_site_clean($in['doc'] ?? null), (int) ($in['rev'] ?? -1));
+			if (!$rev) tc_out(409, ['error' => 'Черновик изменили в другой вкладке. Обновите страницу.']);
+			tc_out(200, ['rev' => $rev, 'changed' => tc_site_state()['changed']]);
+		case 'site-publish': $error = tc_site_publish($me, (int) ($in['rev'] ?? -1)); if ($error) break; tc_out(200, tc_site_state());
+		case 'site-reset': case 'site-load': // бросить черновик или взять в него прошлую версию
+			$doc = $do === 'site-reset' ? tc_site_live()['doc'] : (preg_match('/^\d{8}-\d{6}-[0-9a-f]{4}$/', $id) ? tc_map_read("site-history/$id.json")['doc'] ?? null : null);
+			if (!$doc) { $error = 'Эта версия уже не хранится.'; break; }
+			if (!tc_site_save(tc_site_clean($doc), tc_site_draft()['rev'])) { $error = 'Не записалось.'; break; }
+			tc_out(200, tc_site_state());
+		case 'photo':
+			$img = tc_media_add((string) base64_decode(is_string($in['data'] ?? null) ? $in['data'] : '', true));
+			if ($img === '') { $error = 'Эта картинка не подошла. Нужен файл JPG, PNG или WebP.'; break; }
+			tc_out(200, ['img' => $img]);
 		case 'approve': $error = tc_approve($id, $me, isset($in['place']) && is_array($in['place']) ? tc_place($in['place']) : []); break;
 		case 'reject': $error = tc_reject($id, $me, tc_text($in['reason'] ?? '', 200)); break;
 		case 'delete': $error = tc_place_delete($id, $me); break;
@@ -157,6 +175,7 @@ $v = fn(string $f) => '/lib/' . $f . '?v=' . (int) @filemtime(__DIR__ . '/lib/' 
 <main id="app"><p class="load">Загружаем…</p></main>
 <script src="<?php echo $v('js/map-icons.js'); ?>" data-cfasync="false"></script>
 <script src="<?php echo $v('js/login.js'); ?>" data-cfasync="false"></script>
+<script src="<?php echo $v('js/admin-site.js'); ?>" data-cfasync="false"></script>
 <script src="<?php echo $v('js/admin.js'); ?>" data-cfasync="false"></script>
 </body>
 </html>

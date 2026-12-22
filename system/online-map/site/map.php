@@ -87,6 +87,7 @@ $tcFlags = JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP;
 	var PLACES = <?php echo json_encode($tcPlaces, $tcFlags); ?>;
 	var JS = '/lib/js/map-ui.js?v=<?php echo (int) @filemtime($tcRoot . '/lib/js/map-ui.js'); ?>';
 	var ICONS = '/lib/js/map-icons.js?v=<?php echo (int) @filemtime($tcRoot . '/lib/js/map-icons.js'); ?>';
+	var LIVE = '<?php echo empty($_GET['embed']) ? '/lib/js/map-live.js?v=' . (int) @filemtime($tcRoot . '/lib/js/map-live.js') : ''; /* в админ-панели чат не нужен */ ?>';
 	var CSS = '/lib/css/map-ui.css?v=<?php echo (int) @filemtime($tcRoot . '/lib/css/map-ui.css'); ?>';
 	var wrap = document.getElementById('tc-map');
 	var frame = wrap.querySelector('iframe');
@@ -140,6 +141,8 @@ $tcFlags = JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP;
 		if (e.data.tcMap === 'ready') {
 			clearTimeout(timer);
 			wrap.className = 'tc-map-wrap is-ready';
+			// Чат и онлайн: после карты и отдельно, их сбой карту не трогает
+			if (LIVE) { var d = frame.contentWindow.document, live = d.createElement('script'); live.src = LIVE; d.body.appendChild(live); }
 		} else if (e.data.tcMap === 'hash') {
 			var h = String(e.data.hash);
 			if (!/^#[a-z0-9\/-]+$/.test(h)) return;

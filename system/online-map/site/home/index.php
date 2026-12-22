@@ -1,3 +1,13 @@
+<?php
+/* Главная страница. Тексты, картинки и порядок блоков правят в админ-панели, раздел «Сайт». ?preview: черновик, только для вошедшего */
+require_once __DIR__ . '/lib/module/home-store.php';
+require_once __DIR__ . '/lib/module/home-blocks.php';
+$tcPreview = isset($_GET['preview']) && tc_session() !== '';
+$tcDoc = tc_site_clean(($tcPreview ? tc_site_draft() : tc_site_live())['doc']);
+$tcHero = tc_block($tcDoc, 'hero');
+if ($tcPreview) header('Cache-Control: no-store');
+$tcAsset = fn(string $f) => '/lib/' . $f . '?v=' . (int) @filemtime(__DIR__ . '/lib/' . $f);
+?>
 <!doctype html>
 <html lang="ru-RU">
 <head>
@@ -17,6 +27,10 @@
 <meta property="og:site_name" content="TotemCraft" />
 <?php include 'lib/module/sys-css.php';?>
 <?php include 'lib/module/sys-js.php';?>
+<link rel="stylesheet" href="<?php echo $tcAsset('css/home.css'); ?>">
+<script src="<?php echo $tcAsset('js/home.js'); ?>" data-podium="<?php echo $tcAsset('js/podium.js'); ?>" defer data-cfasync="false"></script>
+<?php if ($tcPreview): ?><script src="<?php echo $tcAsset('js/home-preview.js'); ?>" defer data-cfasync="false"></script><?php endif; ?>
+
 </head>
 <body>
 <?php include 'lib/module/sys-php.php';?>
@@ -31,7 +45,7 @@
 	</div>
 	<div class='landing-ico-scrolldown'>
 	</div>
-	<div class="landing-con-main">
+	<div class="landing-con-main" data-b="hero">
 		<div class="main-img-backdrop">
 		</div>
 		<div id="object-particles">
@@ -45,27 +59,22 @@
 						<div class='landing-ico-logo'>
 						</div>
 						<div class='landing-tx1-heading pulsate'>
-							<h1>TotemCraft<br>
-							 Ванильный сервер</h1>
+							<h1><?php echo str_replace("\n", "<br>\n", tc_e($tcHero['h'])); ?></h1>
 						</div>
 						<div class='landing-tx2-heading'>
-							<p>
-								 TotemCraft - ванильный сервер Minecraft 26.3 без вайпа, доната, приватов и лишних плагинов. В нашей группе Телеграм вы найдете чат, галерею и можете пронаблюдать за трансляцией игрового чата в реальном времени.
-							</p><br>
-							<p>
-								 Чтобы начать игру на сервере просто скопируйте IP адрес и подключайтесь.
-							</p>
+							<?php echo tc_prose($tcHero['t']); ?>
 							<div class='landing-btn-container'>
-							  <div class="build-btn-button copy-ip-button">
+							  <div class="build-btn-button copy-ip-button" data-ip="<?php echo tc_e($tcHero['ip']); ?>">
 							    <div class="build-ico-button">
 							      <div class="build-ico-os">
 							        <img alt="Windows" src="/img/icons/os/windows.png" style='height: 100%; width: 100%; object-fit: contain'/>
 							      </div>
 							    </div>
 							    <div class="build-tx1-button">
-							      <span>Скопировать IP: play.totemcraft.net</span>
+							      <span>Скопировать IP: <?php echo tc_e($tcHero['ip']); ?></span>
 							    </div>
 							  </div>
+							  <?php if (!empty(tc_block($tcDoc, 'online')['show'])): ?><div class="tc-online" data-b="online" role="status"></div><?php endif; ?>
 							</div>
 						</div>
 					</div>
@@ -83,128 +92,7 @@
 	</div>
 	<div class="page-con-container">
 		<div class="page-in-container">
-			<div class="custom-header-block">
-			    <div class='banner-con-title fade-up-onstart'>
-			        <div class='banner-tx1-title fade-up-onstart'>
-			            <h1>Как устроена жизнь на сервере</h1>
-			        </div>
-			        <div class='banner-con-divider'>
-			        </div>
-			        <div class='banner-tx2-title fade-up-onstart'>
-			            <p>
-			                Ознакомьтесь, чтобы погрузиться в наш мир
-			            </p>
-			        </div>
-			    </div>
-			</div>
-			<div class='splitter-con-container'>
-				<div class='splitter-txt-wrapper'>
-					<div class='container-con-block darkmode-block'>
-						<div class='container-con-wrapper'>
-							<div class='container-tx1-block darkmode-txt'>
-								<div class='container-emp-block'>
-								</div>
-								<h2>Идея и геймплей</h2>
-							</div>
-							<div class='container-tx2-block darkmode-txt'>
-								<p>
-									TotemCraft - это классический сервер старой школы. Основная идея - застройка карты красивыми проектами игроков и история которую игроки создают сами. Мы не делаем вайп основного мира. У нас отсутствуют привилегии и креатив, все делается в выживании.<br>
-									<br>
-									На сервере нет телепортов, поэтому мы рекомендуем пользоваться ванильной механикой порталов - через построенное игроками адское метро (незер хаб). <br>
-									<br>
-									Спавн используется как торговая зона - в радиусе 500 игроки могут построить магазины, предварительно получив разрешение от администрации. Несогласованные постройки сносятся после предупреждения.
-								</p>
-							</div>
-						</div>
-					</div>
-				</div>
-				<div class='splitter-img-container splitter-con-right'>
-					<div class='splitter-img-wrapper'>
-						<img src="/img/site/about-project.webp" width="1120" height="630" loading="lazy" decoding="async" alt="">
-					</div>
-				</div>
-			</div>
-			<div class='splitter-con-container'>
-				<div class='splitter-img-container splitter-con-left'>
-					<div class='splitter-img-wrapper'>
-						<img src="/img/site/about-history.webp" width="1120" height="630" loading="lazy" decoding="async" alt="">
-					</div>
-				</div>
-				<div class='splitter-txt-wrapper'>
-					<div class='container-con-block darkmode-block'>
-						<div class='container-con-wrapper'>
-							<div class='container-tx1-block darkmode-txt'>
-								<div class='container-emp-block'>
-								</div>
-								<h2>Кланы и сражения</h2>
-							</div>
-							<div class='container-tx2-block darkmode-txt'>
-								<p>В игре нет PvP и фракционных режимов, но для легкого политического RolePlay была организована система кланов. Цель клана - объединение игроков с общей идеей и историей. Основное их преимущество - возможность проводить PvP сражения.</p>
-								<br>
-								<p>Правила проведения войн: перед сражением лидеры кланов обязаны письменно зафиксировать условия конфликта с помощью книги и пера. Проигравшие выполняют условия победителей. Каждая сторона подписывает свой экземпляр и обменивается им с оппонентом. Убийства игроков вне войны запрещено и карается баном.</p>
-								<br>
-								<p>Для создания клана обратитесь к администрации: у вас должно быть минимум трое участников, лидером наиграно от 120+ часов на сервере (команда /playtime <ник>), клановая база и свой флаг.</p>
-							</div>
-						</div>
-					</div>
-				</div>
-			</div>
-			<div class='splitter-con-container'>
-				<div class='splitter-txt-wrapper'>
-					<div class='container-con-block darkmode-block'>
-						<div class='container-con-wrapper'>
-							<div class='container-tx1-block darkmode-txt'>
-								<div class='container-emp-block'>
-								</div>
-								<h2>Правила и организация</h2>
-							</div>
-							<div class='container-tx2-block darkmode-txt'>
-								<p>• Запрещено воровать и портить чужое имущество</p>
-								<p>• Запрещены читы</p>
-								<p>• Запрещено PvP без обоюдного согласия</p>
-								<p>• Запрещена реклама</p>
-								<p>• Запрещено агрессивное обсуждение политики</p>
-								<p>• Запрещено оскорбление родных</p><br>
-						        <p>
-						            Жалобы, предложения и вопросы игроков принимаются в группе Телеграм и в Дискорде.
-						        </p><br>
-							</div>
-						</div>
-					</div>
-				</div>
-				<div class='splitter-img-container splitter-con-right'>
-					<div class='splitter-img-wrapper'>
-						<img src="/img/site/about-team.webp" width="1120" height="630" loading="lazy" decoding="async" alt="">
-					</div>
-				</div>
-			</div>
-			<div class='splitter-con-container'>
-				<div class='splitter-img-container splitter-con-left'>
-					<div class='splitter-img-wrapper'>
-						<img src="/img/site/about-plugins.webp" width="1120" height="630" loading="lazy" decoding="async" alt="">
-					</div>
-				</div>
-				<div class='splitter-txt-wrapper'>
-					<div class='container-con-block darkmode-block'>
-						<div class='container-con-wrapper'>
-							<div class='container-tx1-block darkmode-txt'>
-								<div class='container-emp-block'>
-								</div>
-								<h2>Плагины и команды</h2>
-							</div>
-							<div class='container-tx2-block darkmode-txt'>
-								<p>Мы используем минимальный набор плагинов, чтобы сохранить ванильность, но обеспечить безопасность и создать небольшой элемент ролевой игры. Плагины:</p>
-								<p>• CoreProtect</p>
-								<p>• PlasmoVoice</p>
-								<p>• SimpleClans</p>
-								<p>• Shopkeepers</p>
-								<p>• LWC</p><br>
-								<p>Более подробно с командами сервера вы можете ознакомиться в закрепленных сообщениях в нашей группе Телеграм или в Дискорде.</p>
-							</div>
-						</div>
-					</div>
-				</div>
-			</div>
+			<div id="tc-blocks"><?php echo tc_blocks($tcDoc); ?></div>
 			<div class='container-con-block darkmode-block'>
 			</div>
 		</div>

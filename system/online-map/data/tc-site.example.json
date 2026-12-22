@@ -1,0 +1,7 @@
+{
+  "server": "/home/minecraft/server",
+  "world": "2025",
+  "port": 20098,
+  "jar": "/home/mapper/client/26.3.jar",
+  "hide": ["ник, которого нет на сайте", "начало_ника*"]
+}

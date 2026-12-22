@@ -4,7 +4,7 @@
 set -uo pipefail
 SRC=$(realpath "$1"); HERE=$(dirname "$(realpath "$0")"); T=$(mktemp -d); W=$T/site; export TC_MAP_DIR=$T/data TC_SITE=$W
 PORT=$((20000 + RANDOM % 20000)); B=http://127.0.0.1:$PORT; PID=
-trap '[ -n "$PID" ] && kill "$PID" 2>/dev/null; rm -rf "$T"' EXIT
+trap '[ -n "$PID" ] && { pkill -P "$PID"; kill "$PID"; } 2>/dev/null; rm -rf "$T"' EXIT
 mkdir -p "$W"/lib/{module,css,js} "$TC_MAP_DIR"; cp -r "$SRC" "$T/src"
 echo "<?php ?>" > "$W/lib/module/sys-meta.php"; echo "<?php include __DIR__ . '/inc-menu.php'; ?>" > "$W/lib/module/sys-php.php"
 bash "$T/src/install.sh" "$T/src" "$W" || { echo "ПЛОХО: файлы не разложились"; exit 1; }
@@ -17,6 +17,10 @@ if (!is_file("$f.php")) { http_response_code(404); return true; }
 chdir($_SERVER['DOCUMENT_ROOT']); require "$f.php"; return true;
 PHP
 echo '[{"id":"spawn","name":"Спавн","kind":"start","icon":"ship","x":0,"y":64,"z":0,"radius":500}]' > "$TC_MAP_DIR/places.json"
+# вместо игрового сервера: файлы рядом. Несколько работников, потому что страница спрашивает этот же сервер
+export TC_FEED=$B/feed/ PHP_CLI_SERVER_WORKERS=4; mkdir -p "$W/feed"; NOW=$(date +%s)
+echo '{"at":'$NOW',"online":2,"max":50,"players":[["Ann","a.png",false],["Bad_1","b.png",true]],"chat":[[1,'$NOW',"Ann","","привет",0],[2,'$NOW',"Bad_1","","скрытое",0]]}' > "$W/feed/live.json"
+echo '{"at":'$NOW',"total":{"hours":1000},"top":{"hours":[["Bad_1",9,"b.png",true],["<b>x",8,"c.png",false],["Ann",7,"a.png",false]],"fish":[]}}' > "$W/feed/records.json"
 php -S 127.0.0.1:$PORT -t "$W" "$T/router.php" > "$T/log" 2>&1 & PID=$!
 for i in $(seq 50); do curl -s -o /dev/null "$B/map" && break; sleep 0.1; done
 
@@ -78,6 +82,26 @@ ok "игрок видит решение" 200 ok "$B/map-add?ids=$ID"
 cab "удалить место" 200 '"status":"no"' '{"do":"delete","id":"'$ID'"}'
 cab "объявление" 200 'Проверка' '{"do":"notice","text":"Проверка <i>","kind":"warn","hours":1}'
 ok "объявление на сайте" 200 'Проверка &lt;i&gt;' "$B/map"
+# главная: содержимое, рекорды, черновик, публикация, история
+ok "рекорды на главной" 200 'class="rc-d"' "$B/"; yes "из рекордов видны игроки" 'grep -q "\"Ann\",7" "$T/r"'; yes "странный ник пропущен" '! grep -qF "<b>x" "$T/r"'; yes "пустая категория без вкладки" '! grep -q "Рыбалка</button>" "$T/r"'
+yes "построек без фото нет" '! grep -q "class=.bl." "$T/r"'
+ok "онлайн и чат" 200 '"online":2' "$B/live"; yes "чат отдан" 'grep -q "привет" "$T/r"'
+cab "раздел «Сайт»" 200 '"rev":0' '{"do":"site"}'; php -r '$s=json_decode(file_get_contents($argv[1]),true);$d=$s["doc"];foreach($d["blocks"] as &$b){if($b["id"]==="idea"){$b["h"]="Новая идея";$b["t"]="**Жир** [вики](https://wiki.totemcraft.net) [зло](javascript:alert(1)) <script>y</script>";}if($b["type"]==="records")$b["hide"]=["bad_1"];if($b["id"]==="clans")$b["show"]=false;}$d["blocks"][]=["id"=>"evil","type"=>"iframe"];echo json_encode(["do"=>"site-save","rev"=>0,"doc"=>$d]);' "$T/r" > "$T/doc"
+ok "черновик без входа" 401 error "${J[@]}" -d @"$T/doc" "$B/admin"; ok "черновик сохранён" 200 '"rev":1,"changed":true' "${J[@]}" -H "Cookie: $CK" -d @"$T/doc" "$B/admin"; ok "правка из другой вкладки не затирает" 409 error "${J[@]}" -H "Cookie: $CK" -d @"$T/doc" "$B/admin"
+ok "черновика на сайте нет" 200 'Идея и геймплей' "$B/"; ok "чужому черновик не показан" 200 'Идея и геймплей' "$B/?preview"; ok "вошедшему показан" 200 'Новая идея' -H "Cookie: $CK" "$B/?preview"
+cab "публикация" 200 '"changed":false' '{"do":"site-publish","rev":1}'; ok "на сайте новое" 200 'Новая идея' "$B/"
+yes "разметка текста" 'grep -qF "<b>Жир</b> <a href=\"https://wiki.totemcraft.net\">вики</a>" "$T/r"'; yes "чужой код обезврежен" '! grep -qF "<script>y" "$T/r" && ! grep -qF "href=\"javascript" "$T/r"'; yes "спрятанного блока нет" '! grep -q "Кланы и сражения" "$T/r"'; yes "скрытого ника нет, следующий поднялся" '! grep -q "Bad_1" "$T/r" && grep -q "\"Ann\",7" "$T/r"'
+yes "неизвестный блок не сохранён" '! grep -q evil "$TC_MAP_DIR/site.json"'; sleep 1; ok "скрытый ник и из чата убран" 200 '"online":1' "$B/live"; yes "и его сообщения" '! grep -q "скрытое" "$T/r"'
+H=$(ls "$TC_MAP_DIR/site-history" | tail -1); cab "прошлая версия в черновик" 200 'Идея и геймплей' '{"do":"site-load","id":"'${H%.json}'"}'; ok "на сайте пока новая" 200 'Новая идея' "$B/"; cab "чужой файл как версия" 400 error '{"do":"site-load","id":"../auth"}'; cab "сброс черновика" 200 '"changed":false' '{"do":"site-reset"}'
+php -r '$i=imagecreatetruecolor(1500,800);imagepng($i);' > "$T/p.png"; echo '{"do":"photo","data":"'$(base64 -w0 "$T/p.png")'"}' > "$T/photo"
+ok "картинка без входа" 401 error "${J[@]}" -d @"$T/photo" "$B/admin"; ok "картинка принята" 200 '"img"' "${J[@]}" -H "Cookie: $CK" -d @"$T/photo" "$B/admin"; IMG=$(grep -oE '[0-9a-f]{20}\.webp' "$T/r"); cab "не картинка" 400 error '{"do":"photo","data":"'$(echo '<?php echo 1;' | base64 -w0)'"}'
+ok "картинка открывается" 200 '' "$B/media?f=$IMG"; ok "и маленькая" 200 '' "$B/media?f=${IMG%.webp}-s.webp"; ok "чужой файл не отдать" 404 '' "$B/media?f=../auth.json"
+cab "фото места" 200 "$IMG" '{"do":"save","id":"spawn","place":{"name":"Спавн","kind":"start",'$P',"img":"'$IMG'"}}'; cab "чужой адрес фото" 400 error '{"do":"save","id":"spawn","place":{"name":"Спавн",'$P',"img":"https://evil.example/x.webp"}}'
+cab "правка без фото его не теряет" 200 "$IMG" '{"do":"save","id":"spawn","place":{"name":"Спавн","kind":"start",'$P'}}'
+yes "фото из консоли" 'php "$T/src/map-places" photo spawn < "$T/p.png" >/dev/null'
+# игровой сервер замолчал
+echo '{"at":'$((NOW - 600))',"online":2,"max":50,"players":[],"chat":[]}' > "$W/feed/live.json"; sleep 4; ok "старое число не висит" 200 '"online":null' "$B/live"
+rm -rf "$W/feed" "$TC_MAP_DIR/cache"; ok "без данных главная работает" 200 'Новая идея' "$B/"; yes "и без блока рекордов" '! grep -q "class=.rc." "$T/r"'; ok "онлайн без данных" 200 '"online":null' "$B/live"
 # ключ ассистента и копия
 ok "ассистент без ключа" 404 '' -d '{"do":"list"}' "$B/map-review"
 A=(-H "Authorization: Bearer $(php "$T/src/map-places" bot-key)")

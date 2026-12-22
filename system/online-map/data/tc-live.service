@@ -1,0 +1,25 @@
+[Unit]
+Description=TotemCraft: online and public chat for the site and the map
+After=network.target
+
+[Service]
+User=mapper
+# Правила фильтра живут в боте Discord: берём свежие при каждом запуске (в git их нет)
+ExecStartPre=-+/usr/bin/install -o root -g mapper -m 640 -t /opt/tc-data /home/totemcraftcore/TotemCraftCore/guard.py /home/totemcraftcore/TotemCraftCore/lexicon.py
+ExecStart=/usr/bin/python3 /opt/tc-data/tc_data.py live
+StateDirectory=tc-site
+StateDirectoryMode=0755
+Restart=always
+RestartSec=10
+# игре процессор и память отдаются первыми
+Nice=15
+CPUQuota=25%
+MemoryMax=200M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+Environment=PYTHONDONTWRITEBYTECODE=1
+
+[Install]
+WantedBy=multi-user.target

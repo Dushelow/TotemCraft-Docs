@@ -1,7 +1,7 @@
 /* Админ-панель: заявки на карту, места, объявление, журнал. Страница: admin.php, вход: login.js */
 (function () {
 	'use strict';
-	var app = document.getElementById('app'), S = null, tab = 'queue', edit = null, query = '', frame = null, side = null, main = null, spot = null, only = '';
+	var app = document.getElementById('app'), S = null, tab = 'queue', edit = null, query = '', frame = null, side = null, main = null, spot = null, only = '', site = null;
 	var KINDS = { build: 'Постройка', city: 'Город', trade: 'Торговля' };
 	var REASONS = ['На этом месте нет постройки', 'Это чужая база', 'Неподходящее название или описание', 'Такое место уже есть на карте'];
 
@@ -31,6 +31,7 @@
 	var ART = {
 		queue: draw24('<path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5.5 5h13L21 13v6H3v-6z"/>'), places: draw24('<path d="M12 21s-7-6.2-7-11.500a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'),
 		notice: draw24('<path d="M4 10v4h4l8 5V5L8 10z"/><path d="M19.5 9.500a4 4 0 0 1 0 5"/>'), log: draw24('<path d="M4 12a8 8 0 1 0 2.5-5.800L4 8.5"/><path d="M4 4v4.500h4.500M12 8v4.500l3 2"/>'),
+		pages: draw24('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8.5 9v11"/>'),
 		me: draw24('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'), site: draw24('<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>'), out: draw24('<path d="M14 4H5v16h9M10 12h11M17.5 8.5 21 12l-3.5 3.5"/>')
 	};
 	function sign(html, title, fn) { return el('button', { type: 'button', className: 'sign', title: title, 'aria-label': title, html: html, on: { click: fn } }); }
@@ -52,6 +53,34 @@
 
 	/* Вход устарел: окно входа поверх панели, несохранённая правка остаётся на месте */
 	function login(note) { window.tcLogin({ note: note, done: function (s) { S = s; if (/^#setup=/.test(location.hash)) history.replaceState(null, '', location.pathname); if (frame) toast('Вы снова вошли'); else start(); } }); }
+
+	/* Картинку с устройства ужимаем прямо в браузере: на сервер уходит небольшой файл */
+	function squeeze(src, w, h) {
+		var k = Math.min(1, 1600 / w), c = document.createElement('canvas'), q = .88, url; c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+		do { url = c.toDataURL('image/webp', q); if (url.indexOf('data:image/webp') !== 0) url = c.toDataURL('image/jpeg', q); q -= .12; } while (url.length > 900000 && q > .2);
+		return api({ do: 'photo', data: url.slice(url.indexOf(',') + 1) }).then(function (r) { return r.img; });
+	}
+	function mediaUrl(img, thumb) { return !img || img[0] === '/' ? img : '/media?f=' + (thumb ? img.replace('.webp', '-s.webp') : img); }
+	/* Поле с картинкой: показать, заменить, убрать. extra: ещё одна кнопка */
+	function picture(img, done, extra) {
+		var box = el('div', { className: 'pic' }), file = el('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', hidden: true });
+		function fail(e) { box.classList.remove('busy'); if (e && e.code === 401) login(e.error); else toast(e && e.error || 'Не получилось открыть картинку. Нужен файл JPG, PNG или WebP.', true); }
+		function set(p) { box.classList.add('busy'); p.then(function (v) { img = v; done(v); fill(); }).catch(fail); }
+		file.addEventListener('change', function () { var f = file.files[0]; file.value = ''; if (f) set(createImageBitmap(f).then(function (b) { return squeeze(b, b.width, b.height); })); });
+		function fill() {
+			box.className = 'pic'; box.textContent = '';
+			box.appendChild(img ? el('img', { src: mediaUrl(img), alt: '' }) : el('div', { className: 'none' }, 'Нет картинки'));
+			box.appendChild(el('div', {}, [btn(img ? 'Заменить' : 'Загрузить', function () { file.click(); }, 'small'), extra ? btn(extra[0], function () { set(extra[1]()); }, 'small') : null, img ? btn('Убрать', function () { img = ''; done(''); fill(); }, 'small bad') : null, file]));
+		}
+		fill(); return box;
+	}
+	/* Фото места прямо с онлайн-карты */
+	function shot() {
+		return new Promise(function (ok, no) {
+			var x = +edit.f.x.value, y = +edit.f.y.value, z = +edit.f.z.value, w = inner(); if (!w || !w.tcMap || !edit.f.x.value || !edit.f.z.value) return no({ error: 'Сначала укажите точку на карте.' });
+			w.tcMap.shot(x, y || 64, z, function (c) { ok(squeeze(c, c.width, c.height)); });
+		});
+	}
 
 	/* ---------- Карта справа ---------- */
 	function inner() { try { return frame.contentWindow.frames[0]; } catch (e) { return null; } }
@@ -85,7 +114,7 @@
 		}
 	});
 	/* Несохранённую правку молча не теряем */
-	function values() { var o = {}; Object.keys(edit.f).forEach(function (k) { o[k] = edit.f[k].type === 'checkbox' ? edit.f[k].checked : edit.f[k].value; }); o.icon = edit.icon; return o; }
+	function values() { var o = {}; Object.keys(edit.f).forEach(function (k) { o[k] = edit.f[k].type === 'checkbox' ? edit.f[k].checked : edit.f[k].value; }); o.icon = edit.icon; o.img = edit.img; return o; }
 	function dirty() { return !!edit && !!edit.was && JSON.stringify(values()) !== edit.was; }
 	function leave() { return !dirty() || confirm('Правка «' + (edit.f.name.value || 'Новое место') + '» не сохранена. Бросить её?'); }
 	window.addEventListener('beforeunload', function (e) { if (dirty()) e.preventDefault(); });
@@ -100,8 +129,9 @@
 		app.textContent = ''; app.className = 'cab';
 		side = el('nav'); main = el('section', { className: 'work' });
 		frame = el('iframe', { src: '/map?embed=1', title: 'Карта' });
+		site = window.tcAdminSite({ el: el, btn: btn, sign: sign, toast: toast, api: api, picture: picture, login: login, small: small, state: function () { return S; }, openPlace: function (p) { openEdit(p, false); } });
 		app.appendChild(el('header', {}, [el('div', { className: 'brand' }, [el('b', {}, 'TotemCraft'), el('small', {}, 'Админ-панель')]), side, el('div', { className: 'exits' }, [
-			el('a', { href: '/' }, [el('span', { html: ART.site }), 'Открыть сайт']), btn([el('span', { html: ART.out }), 'Выйти'], function () { if (leave()) out('logout'); })])])); app.appendChild(main); app.appendChild(el('div', { className: 'map' }, frame));
+			el('a', { href: '/' }, [el('span', { html: ART.site }), 'Открыть сайт']), btn([el('span', { html: ART.out }), 'Выйти'], function () { if (leave()) out('logout'); })])])); app.appendChild(main); app.appendChild(el('div', { className: 'map' }, frame)); app.appendChild(site.view);
 		draw();
 		fromHash();
 	}
@@ -117,15 +147,16 @@
 		var n = waiting().length;
 		document.title = (n ? '(' + n + ') ' : '') + 'Админ-панель';
 		side.textContent = '';
-		[['queue', 'Заявки'], ['places', 'Места'], ['notice', 'Объявление'], ['log', 'Журнал'], ['me', 'Настройки']].forEach(function (t) {
+		[['queue', 'Заявки'], ['places', 'Места'], ['pages', 'Сайт'], ['notice', 'Объявление'], ['log', 'Журнал'], ['me', 'Настройки']].forEach(function (t) {
 			var b = btn([el('span', { html: ART[t[0]] }), t[1]], function () { if (!leave()) return; tab = t[0]; edit = null; draw(); onMap(function (m) { m.clear(); }); });
 			if (t[0] === 'queue' && n) b.appendChild(el('i', {}, String(n)));
 			if (tab === t[0]) b.setAttribute('aria-current', 'page');
 			side.appendChild(b);
 		});
 		main.textContent = ''; main.scrollTop = 0; if (small()) window.scrollTo(0, 0);
+		app.classList.toggle('is-site', tab === 'pages' && !edit);
 		if (edit) return drawEdit();
-		({ queue: drawQueue, places: drawPlaces, notice: drawNotice, log: drawLog, me: drawMe })[tab]();
+		({ queue: drawQueue, places: drawPlaces, pages: function () { site.draw(main); }, notice: drawNotice, log: drawLog, me: drawMe })[tab]();
 	}
 	function near(q) {
 		var best = null, d = 200;
@@ -178,7 +209,7 @@
 		if (!p && !small()) edit.f.name.focus();
 	}
 	function drawEdit() {
-		var p = edit.p, f = edit.f; edit.icon = p.icon;
+		var p = edit.p, f = edit.f; edit.icon = p.icon; edit.img = p.img || '';
 		function field(key, label, props, tag) { f[key] = el(tag || 'input', Object.assign({ value: p[key] === undefined ? '' : String(p[key]) }, props)); return el('label', {}, [label, f[key]]); }
 		function select(key, label, opts) { f[key] = el('select', {}, opts.map(function (o) { return el('option', { value: String(o[0]) }, o[1]); })); f[key].value = String(p[key]); if (f[key].selectedIndex < 0) { f[key].appendChild(el('option', { value: String(p[key]) }, 'Как сейчас (' + p[key] + ')')); f[key].value = String(p[key]); } return el('label', {}, [label, f[key]]); }
 		var icons = window.tcIconPicker(p.icon, function (k) { edit.icon = k; });
@@ -194,6 +225,7 @@
 			el('div', { className: 'three' }, [field('x', 'X', { inputMode: 'text' }), field('y', 'Y', {}), field('z', 'Z', {})]), el('p', { className: 'dim' }, edit.isNew || edit.q ? 'Нажмите на карту, и координаты подставятся сами.' : 'Перетащите метку на карте или нажмите на новое место.'), btn('Выбрать на карте', showMap, 'phone'),
 			select('kind', 'Что это', (p.kind === 'start' ? [['start', 'Спавн']] : []).concat(Object.keys(KINDS).map(function (k) { return [k, KINDS[k]]; }))),
 			el('span', { className: 'cap' }, 'Значок'), icons, field('text', 'Описание', { maxLength: 400, rows: 4 }, 'textarea'),
+			el('span', { className: 'cap' }, 'Фото для главной страницы'), picture(edit.img, function (v) { edit.img = v; }, ['Снять с карты', shot]),
 			field('wiki', 'Страница вики', { placeholder: 'Ссылка, можно не заполнять' }), field('by', 'От какого игрока', { maxLength: 40 }), field('keys', 'Ещё слова для поиска', { maxLength: 200 }),
 			el('div', { className: 'two' }, [field('rank', 'Порядок, меньше значит выше', {}), select('zoom', 'Вид при открытии', [[-1, 'Близко'], [-2, 'Обычно'], [-3, 'Далеко'], [-4, 'Очень далеко']])]),
 			edit.q ? null : el('label', { className: 'check' }, [f.hide, 'Скрыть с карты']),

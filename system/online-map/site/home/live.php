@@ -1,0 +1,12 @@
+<?php
+/* Онлайн и общий чат: /live. Все посетители читают один сохранённый ответ, игровой сервер спрашиваем не чаще раза в 3 секунды.
+   /live?n отдаёт только число играющих. Нет свежих данных: online = null, и строка на сайте пропадает. */
+require __DIR__ . '/lib/module/home-store.php';
+$d = tc_feed('live.json', 3, 86400);
+$hide = array_map('strtolower', tc_block(tc_site_live()['doc'], 'records')['hide'] ?? []);
+$seen = fn($nick) => is_string($nick) && !in_array(strtolower($nick), $hide, true);
+$all = $d['players'] ?? []; $players = array_values(array_filter($all, fn($p) => $seen($p[0] ?? null)));
+$ok = isset($d['online']) && time() - ($d['at'] ?? 0) < 90;
+$out = ['online' => $ok ? max(0, $d['online'] - count($all) + count($players)) : null, 'max' => $ok ? $d['max'] : null];
+if (!isset($_GET['n'])) $out += ['players' => $ok ? $players : [], 'chat' => array_values(array_filter($d['chat'] ?? [], fn($c) => $seen($c[2] ?? null) && $c[1] > time() - 86400))];
+tc_out(200, $out);

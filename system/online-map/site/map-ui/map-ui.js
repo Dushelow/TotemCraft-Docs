@@ -481,7 +481,20 @@
 		go: function (id) { places.forEach(function (p) { if (p.id === id) select(p, true); }); },
 		point: function (x, z, fly) { showPoint(x, z, fly); },
 		move: function (x, z) { if (selected) shift({ x: x, y: 64, z: z }); else showPoint(x, z, false); },
-		clear: function () { clearExtras(); layout(); }
+		clear: function () { clearExtras(); layout(); },
+		/* Снимок карты вокруг точки для фото места: ждём картинки карты и рисуем их на холст */
+		shot: function (x, y, z, done) {
+			var W = 1120, H = 630, size = map.getSize(), k = Math.max(W / size.x, H / size.y), n = 0;
+			map.setView(ll(x, y, z), conf.maxZoom - 1, { animate: false });
+			(function wait() {
+				var tiles = Array.prototype.slice.call(document.querySelectorAll('.leaflet-tile-pane img.leaflet-tile'));
+				if (n++ < 60 && (n < 4 || !tiles.length || tiles.some(function (t) { return !t.complete; }))) return setTimeout(wait, 150);
+				var c = document.createElement('canvas'), g = c.getContext('2d'), o = map.getContainer().getBoundingClientRect(); c.width = W; c.height = H; g.fillStyle = '#1a1a1a'; g.fillRect(0, 0, W, H);
+				var dx = (W - size.x * k) / 2, dy = (H - size.y * k) / 2;
+				tiles.forEach(function (t) { if (!t.naturalWidth) return; var r = t.getBoundingClientRect(); g.drawImage(t, Math.round(dx + (r.left - o.left) * k), Math.round(dy + (r.top - o.top) * k), Math.ceil(r.width * k), Math.ceil(r.height * k)); });
+				done(c);
+			})();
+		}
 	};
 	/* Команды панели выполняем от имени самой карты: иначе Overviewer пишет положение в адрес панели, и карта пропадает (Online Map.md, «Ловушка») */
 	if (EMBED) Object.keys(api).forEach(function (k) { var f = api[k]; api[k] = function () { var a = arguments; setTimeout(function () { f.apply(null, a); }, 0); }; });
