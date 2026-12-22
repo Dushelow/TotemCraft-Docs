@@ -1,0 +1,50 @@
+#!/bin/bash
+# Выкладка карты и кабинета, работает на сервере сайта от root. Обычно запускает deploy.ps1 с компьютера.
+#   release.sh deploy <папка site> <версия>   тесты, копия, раскладка, проверка сайта; не прошла проверка: сама возвращает прежнее
+#   release.sh rollback                       вернуть файлы, какими они были до последней выкладки (данные не трогает)
+#   release.sh check                          что выложено и работает ли
+#   release.sh password                       одноразовая ссылка для нового пароля кабинета
+# Имя страницы кабинета лежит только на сервере: /etc/totemcraft-site.conf, строка CABINET=имя
+set -euo pipefail
+W=/var/www/totemcraft; BK=/root/site_backups/releases; CONF=/etc/totemcraft-site.conf; VER=/var/lib/totemcraft-map/VERSION
+CABINET=$(sed -n 's/^CABINET=\([a-z0-9-]*\)$/\1/p' "$CONF"); [ -n "$CABINET" ] || { echo "нет CABINET= в $CONF"; exit 1; }
+# Всё, что меняет выкладка: по этому списку делается и копия, и откат
+FILES="map.php map-add.php map-review.php 404.php $CABINET.php lib/module/map-store.php lib/module/notice.php lib/module/sys-php.php lib/module/inc-menu.php lib/js/map-ui.js lib/js/map-icons.js lib/js/cabinet.js lib/css/map-ui.css lib/css/cabinet.css"
+
+page() { curl -sk --max-time 15 --resolve totemcraft.net:443:127.0.0.1 -o /tmp/tc-page -w '%{http_code}' "https://totemcraft.net/$1"; }
+smoke() { # живой сайт через свой nginx, без Cloudflare
+	local bad=0 code
+	want() { code=$(page "$1" || true); if [ "$code" != "$2" ] || { [ -n "$3" ] && ! grep -qF -- "$3" /tmp/tc-page; }; then echo "  не работает: $4 (код $code)"; bad=1; fi; }
+	want "" 200 "TotemCraft" "главная"
+	want map 200 '"id":"' "карта с местами"
+	want "map-add?ids=u0000000000" 200 "" "приём заявок"
+	want "$CABINET" 200 cabinet.js "кабинет"
+	want map-review 404 "" "закрытый вход ассистента"
+	return $bad
+}
+restore() { # $1: папка копии. Файла не было до выкладки: убираем ровно его
+	local f; [ -d "${1:?}/site" ] || { echo "копия $1 испорчена"; return 1; }
+	for f in $FILES; do if [ -e "$1/site/$f" ]; then cp -a "$1/site/$f" "$W/$f"; else rm -f "${W:?}/${f:?}"; fi; done
+	cp -a "$1/map-places" /usr/local/bin/map-places
+	if [ -e "$1/VERSION" ]; then cp -a "$1/VERSION" "$VER"; else echo "нет отметки" > "$VER"; fi
+}
+copies() { ls -1 "$BK" 2>/dev/null | grep -E '^[0-9]{4}-[0-9-]+_[0-9-]+$' || true; }
+case "${1:-}" in
+deploy)
+	SRC=$2; HERE=$(dirname "$(realpath "$0")"); P=$(mktemp -d /tmp/tc-release.XXXXXX); trap 'rm -r "${P:?}"' EXIT
+	cp "$SRC"/map.php "$SRC"/404.php "$SRC"/inc-menu.php "$SRC"/map-ui/* "$SRC"/cabinet/* "$P/"
+	echo "Тесты..."; bash "$HERE/tests/run.sh" "$P" || { echo TESTS_FAIL; exit 1; }
+	B=$BK/$(date +%Y-%m-%d_%H-%M-%S); mkdir -p "$B/site"; (cd "$W"; for f in $FILES; do [ ! -e "$f" ] || cp -a --parents "$f" "$B/site/"; done)
+	cp -a /usr/local/bin/map-places "$B/"; [ ! -e "$VER" ] || cp -a "$VER" "$B/"; cp -a /var/lib/totemcraft-map "$B/data"; echo "Копия: $B"
+	if bash "$P/install.sh" "$P" "$W" "$CABINET" && install -m 755 "$P/map-places" /usr/local/bin/map-places && smoke; then
+		echo "${3:-?} $(date '+%Y-%m-%d %H:%M')" > "$VER"; echo STATUS_OK
+	else restore "$B"; mv "$B" "$B.failed"; if smoke; then echo ROLLBACK_OK; else echo ROLLBACK_FAIL; fi; exit 1; fi ;;
+rollback)
+	N=$(copies | tail -1); [ -n "$N" ] || { echo "Копий нет, откатывать некуда"; exit 1; }
+	restore "$BK/$N"; mv "$BK/$N" "$BK/$N.undone"; echo "Вернули файлы из копии $N"; smoke && echo STATUS_OK ;;
+check)
+	echo "Версия: $(cat "$VER" 2>/dev/null || echo 'нет отметки')"; echo "Копий для отката: $(copies | wc -l)"
+	echo "Заявок ждёт: $(runuser -u www-data -- map-places list | sed -n 's/^Всего: //p')"; echo "Свободно на диске: $(df -h / | awk 'NR==2{print $4}')"; smoke && echo STATUS_OK ;;
+password) L=$(runuser -u www-data -- map-places setup); echo "Откройте один раз, действует 7 дней: https://totemcraft.net/$CABINET$L"; echo STATUS_OK ;;
+*) sed -n '2,7p' "$0"; exit 1 ;;
+esac

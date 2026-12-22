@@ -1,0 +1,16 @@
+[Unit]
+Description=TotemCraft: копия данных карты и оповещения о заявках (без ИИ)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/map-watch/map_watch.py
+StateDirectory=totemcraft-map-watch
+StateDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+PrivateTmp=yes
+NoNewPrivileges=yes
+MemoryMax=100M
+TimeoutStartSec=120

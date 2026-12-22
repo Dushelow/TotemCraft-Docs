@@ -12,3 +12,5 @@ install -m 644 "$S"/map-add.php "$S"/map-review.php "$W"/
 install -m 644 "$S"/cabinet.php "$W/$NAME.php"
 grep -q notice.php "$W"/lib/module/sys-php.php || printf '\n%s\n' "<?php include_once __DIR__ . '/notice.php'; ?>" >> "$W"/lib/module/sys-php.php
 install -m 755 "$S"/map.php "$W"/
+install -m 644 "$S"/404.php "$W"/
+install -m 644 "$S"/inc-menu.php "$W"/lib/module/
