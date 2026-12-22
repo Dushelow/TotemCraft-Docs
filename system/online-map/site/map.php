@@ -28,7 +28,7 @@ window.pJSDom = [{ pJS: {} }];
 html, body { background: #1a1a1a; overflow: hidden; }
 .tc-map-wrap {
 	position: fixed;
-	top: 72px;
+	top: calc(<?php echo empty($_GET['embed']) ? '72px' : '0px'; ?> + var(--tc-notice, 0px));
 	left: 0;
 	right: 0;
 	bottom: 0;
@@ -70,7 +70,7 @@ html, body { background: #1a1a1a; overflow: hidden; }
 </style>
 </head>
 <body>
-<?php include 'lib/module/sys-php.php';?>
+<?php if (empty($_GET['embed'])) include 'lib/module/sys-php.php'; /* embed: карта внутри кабинета, без шапки */ ?>
 <div class="tc-map-wrap" id="tc-map">
 	<iframe title="Онлайн-карта TotemCraft" allowfullscreen></iframe>
 	<div class="tc-map-note" role="status">
@@ -79,11 +79,10 @@ html, body { background: #1a1a1a; overflow: hidden; }
 	</div>
 </div>
 <?php
-/* Места на карте: map-places.json, оформление: lib/js/map-ui.js и lib/css/map-ui.css */
+/* Места лежат в /var/lib/totemcraft-map/places.json, правят их в кабинете. Оформление: lib/js/map-ui.js, map-icons.js и lib/css/map-ui.css */
 $tcRoot = __DIR__;
-$tcPlaces = json_decode((string) @file_get_contents($tcRoot . '/map-places.json'), true);
 require_once $tcRoot . '/lib/module/map-store.php';
-$tcPlaces = array_merge(is_array($tcPlaces) ? $tcPlaces : array(), tc_map_read('places.json')); // вторые прислали игроки
+$tcPlaces = array_values(array_filter(tc_map_read('places.json'), fn($p) => empty($p['hide'])));
 $tcFlags = JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP;
 ?>
 <script data-cfasync="false">
@@ -92,6 +91,7 @@ $tcFlags = JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP;
 	var SRC = '/livemap/';
 	var PLACES = <?php echo json_encode($tcPlaces, $tcFlags); ?>;
 	var JS = '/lib/js/map-ui.js?v=<?php echo (int) @filemtime($tcRoot . '/lib/js/map-ui.js'); ?>';
+	var ICONS = '/lib/js/map-icons.js?v=<?php echo (int) @filemtime($tcRoot . '/lib/js/map-icons.js'); ?>';
 	var CSS = '/lib/css/map-ui.css?v=<?php echo (int) @filemtime($tcRoot . '/lib/css/map-ui.css'); ?>';
 	var wrap = document.getElementById('tc-map');
 	var frame = wrap.querySelector('iframe');
@@ -121,17 +121,20 @@ $tcFlags = JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP;
 		try { w = frame.contentWindow; d = w.document; } catch (e) { return fail(); }
 		if (!w.overviewer || !w.overviewer.map || !w.overviewerConfig) return fail();
 
-		w.TC_MAP = { places: PLACES, site: location.origin + location.pathname, hash: location.hash };
+		w.TC_MAP = { embed: <?php echo empty($_GET['embed']) ? 'false' : 'true'; ?>, places: PLACES, site: location.origin + location.pathname, hash: location.hash };
 		d.documentElement.lang = 'ru';
 		var css = d.createElement('link');
 		css.rel = 'stylesheet';
 		css.href = CSS;
 		// Сначала стили, потом скрипт: он измеряет подписи и панель
 		css.onload = function () {
-			var js = d.createElement('script');
-			js.src = JS;
-			js.onerror = fail;
-			d.body.appendChild(js);
+			[ICONS, JS].forEach(function (src) {
+				var js = d.createElement('script');
+				js.src = src;
+				js.async = false; // по порядку: сначала значки
+				js.onerror = fail;
+				d.body.appendChild(js);
+			});
 		};
 		css.onerror = fail;
 		d.head.appendChild(css);

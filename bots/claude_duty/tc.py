@@ -52,6 +52,10 @@ Telegram (заявки и обращения видны только здесь:
   tg-send <tg_id> [--close] (текст на вход)   личное сообщение игроку; --close закрывает его обращение
   tg-close <tg_id>                      закрыть решённое обращение молча
   tg-group <номер>   (текст на вход)    ответ в общем чате Telegram на сообщение с этим номером
+Карта на сайте (места, которые прислали игроки):
+  map-list                              ждущие заявки и кто строил рядом (CoreProtect, 60 блоков вокруг)
+  map-approve <id>                      принять место, оно сразу появится на карте
+  map-reject <id>    (причина на вход)  отклонить; причину увидит игрок
 """
 import base64
 import datetime
@@ -96,6 +100,9 @@ BAN_REASONS = ('Читы', 'Реклама', 'Взлом', 'Гриф', 'Обхо
 SNOWFLAKE = re.compile(r'^\d{15,21}$')
 PROOF = re.compile(r'^https://\S{10,300}$')
 VULCAN = MC + '/plugins/Vulcan/violations.txt'
+MAP_API = 'https://totemcraft.net/map-review'
+MAP_KEY = '/etc/tcclaude/map.key'         # ключ только к заявкам на карту; только root
+MAP_ID = re.compile(r'^u[0-9a-f]{10}$')
 
 
 def die(msg):
@@ -171,6 +178,57 @@ def query(path, sql, deny_tables=(), deny_columns=()):
             print(' | '.join('' if v is None else str(v)[:300] for v in row))
     except sqlite3.Error as e:
         die(f'запрос не выполнен: {e}')
+
+
+# ── Карта на сайте ───────────────────────────────────────────────
+def map_api(body):
+    try:
+        key = open(MAP_KEY, encoding='utf-8').read().strip()
+    except OSError:
+        die('нет ключа карты')
+    req = urllib.request.Request(MAP_API, data=json.dumps(body).encode(), method='POST', headers={
+        'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json', 'User-Agent': 'TotemCraftDuty/1.0'})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        text = e.read().decode('utf-8', 'replace')
+        try:
+            text = json.loads(text)['error']
+        except (ValueError, KeyError, TypeError):
+            text = f'код {e.code}'
+        die('сайт не принял: ' + text)
+    except OSError as e:
+        die(f'сайт не отвечает: {e}')
+
+
+def builders(x, z, radius=60):
+    """Кто поставил больше всего блоков вокруг точки: по одному столбцу x, чтобы работал индекс базы."""
+    level = 'world'
+    for line in open(MC + '/server.properties', encoding='utf-8', errors='replace'):
+        if line.startswith('level-name='):
+            level = line.split('=', 1)[1].strip()
+    db = sqlite3.connect(f'file:{COREPROTECT}?mode=ro', uri=True, timeout=10)
+    wid = db.execute('SELECT id FROM co_world WHERE world=?', (level,)).fetchone()
+    if not wid:
+        return 'мир не найден в CoreProtect'
+    start, count = datetime.datetime.now(), {}
+    for column in range(x - radius, x + radius + 1):
+        for user, n in db.execute('SELECT user, count(*) FROM co_block WHERE wid=? AND x=? AND z BETWEEN ? AND ? AND action=1 '
+                                  'AND rolled_back=0 GROUP BY user', (wid[0], column, z - radius, z + radius)):
+            count[user] = count.get(user, 0) + n
+        if (datetime.datetime.now() - start).total_seconds() > 40:
+            return 'CoreProtect отвечает слишком долго, проверьте вручную'
+    out = []
+    for user, n in sorted(count.items(), key=lambda i: -i[1]):
+        name = db.execute('SELECT user FROM co_user WHERE id=?', (user,)).fetchone()
+        if name and not name[0].startswith('#'):
+            out.append(f'{name[0]} {n}')
+        if len(out) == 6:
+            break
+    first = db.execute('SELECT time FROM co_block ORDER BY rowid LIMIT 1').fetchone()
+    since = datetime.datetime.fromtimestamp(first[0]).strftime('%d.%m.%Y') if first else '?'
+    return (', '.join(out) or 'записей нет') + f' (журнал с {since}, постройки старше в нём не видны)'
 
 
 # ── Discord ──────────────────────────────────────────────────────
@@ -508,6 +566,19 @@ def main(argv):
             die('причина отказа обязательна: 3-1000 знаков, её увидит игрок')
         record(cmd, f'{args[0]} {json.dumps(text[:200], ensure_ascii=False)}')
         sys.exit(outbox([cmd[3:], args[0]], text))
+    elif cmd == 'map-list':
+        wait = map_api({'do': 'list'})['wait']
+        for q in wait[:20]:
+            print(f"{q['id']} | {q['at']} UTC | ник {q['nick']} | {q['name']} | {q['kind']} | {q['x']} {q['y']} {q['z']} | {q['text']}")
+            print(f"    строили рядом: {builders(int(q['x']), int(q['z']))}")
+        print(f'ждут решения: {len(wait)}')
+    elif cmd in ('map-approve', 'map-reject'):
+        if not args or not MAP_ID.match(args[0]):
+            die(f'нужно: {cmd} <id из map-list>')
+        reason = stdin_text(200) if cmd == 'map-reject' else ''
+        map_api({'do': cmd[4:], 'id': args[0], 'reason': reason})
+        record(cmd, f'{args[0]} {json.dumps(reason, ensure_ascii=False)}')
+        print('готово')
     else:
         die(f'нет такого действия: {cmd}. Список: tc help')
 

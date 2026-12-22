@@ -3,52 +3,16 @@
 (function () {
 	'use strict';
 	var map = overviewer.map, conf = overviewerConfig.tilesets[0];
-	var places = window.TC_MAP.places, site = window.TC_MAP.site, WIKI = 'https://wiki.totemcraft.net';
+	var EMBED = !!window.TC_MAP.embed, places = window.TC_MAP.places, site = window.TC_MAP.site, WIKI = 'https://wiki.totemcraft.net';
 	var EDGE = 10000, START = { x: 333, z: -777 }, START_ZOOM = -7;
 	var KINDS = { start: 'Спавн', city: 'Город', build: 'Постройка', trade: 'Торговля' };
 	var FILTERS = [['', 'Все'], ['city', 'Города'], ['build', 'Постройки'], ['trade', 'Торговля']];
 	var narrow = window.matchMedia('(max-width: 700px)');
 	var filter = '', selected = null, point = null, pointMarker = null, zone = null, hashLock = '', moving = false;
 	var form = null, draft = {}, byCoords = false, MINE = 'tcMapMine';
-	var PICK = { house: 'Дом', castle: 'Замок', church: 'Церковь', clock: 'Башня', statue: 'Статуя', torii: 'Ворота', island: 'Остров', swords: 'Мечи', emerald: 'Изумруд', gold: 'Золото', portal: 'Портал', wheat: 'Поле', fish: 'Рыба', cherry: 'Сакура', snow: 'Снеговик', book: 'Книги', fire: 'Огонь', pit: 'Яма' };
+	var PICK = window.tcIconNames;
 
-	/* ---------- Значки: рисунки по клеткам ---------- */
-	var COLORS = { w: '#ece9e0', g: '#9b9da0', d: '#5a5d63', b: '#9a6533', n: '#5f3c1c', y: '#f2c14e', o: '#cf8a24', r: '#c8483d', e: '#45c872', E: '#23814a', p: '#f4adc8', P: '#d9779f', v: '#a75be8', V: '#5d2b95', k: '#17181a', s: '#5aa0e6', S: '#2f6cab' };
-	var ART = {
-		ship: ['....b.....', '..wwbww...', '.wwwbwww..', '.wwwbwwww.', '.wwwbwwww.', '....b.....', 'nbbbbbbbbn', '.nbbbbbbn.', '..nnnnnn..', 'ss.ss.ss.s'],
-		house: ['....rr....', '...rrrr...', '..rrrrrr..', '.rrrrrrrr.', 'rrwwwwwwrr', '..wswwsw..', '..wwwwww..', '..wwnnww..', '..wwnnww..', '..wwnnww..'],
-		portal: ['.kkkkkkkk.', '.kvvVvvVk.', '.kvVvvVvk.', '.kVvvVvvk.', '.kvvVvvVk.', '.kvVvvVvk.', '.kVvvVvvk.', '.kvvVvvVk.', '.kvVvvVvk.', '.kkkkkkkk.'],
-		swords: ['w........w', 'ww......ww', '.ww....ww.', '..ww..ww..', '...wwww...', '....ww....', 'y..wwww..y', '.yww..wwy.', '..yy..yy..', '.b.y..y.b.'],
-		church: ['....y.....', '...yyy....', '....y.....', '...ddd....', '..ddddd...', '..wwwww...', '..wswwnnnn', '..wwwnnnnn', '..wnwwwsww', '..wnwwwwww'],
-		castle: ['w.w....w.w', 'www....www', 'wkw....wkw', 'www.ww.www', 'wwwwwwwwww', 'gwwwwwwwwg', 'gwwwnnwwwg', 'gwwnnnnwwg', 'gwwnnnnwwg', 'gwwnnnnwwg'],
-		clock: ['....dd....', '...dddd...', '..dddddd..', '..gggggg..', '..gwwkwg..', '..gwkkwg..', '..gwwwwg..', '..gggggg..', '..ggnngg..', '..ggnngg..'],
-		wheat: ['.y..y..y..', 'yoyyoyyoy.', '.y..y..y..', 'yoyyoyyoy.', '.y..y..y..', '.e..e..e..', '.ee.ee.ee.', '.e..e..e..', 'bbbbbbbbbb', 'nnnnnnnnnn'],
-		fish: ['..........', '...SSSS..s', '..ssssss.s', '.sssssssss', 'sksssssss.', 'ssssssssss', '.wwwwsss.s', '..wwww...s', '..........'],
-		emerald: ['...eeee...', '..eewweE..', '.eewweeeE.', '.eeweeeeE.', '.eeeeeeeE.', '.eeeeeeEE.', '.eeeeeeEE.', '..eeeeEE..', '...EEEE...'],
-		gold: ['..........', '..yyyyyy..', '.yywwyyyo.', '.ywyyyyyoo', 'yyyyyyyyoo', 'yyyyyyyyoo', 'oooooooooo', '.ooooooooo', '..........'],
-		cherry: ['..pp..pp..', '.pppppppp.', '.ppPppPpp.', '..ppyypp..', 'pppyyyyppp', 'ppPyyyyPpp', '.pppyyppp.', '..pPppPp..', '.pppppppp.', '..pp..pp..'],
-		torii: ['rrrrrrrrrr', '.rrrrrrrr.', '..k....k..', '.rrrrrrrr.', '..r....r..', '..r....r..', '..r....r..', '..r....r..', '..r....r..', '.kk....kk.'],
-		statue: ['....gg....', '....gg....', 'w..gggg..w', 'ww.gggg.ww', 'wwwggggwww', '.wwggggww.', '...gggg...', '...gggg...', '..dddddd..', '.dddddddd.'],
-		island: ['..ee.ee...', '.eeEeEee..', '.e.Enn.e..', '....nn....', '....nn....', '...ynn....', '..yyyyyy..', '.yyyyyyyy.', 'ssyyyyyyss', '.ssssssss.'],
-		snow: ['...oooo...', '..oookoo..', '..okookk..', '...wwww...', '...wwww...', '.n.wwww.n.', '..nwwwwn..', '..wwwwww..', '..wwwwww..', '..wwwwww..'],
-		book: ['..........', '.rrrr.rrrr', '.rwwwrwwwr', '.rwgwrwgwr', '.rwwwrwwwr', '.rwgwrwgwr', '.rwwwrwwwr', '.rwwwrwwwr', '.rrrrrrrrr', '..........'],
-		fire: ['....r.....', '....rr....', '..r.rrr...', '..rrror...', '.rrroorr..', '.rrooorr..', '.rrooyor..', '.rroyyor..', '..rryyrr..', '...rrrr...'],
-		pit: ['..gggggg..', '.gddddddg.', 'gddkkkkddg', 'gdkkkkkkdg', 'gdkkkkkkdg', 'gdkkkkkkdg', 'gdkkkkkkdg', 'gddkkkkddg', '.gddddddg.', '..gggggg..'],
-		pin: ['..rrrrrr..', '.rrrrrrrr.', '.rrwwwwrr.', '.rrwwwwrr.', '.rrwwwwrr.', '.rrrrrrrr.', '..rrrrrr..', '...rrrr...', '....rr....', '....rr....']
-	};
-	function icon(name, size) {
-		var rows = ART[name] || ART.house, out = '';
-		rows.forEach(function (row, y) {
-			for (var x = 0; x < row.length; x++) {
-				var c = row[x], n = 1;
-				if (c === '.') continue;
-				while (row[x + n] === c) n++;
-				out += '<rect x="' + x + '" y="' + y + '" width="' + n + '" height="1" fill="' + COLORS[c] + '"/>';
-				x += n - 1;
-			}
-		});
-		return '<svg width="' + size + '" height="' + size + '" viewBox="0 ' + (rows.length - 10) / 2 + ' 10 10" shape-rendering="crispEdges" aria-hidden="true">' + out + '</svg>';
-	}
+	var icon = window.tcIcon; // map-icons.js
 
 	/* ---------- Помощники ---------- */
 	function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
@@ -124,7 +88,7 @@
 		body.textContent = '';
 		var tools = el('div', 'tc-tools'), find = button('', 'По координатам', function () { byCoords = !byCoords; showList(); if (byCoords) body.querySelector('.tc-go input').focus(); });
 		find.setAttribute('aria-expanded', byCoords);
-		tools.appendChild(find); tools.appendChild(button('', '+ Своё место', function () { showForm(); })); body.appendChild(tools);
+		tools.appendChild(find); if (!EMBED) tools.appendChild(button('', '+ Своё место', function () { showForm(); })); body.appendChild(tools);
 		if (byCoords) body.appendChild(coordsForm());
 		var chips = el('div', 'tc-chips');
 		FILTERS.forEach(function (f) {
@@ -258,7 +222,7 @@
 		card.appendChild(facts);
 		if (o.wiki) { var a = el('a', 'tc-main', 'Читать в вики'); a.href = WIKI + o.wiki; a.target = '_blank'; a.rel = 'noopener'; acts.appendChild(a); }
 		if (o === selected && o.reason) acts.appendChild(button('tc-main', 'Убрать', function () { forget(o.id); deselect(); }));
-		if (o.add) acts.appendChild(button('tc-main', '+ Добавить место здесь', o.add));
+		if (o.add && !EMBED) acts.appendChild(button('tc-main', '+ Добавить место здесь', o.add));
 		if (!o.wait) acts.appendChild(button(o.wiki || o.add ? '' : 'tc-main', 'Скопировать ссылку', function () { copy(this, site + '#' + o.link); }));
 		if (!o.wiki) acts.appendChild(button('', 'Скопировать координаты', function () { copy(this, Math.round(o.x) + ' ' + Math.round(o.z)); }));
 		card.appendChild(acts); body.appendChild(card); open(true); card.scrollTop = 0;
@@ -398,7 +362,7 @@
 		clearTimeout(clickTimer);
 		var touch = e.originalEvent.pointerType ? e.originalEvent.pointerType === 'touch' : window.matchMedia('(hover: none)').matches;
 		clickTimer = setTimeout(function () {
-			if (form) pointAt(e);
+			if (form || EMBED) pointAt(e); // в кабинете щелчок всегда ставит точку
 			else if (selected || point) { deselect(); if (narrow.matches) open(false); }
 			else if (narrow.matches && panel.classList.contains('is-open')) open(false);
 			else if (!touch) pointAt(e);

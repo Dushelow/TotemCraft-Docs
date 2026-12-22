@@ -1,20 +1,10 @@
 #!/usr/bin/env php
 <?php
-/* Проверка мест, присланных игроками. Запуск на сервере сайта: runuser -u www-data -- map-places list */
+/* Карта и кабинет из консоли сервера сайта: runuser -u www-data -- map-places list */
 require '/var/www/totemcraft/lib/module/map-store.php';
 [, $cmd, $id] = array_pad($argv, 3, '');
 $rest = trim(implode(' ', array_slice($argv, 3)));
-function tc_die(string $s): void { fwrite(STDERR, $s . "\n"); exit(1); }
-function tc_status(string $id, string $status, string $reason = ''): array {
-	$hit = [];
-	$ok = tc_map_change('queue.json', function (array $all) use ($id, $status, $reason, &$hit) {
-		foreach ($all as &$q) if ($q['id'] === $id) { $q['status'] = $status; $q['reason'] = $reason; $hit = $q; }
-		return $hit ? $all : null;
-	});
-	if (!$hit) tc_die('Нет такой заявки: ' . $id);
-	if (!$ok) tc_die('Не записалось.');
-	return $hit;
-}
+function tc_end(string $error, string $good): void { if ($error) { fwrite(STDERR, $error . "\n"); exit(1); } echo $good . "\n"; }
 if ($cmd === 'list' || $cmd === 'all') {
 	$n = 0;
 	foreach (tc_map_read('queue.json') as $q) {
@@ -23,17 +13,15 @@ if ($cmd === 'list' || $cmd === 'all') {
 		echo "{$q['id']} [{$q['status']}] {$q['at']} UTC, ник {$q['nick']}: {$q['name']} ({$q['kind']}, {$q['icon']}) {$q['x']} {$q['y']} {$q['z']}\n    {$q['text']}\n    https://totemcraft.net/map#point/{$q['x']}/{$q['z']}\n";
 	}
 	echo "Всего: $n\n";
-} elseif ($cmd === 'approve') {
-	$q = tc_status($id, 'ok');
-	$place = ['id' => $q['id'], 'name' => $q['name'], 'kind' => $q['kind'], 'icon' => $q['icon'], 'x' => $q['x'], 'y' => $q['y'], 'z' => $q['z'], 'rank' => 20, 'zoom' => -2, 'text' => $q['text'], 'by' => $q['nick'], 'keys' => $q['nick']];
-	$ok = tc_map_change('places.json', function (array $all) use ($place) {
-		$all = array_filter($all, fn($p) => $p['id'] !== $place['id']); $all[] = $place; return $all;
-	});
-	if (!$ok) tc_die('Не записалось.');
-	echo "На карте: https://totemcraft.net/map#{$q['id']}\n";
-} elseif ($cmd === 'reject' || $cmd === 'remove') {
-	if ($rest === '') tc_die('Нужна причина, её увидит игрок.');
-	tc_status($id, 'no', $rest);
-	tc_map_change('places.json', fn(array $all) => array_filter($all, fn($p) => $p['id'] !== $id));
-	echo "Убрано, причина: $rest\n";
-} else tc_die("map-places list | all | approve <id> | reject <id> <причина> | remove <id> <причина>");
+} elseif ($cmd === 'approve') tc_end(tc_approve($id, 'консоль'), "На карте: https://totemcraft.net/map#$id");
+elseif ($cmd === 'reject') tc_end(tc_reject($id, 'консоль', $rest), "Отклонено: $rest");
+elseif ($cmd === 'delete') tc_end(tc_place_delete($id, 'консоль'), 'Удалено, вернуть можно в журнале кабинета.');
+elseif ($cmd === 'setup' || $cmd === 'bot-key') {
+	/* setup: одноразовая ссылка, по которой владелец сам задаёт пароль кабинета (она же сбрасывает забытый). bot-key: ключ ассистента */
+	$key = bin2hex(random_bytes(24));
+	$ok = tc_map_change('auth.json', function (array $a) use ($cmd, $key) {
+		if ($cmd === 'setup') $a['setup'] = ['t' => hash('sha256', $key), 'exp' => time() + 7 * 86400]; else $a['bot'] = hash('sha256', $key);
+		return $a;
+	}, false);
+	tc_end($ok ? '' : 'Не записалось.', $cmd === 'setup' ? "#setup=$key" : $key);
+} else tc_end('map-places list | all | approve <id> | reject <id> <причина> | delete <id> | setup | bot-key', '');
