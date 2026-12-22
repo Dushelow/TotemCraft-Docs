@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS messages (
     created     REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS messages_created ON messages(created);
+CREATE INDEX IF NOT EXISTS messages_author ON messages(author_id);
 CREATE TABLE IF NOT EXISTS inbox (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     created     REAL NOT NULL,
@@ -53,6 +54,10 @@ class Storage:
         if not row:
             return None
         return dict(zip(("channel_id", "author_id", "author_name", "content", "attachments"), row))
+
+    def count_messages(self, author_id) -> int:
+        """Сколько сообщений человека помним (до MESSAGE_KEEP_DAYS дней): свой он или новичок."""
+        return self.db.execute("SELECT COUNT(*) FROM messages WHERE author_id = ?", (author_id,)).fetchone()[0]
 
     def update_content(self, msg_id, content):
         self.db.execute("UPDATE messages SET content = ? WHERE id = ?", (content, msg_id))

@@ -9,11 +9,14 @@
 6. Задачи админ-чата: /dushelow, /totemcraft, /adminbot, /admin (одно и то же) записывают задачу в базу.
    Команды скрыты от всех без права «Отправка в тайм-аут», писать могут модератор и выше и владелец.
    Задачи разбирает ИИ-ассистент в 06:00 и 21:00 (срочные сразу) и отвечает в админ-чат.
+7. Защита от спама, рекламы и запрещённого (правила в guard.py): явное наказывает сам, о подозрительном зовёт модераторов.
 """
 import asyncio
+import io
 import json
 import os
-from datetime import datetime, timezone
+import time
+from datetime import datetime, timedelta, timezone
 
 import aiohttp
 import discord
@@ -21,6 +24,8 @@ from discord import app_commands
 from discord.ext import tasks
 from dotenv import load_dotenv
 
+import guard
+import lexicon
 import logic
 from storage import Storage
 
@@ -49,6 +54,16 @@ ADMIN_CHAT_ID      = int(os.getenv("ADMIN_CHAT_ID", "1454170538095153252"))
 SERVER_BOT_ID      = int(os.getenv("SERVER_BOT_ID", "1559465125055037540"))  # «TotemCraft | Ванильный сервер»
 SERVER_BOT_NAME    = "TotemCraft | Ванильный сервер"
 DUTY_DIR           = os.getenv("DUTY_DIR", "/var/lib/tcclaude")  # ИИ-ассистент (служба tcclaude-duty)
+
+REPORT_CHANNEL_ID  = int(os.getenv("REPORT_CHANNEL_ID", "1454170538095153249"))   # «отчёты»
+GENERAL_CHANNEL_ID = int(os.getenv("GENERAL_CHANNEL_ID", "1454170538326102214"))  # «общий-чат»
+GUARD_ON           = os.getenv("GUARD_ON", "1") == "1"
+# Кого звать: роли Модератор и Администратор (&номер) и люди с доступом в админ-чат без роли (просто номер)
+GUARD_PING         = os.getenv("GUARD_PING", "&1454170537113681967,&1454170537113681968,1010967551343349820")
+# Полезные чужие серверы: приглашения туда не реклама (tmcc: TMC Catalogue, каталог схем ферм)
+GUARD_INVITES_OK   = os.getenv("GUARD_INVITES_OK", "tmcc")
+GUARD_PUBLIC       = {"invite": "реклама запрещена", "promo": "реклама запрещена", "scam": "мошеннические ссылки запрещены",
+                      "porn": "такие ссылки запрещены", "illegal": "запрещённые темы", "politics": "агрессивная политика запрещена"}  # остальное: «спам запрещён»
 
 GREEN, RED, ORANGE = 0x43B581, 0xF04747, 0xFAA61A
 
@@ -84,6 +99,8 @@ class TotemCraftCore(discord.Client):
         self.store = Storage(DB_PATH)
         self._room_lock = asyncio.Lock()
         self.tree = app_commands.CommandTree(self)
+        self.guard = guard.Guard(x.strip() for x in GUARD_INVITES_OK.split(",") if x.strip())
+        self._punished: dict[int, float] = {}  # автор → до какого времени удаляем его опоздавшие сообщения
 
     # ── служебное ────────────────────────────────────────────────
     async def setup_hook(self):
@@ -101,12 +118,15 @@ class TotemCraftCore(discord.Client):
     async def on_ready(self):
         log(f"Запущен как {self.user}")
         await self._cleanup_rooms()
+        await self._load_invites()
 
     @tasks.loop(hours=6)
     async def _prune_loop(self):
         removed = self.store.prune_messages(MESSAGE_KEEP_DAYS)
         if removed:
             log(f"Забыто старых сообщений: {removed}")
+        if self.is_ready():
+            await self._load_invites()
 
     # ── 6. задачи админ-чата ─────────────────────────────────────
     @app_commands.describe(задача="Что сделать; можно ссылки на темы и сообщения")
@@ -298,11 +318,16 @@ class TotemCraftCore(discord.Client):
 
     # ── 4, 5. галерея и ивенты; память сообщений ─────────────────
     async def on_message(self, message: discord.Message):
-        if not self._ours(message.guild) or message.author.bot:
+        if not self._ours(message.guild):
+            return
+        if message.author.bot:
+            await self._guard_app(message)
             return
         if message.channel.id != LOG_CHANNEL_ID:
             self.store.save_message(message.id, message.channel.id, message.author.id,
                                     message.author.name, message.content, len(message.attachments))
+        if await self._guard_message(message, message.author):
+            return  # сообщение удалено, тред под ним не нужен
         if message.channel.id == GALLERY_CHANNEL_ID and (message.attachments or message.embeds):
             await self._thread_for(message, "Комментарии", GALLERY_REACTION)
         elif message.channel.id == EVENTS_CHANNEL_ID:
@@ -365,6 +390,231 @@ class TotemCraftCore(discord.Client):
             ("До изменения", saved["content"] if saved else "нет в памяти", False),
             ("После изменения", new or "-", False),
         ], footer=f"MID: {payload.message_id}"))
+        await self._guard_edit(payload.channel_id, payload.message_id, int(author.get("id") or 0), new, len(data.get("mentions") or ()))
+
+    # ── 7. защита от спама, рекламы и запрещённого ───────────────
+    async def _load_invites(self):
+        """Свои приглашения рекламой не считаем."""
+        guild = self.get_guild(GUILD_ID)
+        try:
+            self.guard.own_invites |= {i.code.lower() for i in await guild.invites()}
+        except Exception as ex:
+            log(f"Приглашения сервера не прочитаны: {ex}")
+
+    async def on_invite_create(self, invite: discord.Invite):
+        if self._ours(invite.guild):
+            self.guard.own_invites.add(invite.code.lower())
+
+    def _is_staff(self, member) -> bool:
+        guild = member.guild
+        return (member.id == guild.owner_id or member.guild_permissions.moderate_members
+                or logic.may_give_task([r.id for r in member.roles], member.id, guild.owner_id))
+
+    async def _guard_app(self, message: discord.Message):
+        """Сообщение приложения, которого нет на сервере: отвечает тот, кто его запустил."""
+        meta = message.interaction_metadata
+        if meta is None or message.guild.get_member(message.author.id) is not None:
+            return  # свой бот или вебхук
+        member = message.guild.get_member(meta.user.id)
+        if member is not None:
+            await self._guard_message(message, member, foreign_app=True)
+
+    async def _guard_edit(self, channel_id, message_id, author_id, text, mentions):
+        guild = self.get_guild(GUILD_ID)
+        member = guild.get_member(author_id) if guild else None
+        if not GUARD_ON or member is None or member.bot or channel_id in (ADMIN_CHAT_ID, LOG_CHANNEL_ID, REPORT_CHANNEL_ID):
+            return
+        try:
+            m = self._guard_msg(member, message_id, channel_id, text, mentions, edited=True)
+            verdict = self.guard.check(m)
+            if verdict:
+                await self._guard_act(member, verdict, [m])
+        except Exception as ex:
+            log(f"Защита: ошибка на правке {message_id}: {ex!r}")
+
+    def _guard_msg(self, member, message_id, channel_id, text, mentions, files=(), foreign_app=False, edited=False) -> guard.Msg:
+        now = time.time()
+        return guard.Msg(id=message_id, channel=channel_id, author=member.id, ts=now, text=text or "", mentions=mentions,
+                         files=tuple(files), joined=member.joined_at.timestamp() if member.joined_at else now,
+                         created=member.created_at.timestamp(), known=self.store.count_messages(member.id),
+                         staff=self._is_staff(member), foreign_app=foreign_app, edited=edited)
+
+    async def _guard_message(self, message: discord.Message, member, foreign_app: bool = False) -> bool:
+        """True, если сообщение удалено. Ошибка в защите не должна мешать остальным делам бота."""
+        if not GUARD_ON or message.channel.id in (ADMIN_CHAT_ID, LOG_CHANNEL_ID, REPORT_CHANNEL_ID) \
+                or not isinstance(member, discord.Member):
+            return False
+        try:
+            if self._punished.get(member.id, 0) > time.time():  # мут уже выдан, это долетели отправленные раньше
+                await self._guard_delete([(message.channel.id, message.id)])
+                return True
+            m = self._guard_msg(member, message.id, message.channel.id, message.content,
+                                len({u.id for u in message.mentions}) + len(message.role_mentions),
+                                [f"{a.filename}:{a.size}" for a in message.attachments], foreign_app)
+            verdict = self.guard.check(m)
+            if verdict is None:
+                return False
+            seen = [x[0] for x in self.guard.seen.get(member.id, ())]
+            if verdict.level != guard.ALERT:
+                self._punished[member.id] = time.time() + 60  # до первого await: соседние сообщения не начнут второе наказание
+                self.guard.forget(member.id)
+            await self._guard_act(member, verdict, seen)
+            return (message.channel.id, message.id) in verdict.delete
+        except Exception as ex:
+            log(f"Защита: ошибка на сообщении {message.id}: {ex!r}")
+            return False
+
+    async def _guard_delete(self, places) -> int:
+        """Удаляет сообщения пачками по каналам. Возвращает, сколько удалено."""
+        by, done = {}, 0
+        for channel_id, message_id in places:
+            by.setdefault(channel_id, []).append(discord.Object(id=message_id))
+        for channel_id, items in by.items():
+            channel = self.get_channel(channel_id) or await self.fetch_channel(channel_id)
+            for i in range(0, len(items), 100):
+                part = items[i:i + 100]
+                try:
+                    await channel.delete_messages(part, reason="Защита от спама")
+                    done += len(part)
+                except discord.NotFound:
+                    pass  # уже удалили
+                except discord.HTTPException as ex:
+                    log(f"Защита: не удалось удалить в {channel_id}: {ex}")
+        return done
+
+    async def _guard_act(self, member, verdict: guard.Verdict, seen):
+        """Мут, удаление, бан, отчёт и карточка в админ-чат."""
+        level, reason, failed = verdict.level, "Защита: " + verdict.reason, []
+        done, deleted = [], 0
+        if level != guard.ALERT:
+            try:  # сначала мут: он останавливает сразу
+                await member.timeout(timedelta(seconds=verdict.mute), reason=reason[:500])
+                done.append(f"мут {guard.term(verdict.mute)}")
+            except discord.HTTPException as ex:
+                failed.append(f"мут не выдан ({ex.status})")
+            deleted = await self._guard_delete(verdict.delete)
+            if level == guard.BAN:
+                try:
+                    await member.ban(reason=reason[:500], delete_message_seconds=3600)
+                    done = ["бан навсегда"]
+                except discord.HTTPException as ex:
+                    failed.append(f"бан не выдан ({ex.status})")
+            if deleted:
+                done.append(f"удалено сообщений: {deleted}")
+        log(f"Защита: {level} {member} ({member.id}): {verdict.reason}; {', '.join(done + failed) or 'только сигнал'}")
+        await self._guard_card(member, verdict, seen, done, failed)
+        if done:
+            await self._guard_report(member, verdict, seen, done, failed)
+
+    async def _guard_card(self, member, verdict, seen, done, failed):
+        channel = self.get_channel(ADMIN_CHAT_ID)
+        if channel is None:
+            return
+        now = time.time()
+        last = seen[-1] if seen else None
+        title = {guard.BAN: "Бот забанил спамера", guard.MUTE: "Бот выдал мут", guard.ALERT: "Подозрительно, посмотрите"}[verdict.level]
+        fields = [("Кто", who(member), True),
+                  ("На сервере", guard.age(now - member.joined_at.timestamp()) if member.joined_at else "?", True),
+                  ("Аккаунту", guard.age(now - member.created_at.timestamp()), True),
+                  ("Что не так", verdict.reason, False)]
+        if last and last.text:
+            fields.append(("Сообщение", logic.truncate(last.text, 300), False))
+        if last and verdict.level == guard.ALERT:
+            fields.append(("Где", f"https://discord.com/channels/{GUILD_ID}/{last.channel}/{last.id}", False))
+        if done or failed:
+            fields.append(("Сделано", "; ".join(done + failed), False))
+        view = discord.ui.View(timeout=None)
+        buttons = {guard.BAN: (("unban", "Разбанить"),), guard.MUTE: (("ban", "Забанить"), ("unmute", "Снять мут")),
+                   guard.ALERT: (("mute", "Мут 24 ч"), ("ban", "Забанить"), ("ok", "Всё в порядке"))}[verdict.level]
+        for act, label in buttons:
+            style = discord.ButtonStyle.danger if act == "ban" else discord.ButtonStyle.secondary
+            view.add_item(discord.ui.Button(label=label, style=style, custom_id=f"guard:{act}:{member.id}"))
+        ping = " ".join(f"<@{x.strip()}>" for x in GUARD_PING.split(",") if x.strip())
+        try:
+            await channel.send(ping, embed=embed(title, ORANGE if verdict.level == guard.ALERT else RED, fields=fields), view=view,
+                               allowed_mentions=discord.AllowedMentions(everyone=False, users=True, roles=True))
+        except discord.HTTPException as ex:
+            log(f"Защита: карточка не отправлена: {ex}")
+
+    async def _guard_report(self, member, verdict, seen, done, failed):
+        """Отчёт как у админов, дословный журнал файлом в закрытый канал, строка в общий чат о муте."""
+        msk = lambda ts: datetime.fromtimestamp(ts, timezone(timedelta(hours=3))).strftime("%d.%m %H:%M:%S")
+        where = ", ".join(f"<#{c}>" for c in dict.fromkeys(m.channel for m in seen))
+        text = [f"**{member.name}** (<@{member.id}>): {'; '.join(done + failed)}. Выдал бот.", f"Причина: {verdict.reason}."]
+        if seen:
+            quote = logic.truncate(seen[-1].text.replace("`", "'").replace("\n", " "), 200) or "вложение"
+            text += [f"Журнал: {msk(seen[0].ts)} - {msk(seen[-1].ts)} МСК, {where}. Текст: `{quote}`"]
+        report = self.get_channel(REPORT_CHANNEL_ID)
+        if report is not None:
+            await self._as_server(report, text="\n".join(text))
+        lines = [f"{msk(m.ts)} МСК | канал {m.channel} | id {m.id} | {m.text} {' '.join(m.files)}".rstrip() for m in seen]
+        journal = self.get_channel(LOG_CHANNEL_ID)
+        if journal is not None and lines:
+            try:
+                await journal.send(f"Защита: сообщения {member.name} ({member.id}) дословно",
+                                   file=discord.File(io.BytesIO("\n".join(lines).encode("utf-8")), f"guard_{member.id}.txt"),
+                                   allowed_mentions=discord.AllowedMentions.none())
+            except discord.HTTPException as ex:
+                log(f"Защита: журнал не отправлен: {ex}")
+        general = self.get_channel(GENERAL_CHANNEL_ID)
+        if general is not None and verdict.level == guard.MUTE and any(d.startswith("мут") for d in done):
+            await self._as_server(general, text=f"<@{member.id}> выдан мут {guard.term(verdict.mute)}, {GUARD_PUBLIC.get(verdict.rule, 'спам запрещён')}.", ping=True)
+
+    async def on_interaction(self, interaction: discord.Interaction):
+        """Кнопки карточки защиты. Работают и после перезапуска бота: всё нужное записано в самой кнопке."""
+        custom = (interaction.data or {}).get("custom_id", "") if interaction.type == discord.InteractionType.component else ""
+        if not custom.startswith("guard:") or not self._ours(interaction.guild):
+            return
+        _, act, uid = custom.split(":")
+        guild, user, target = interaction.guild, interaction.user, discord.Object(id=int(uid))
+        if not logic.may_give_task([r.id for r in getattr(user, "roles", [])], user.id, guild.owner_id):
+            await interaction.response.send_message("Кнопки для модераторов и выше.", ephemeral=True)
+            return
+        await interaction.response.defer()
+        why = f"Кнопка защиты, нажал {user.name}"
+        try:
+            member = guild.get_member(target.id)
+            if act in ("mute", "unmute") and member is None:
+                result = "человек уже вышел с сервера"
+            elif act in ("mute", "ban") and member is not None and self._is_staff(member):
+                result = "это член команды, бот его не наказывает"
+            elif act == "mute":
+                await member.timeout(timedelta(days=1), reason=why)
+                result = "мут 24 ч"
+            elif act == "unmute":
+                await member.timeout(None, reason=why)
+                result = "мут снят"
+            elif act == "ban":
+                await guild.ban(target, reason=why, delete_message_seconds=3600)
+                result = "бан навсегда, сообщения за час удалены"
+            elif act == "unban":
+                await guild.unban(target, reason=why)
+                result = "разбанен"
+            else:
+                result = "всё в порядке"
+        except discord.HTTPException as ex:
+            await interaction.followup.send(f"Не получилось: {ex.text or ex.status}", ephemeral=True)
+            return
+        self._punished.pop(target.id, None)
+        self.guard.forget(target.id)
+        card = interaction.message.embeds[0] if interaction.message.embeds else discord.Embed()
+        card.add_field(name="Решение", value=f"{result}, {user.mention}", inline=False)
+        await interaction.message.edit(embed=card, view=None)
+        if act in ("mute", "ban", "unmute", "unban") and (report := self.get_channel(REPORT_CHANNEL_ID)) is not None:
+            await self._as_server(report, text=f"<@{uid}>: {result}. Решение по карточке защиты: {user.name}.")
+
+    async def on_member_join(self, member: discord.Member):
+        if not GUARD_ON or not self._ours(member.guild) or member.bot:
+            return
+        count = self.guard.join(time.time())
+        channel = self.get_channel(ADMIN_CHAT_ID)
+        hit = lexicon.check(f"{member.name} | {member.global_name or ''}")
+        if hit and hit.level != lexicon.DOUBT:  # лозунг в имени: сам не наказываем, показываем людям
+            await self._guard_card(member, guard.Verdict(guard.ALERT, "politics", f"зашёл с именем «{member.global_name or member.name}»: {hit.reason}"), [], [], [])
+        if count and channel is not None:
+            ping = " ".join(f"<@{x.strip()}>" for x in GUARD_PING.split(",") if x.strip())
+            await channel.send(ping, embed=embed("Похоже на налёт", ORANGE, f"За 3 минуты зашли {count} новых участников. Последний: {who(member)}"),
+                               allowed_mentions=discord.AllowedMentions(everyone=False, users=True, roles=True))
 
     # ── 2. журнал: ветки ─────────────────────────────────────────
     async def on_thread_create(self, thread: discord.Thread):
