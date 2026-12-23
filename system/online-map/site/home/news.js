@@ -35,7 +35,7 @@
 		var all = (lead ? [lead] : []).concat(rows), dated = all.filter(function (i) { return i.d; }), y = dated.filter(function (i) { return T - day(i.d) === 1; });
 		/* «Вчера» в заголовке, только если вчерашнее почти всё, иначе честные даты у каждой строки */
 		var only = y.length >= 3 && y.length === dated.length;
-		box.appendChild(el('h2', '', only ? 'Вчера на сервере' : 'Что нового на сервере'));
+		box.appendChild(el('h2', '', only ? 'Вчера на сервере' : 'Новости сервера'));
 		var g = el('div', 'nw-g'), list = el('ul', 'nw-l');
 		function card(label, name, text, pic, link) {
 			var c = el('div', 'nw-c' + (pic ? '' : ' wide')), t = el('div', 'nw-t'); if (pic) c.appendChild(pic);
@@ -44,12 +44,12 @@
 		function map(p) { var a = el('a', 'nw-a', 'Показать на карте'); a.href = '/map#' + encodeURIComponent(p.id); return a; }
 		function up(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
 		if (lead) { var src = skin(lead, o); g.appendChild(card(lead.h + (lead.d && !only ? ', ' + when(day(lead.d), now) : ''), lead.n || '', up(lead.x), src ? figure(src, !!lead.s[1]) : null)); }
-		else { g.appendChild(card('Место дня', place.name, place.text, null, map(place))); place = null; }
+		else { g.appendChild(card('Место на карте', place.name, place.text, null, map(place))); place = null; }
 		rows.forEach(function (i) {
 			var li = el('li'), p = el('p'), d = i.d ? (only ? (i.t || '') : up(when(day(i.d), now)) + (i.t ? ', ' + i.t : '')) : i.h;
-			li.appendChild(i.n ? face(skin(i, o)) : el('div', 'nw-f no')); if (d) p.appendChild(el('small', '', d)); if (i.n) p.appendChild(el('b', '', i.n + ' ')); p.appendChild(document.createTextNode(i.n ? i.x : up(i.x))); li.appendChild(p); list.appendChild(li);
+			li.appendChild(i.n ? face(skin(i, o)) : el('div', 'nw-f no')); if (d) p.appendChild(el('small', '', d)); if (i.n) p.appendChild(el('b', '', i.n)); p.appendChild(document.createTextNode(i.n ? (i.k === 'death' ? ' ' : ' - ') + i.x : up(i.x))); li.appendChild(p); list.appendChild(li);
 		});
-		if (place) { var li = el('li'), p = el('p'); li.appendChild(el('div', 'nw-f no')); p.appendChild(el('small', '', 'Место дня')); p.appendChild(el('b', '', place.name + ' ')); p.appendChild(document.createTextNode(place.text + ' ')); p.appendChild(map(place)); li.appendChild(p); list.appendChild(li); }
+		if (place) { var li = el('li'), p = el('p'); li.appendChild(el('div', 'nw-f no')); p.appendChild(el('small', '', 'Место на карте')); p.appendChild(el('b', '', place.name + '. ')); p.appendChild(document.createTextNode(place.text + ' ')); p.appendChild(map(place)); li.appendChild(p); list.appendChild(li); }
 		if (list.children.length) g.appendChild(list); else g.className += ' one';
 		box.appendChild(g); return true;
 	};

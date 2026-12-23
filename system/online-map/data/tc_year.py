@@ -27,22 +27,62 @@ ENOUGH = 3 * 72000                 # тиков: кто играл меньше 
 LEAST = 600                        # тиков: меньше полминуты в игре, показывать нечего
 SKINS = 60                         # секунд на скачивание новых скинов за один запуск: их тысячи, не успели сегодня, продолжим завтра
 SLACK = 3                          # снимка ровно за 28.12 нет: берём соседний, не дальше стольких дней
-# показатель, титул, что посчитано, делитель
+H, S, T3 = "час|часа|часов", "сердце|сердца|сердец", "раз|раза|раз"
+# показатель, титул, что посчитано, единица, делитель. На сайте: «Поставлено пластинок: 917», «На лодке: 246 км»
 TITLES = [
-    ("bell_ring", "Звонарь", "ударов в колокол", 1), ("pig_one_cm", "Свинопас", "км верхом на свинье", 1e5), ("sleep_in_bed", "Соня", "ночей в кровати", 1),
-    ("eat_cake_slice", "Сладкоежка", "кусков торта", 1), ("tune_noteblock", "Настройщик", "настроек нотного блока", 1), ("boat_one_cm", "Адмирал", "км на лодке", 1e5),
-    ("horse_one_cm", "Кавалерист", "км на лошади", 1e5), ("time_since_death", "Неубиваемый", "часов игры без смерти", 72000), ("damage_blocked_by_shield", "Стена", "сердец урона на щите", 20),
-    ("+totem", "Девять жизней", "потраченных тотемов", 1), ("happy_ghast_one_cm", "Воздухоплаватель", "км на счастливом гасте", 1e5), ("strider_one_cm", "Лавоход", "км на страйдере по лаве", 1e5),
-    ("minecart_one_cm", "Машинист", "км в вагонетке", 1e5), ("traded_with_villager", "Торгаш", "сделок с жителями", 1), ("animals_bred", "Фермер", "животных разведено", 1),
-    ("jump", "Кузнечик", "прыжков", 1), ("sneak_time", "Тень", "часов на корточках", 72000), ("drop", "Растеряша", "выброшенных вещей", 1), ("open_barrel", "Бочкарь", "открытых бочек", 1),
-    ("nautilus_one_cm", "Капитан Немо", "км на наутилусе", 1e5), ("target_hit", "Снайпер", "попаданий в мишень", 1), ("raid_win", "Защитник деревни", "набегов отбито", 1),
-    ("+diamond", "Алмазный глаз", "алмазной руды добыто", 1), ("+debris", "Незеритовый", "древних обломков добыто", 1), ("+adv", "Первооткрыватель", "достижений получено", 1), ("+rocket", "Пиротехник", "ракет запущено", 1),
-    ("play_record", "Диджей", "пластинок поставлено", 1), ("interact_with_campfire", "Кочегар", "подходов к костру", 1), ("interact_with_brewingstand", "Зельевар", "подходов к варочной стойке", 1),
-    ("pot_flower", "Цветочник", "цветов посажено в горшки", 1), ("swim_one_cm", "Пловец", "км вплавь", 1e5), ("fall_one_cm", "Парашютист", "км в свободном падении", 1e5), ("climb_one_cm", "Верхолаз", "км по лестницам", 1e5),
-    ("open_chest", "Кладовщик", "сундуков открыто", 1), ("enchant_item", "Чародей", "вещей зачаровано", 1), ("leave_game", "Я на минутку", "выходов из игры", 1), ("damage_taken", "Боксёрская груша", "сердец урона получено", 20),
-    ("walk_one_cm", "Ходок", "км пешком", 1e5), ("mob_kills", "Охотник", "мобов убито", 1), ("+mined", "Шахтёр", "блоков добыто", 1), ("fish_caught", "Рыбак", "рыб поймано", 1), ("aviate_one_cm", "Лётчик", "км на элитрах", 1e5),
-    ("deaths", "Мастер возрождения", "смертей", 1), ("play_time", "Старожил", "часов в игре", 72000), ("interact_with_smoker", "Шашлычник", "подходов к коптильне", 1), ("interact_with_anvil", "Кузнец", "подходов к наковальне", 1),
-    ("interact_with_stonecutter", "Камнерез", "подходов к камнерезу", 1), ("talked_to_villager", "Душа компании", "разговоров с жителями", 1), ("trigger_trapped_chest", "Любопытный", "открытых сундуков-ловушек", 1), ("interact_with_loom", "Ткач", "подходов к ткацкому станку", 1)]
+    ("bell_ring", "Звонарь", "Ударов в колокол", "", 1),
+    ("pig_one_cm", "Свинопас", "Верхом на свинье", "км", 1e5),
+    ("sleep_in_bed", "Соня", "Ночей в кровати", "", 1),
+    ("eat_cake_slice", "Сладкоежка", "Съедено кусков торта", "", 1),
+    ("tune_noteblock", "Настройщик", "Настроено нот", "", 1),
+    ("boat_one_cm", "Лодочник", "На лодке", "км", 1e5),
+    ("horse_one_cm", "Всадник", "На лошади", "км", 1e5),
+    ("time_since_death", "Неубиваемый", "Подряд без смерти", H, 72000),
+    ("damage_blocked_by_shield", "Щитоносец", "Отбито щитом", S, 20),
+    ("+totem", "Тотемщик", "Потрачено тотемов", "", 1),
+    ("happy_ghast_one_cm", "Наездник гаста", "На счастливом гасте", "км", 1e5),
+    ("strider_one_cm", "Лавоход", "На страйдере", "км", 1e5),
+    ("minecart_one_cm", "Машинист", "В вагонетке", "км", 1e5),
+    ("traded_with_villager", "Торговец", "Сделок с жителями", "", 1),
+    ("animals_bred", "Фермер", "Разведено животных", "", 1),
+    ("jump", "Кузнечик", "Прыжков", "", 1),
+    ("sneak_time", "Тихоня", "На корточках", H, 72000),
+    ("drop", "Растеряша", "Выброшено вещей", "", 1),
+    ("open_barrel", "Бочкарь", "Открыто бочек", "", 1),
+    ("nautilus_one_cm", "Подводник", "На наутилусе", "км", 1e5),
+    ("target_hit", "Снайпер", "Попаданий в мишень", "", 1),
+    ("raid_win", "Защитник деревни", "Отбито набегов", "", 1),
+    ("+diamond", "Алмазник", "Добыто алмазной руды", "", 1),
+    ("+debris", "Незеритчик", "Добыто древних обломков", "", 1),
+    ("+adv", "Коллекционер", "Получено достижений", "", 1),
+    ("+rocket", "Пиротехник", "Запущено ракет", "", 1),
+    ("play_record", "Диджей", "Поставлено пластинок", "", 1),
+    ("interact_with_campfire", "Кочегар", "Готовка на костре", T3, 1),
+    ("interact_with_brewingstand", "Зельевар", "Варочная стойка", T3, 1),
+    ("pot_flower", "Цветочник", "Посажено цветов в горшки", "", 1),
+    ("swim_one_cm", "Пловец", "Вплавь", "км", 1e5),
+    ("fall_one_cm", "Парашютист", "В падении", "км", 1e5),
+    ("climb_one_cm", "Верхолаз", "По лестницам", "км", 1e5),
+    ("open_chest", "Кладовщик", "Открыто сундуков", "", 1),
+    ("enchant_item", "Чародей", "Зачаровано вещей", "", 1),
+    ("leave_game", "Непоседа", "Выходов из игры", "", 1),
+    ("damage_taken", "Толстокожий", "Получено урона", S, 20),
+    ("walk_one_cm", "Ходок", "Пешком", "км", 1e5),
+    ("mob_kills", "Охотник", "Убито мобов", "", 1),
+    ("+mined", "Шахтёр", "Добыто блоков", "", 1),
+    ("fish_caught", "Рыбак", "Поймано рыбы", "", 1),
+    ("aviate_one_cm", "Лётчик", "На элитрах", "км", 1e5),
+    ("deaths", "Рисковый", "Смертей", "", 1),
+    ("play_time", "Старожил", "В игре", H, 72000),
+    ("interact_with_smoker", "Шашлычник", "Коптильня", T3, 1),
+    ("interact_with_anvil", "Кузнец", "Наковальня", T3, 1),
+    ("interact_with_stonecutter", "Камнерез", "Работа на камнерезе", T3, 1),
+    ("talked_to_villager", "Болтун", "Разговоров с жителями", "", 1),
+    ("trigger_trapped_chest", "Любопытный", "Открыто сундуков-ловушек", "", 1),
+    ("interact_with_loom", "Ткач", "Ткацкий станок", T3, 1)]
+# на чём передвигались: счётчики игры, которые складываем в одну строку
+WAYS = (("Пешком", "walk sprint crouch"), ("На элитрах", "aviate"), ("На лодке", "boat"), ("На лошади", "horse"), ("В вагонетке", "minecart"), ("Вплавь", "swim walk_on_water walk_under_water"), ("На счастливом гасте", "happy_ghast"),
+        ("На наутилусе", "nautilus"), ("На страйдере", "strider"), ("На свинье", "pig"))
 NO_STYLE = ("play_time", "time_since_death", "leave_game")
 
 
@@ -70,12 +110,15 @@ def value(s, key, adv):
             "+diamond": lambda: mined.get("minecraft:diamond_ore", 0) + mined.get("minecraft:deepslate_diamond_ore", 0), "+debris": lambda: mined.get("minecraft:ancient_debris", 0)}[key]()
 
 
-def best(d, names):
-    """Самое частое: [название, сколько]. Неизвестное новой версии игры пропускаем"""
-    for k, v in sorted((d or {}).items(), key=lambda x: (-x[1], x[0])):
-        if names.get(k[10:]):
-            return [names[k[10:]], v]
-    return None
+def most(d, names):
+    """Три самых частых: [[название, сколько], ...]. Неизвестное новой версии игры пропускаем"""
+    return [[names[k[10:]], v] for k, v in sorted((d or {}).items(), key=lambda x: (-x[1], x[0])) if names.get(k[10:])][:3]
+
+
+def ways(s):
+    """На чём прошёл больше всего, километры"""
+    out = [[name, round(sum(D.custom(s, k + "_one_cm") for k in keys.split()) / 1e5)] for name, keys in WAYS]
+    return sorted((w for w in out if w[1]), key=lambda w: -w[1])[:3]
 
 
 def count(start, end, stats, got, seen, nick, names):
@@ -116,12 +159,12 @@ def count(start, end, stats, got, seen, nick, names):
         s, t = stats[u], title.get(u)
         rare = min(mine[u], key=lambda g: (holders[g[2]], g), default=None)
         people[u] = {k: v for k, v in dict(
-            f=min(seen.get(u, end), end), m=D.custom(s, "play_time") // 1200, r=place.get(u), km=round(D.METER["km"](s)), fl=round(D.METER["fly"](s)), b=int(D.METER["mined"](s)), bt=best(s.get("minecraft:mined"), names["things"]),
-            d=D.custom(s, "deaths"), db=best(s.get("minecraft:killed_by"), names["mobs"]), k=D.custom(s, "mob_kills"), kt=best(s.get("minecraft:killed"), names["mobs"]), a=len(mine[u]),
-            ar=[adv[rare[2]][0], holders[rare[2]]] if rare else None, t=t and t + [nice(val[u][t[0]], TITLES[t[0]][3])]).items() if v}
+            f=min(seen.get(u, end), end), m=D.custom(s, "play_time") // 1200, r=place.get(u), km=round(D.METER["km"](s)), w=ways(s), b=int(D.METER["mined"](s)), bt=most(s.get("minecraft:mined"), names["things"]),
+            d=D.custom(s, "deaths"), db=most(s.get("minecraft:killed_by"), names["mobs"]), k=D.custom(s, "mob_kills"), kt=most(s.get("minecraft:killed"), names["mobs"]), a=len(mine[u]),
+            ar=[adv[rare[2]][0], holders[rare[2]]] if rare else None, t=t and t + [nice(val[u][t[0]], TITLES[t[0]][4])]).items() if v}
     whole = {k: int(sum(f(s) for s in stats.values())) for k, f in D.METER.items() if k in ("hours", "mined", "km", "mobs", "deaths")}
     whole.update(people=len(stats), cake=sum(D.custom(s, "eat_cake_slice") for s in stats.values()), slept=sum(D.custom(s, "sleep_in_bed") for s in stats.values()), bell=sum(D.custom(s, "bell_ring") for s in stats.values()))
-    return {"from": start, "to": end, "at": int(time.time()), "titles": [[t[1], t[2]] for t in TITLES], "total": whole, "people": people}
+    return {"from": start, "to": end, "at": int(time.time()), "titles": [list(t[1:4]) for t in TITLES], "total": whole, "people": people}
 
 
 def seen_first():

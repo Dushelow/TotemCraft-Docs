@@ -20,13 +20,13 @@ class Case(unittest.TestCase):
         after = base(); after["u50"] = m(hours=1.2); after["u3"]["hours"] = 100.5
         o = make(meters={DAY: base(), n.shift(DAY, 1): after}, got=[("2026-01-05", "10:00", "a1", "u1"), (DAY, "13:00", "a1", "u50"), (DAY, "14:00", "a2", "u5")]).compose()
         self.assertEqual((o["lead"]["k"], o["lead"]["n"]), ("first", "Player5")); self.assertIn("new", kinds(o)); self.assertEqual([i["n"] for i in o["rows"] if i["k"] == "rank"], ["Player3"]); self.assertIn("round", [i["k"] for i in make(meters={DAY: base(), n.shift(DAY, 1): after}).of_day(DAY)])
-        self.assertIn("час в игре, 1 достижение, последнее «Дело 1»", [i["x"] for i in every(o) if i["k"] == "new"][0])
+        self.assertIn("впервые на сервере, час в игре и 1 достижение", [i["x"] for i in every(o) if i["k"] == "new"][0])
     def test_no_newbies(self):
         o = make(got=[("2026-01-05", "10:00", "a1", "u1"), (DAY, "14:00", "a1", "u5")]).compose()
         self.assertEqual(o["lead"]["k"], "rare"); self.assertNotIn("new", kinds(o)); self.assertGreaterEqual(len(o["rows"]), 3)
     def test_no_achievements(self):
         after = base(); after["u7"]["mined"] += 20000
-        o = make(meters={DAY: base(), n.shift(DAY, 1): after}).compose(); self.assertEqual((o["lead"]["k"], o["lead"]["n"]), ("best", "Player7")); self.assertIn("20\u00a0000 блоков", o["lead"]["x"])
+        o = make(meters={DAY: base(), n.shift(DAY, 1): after}).compose(); self.assertEqual((o["lead"]["k"], o["lead"]["n"]), ("best", "Player7")); self.assertIn("20\u00a0000 добытых блоков за день", o["lead"]["x"])
     def test_nobody_yesterday(self):
         two = n.shift(DAY, -2); o = make(got=[("2026-01-05", "10:00", "a1", "u1"), (two, "14:00", "a2", "u5")]).compose()
         self.assertEqual((o["lead"]["k"], o["lead"]["d"]), ("first", two), "берём позавчерашнее со своей датой")
@@ -42,18 +42,18 @@ class Case(unittest.TestCase):
         after = base(9000); self.assertNotIn("best", kinds(make(meters={n.shift(DAY, -2): base(), n.shift(DAY, 1): after}).compose()), "за три дня нельзя назвать «за день»")
         o = make(meters={DAY: base()}).compose(); self.assertIn("goal", kinds(o)); o = make(meters={}).compose(); self.assertIn("quest", kinds(o)); self.assertNotIn("goal", kinds(o))
     def test_everything_done(self):
-        o = make(got=[("2026-01-05", "10:00", a, "u1") for a in ADV]).compose(); self.assertIn("есть только у 1 игрока", " ".join(i["x"] for i in every(o) if i["k"] == "quest"))
+        o = make(got=[("2026-01-05", "10:00", a, "u1") for a in ADV]).compose(); self.assertIn("есть у 1 игрока", " ".join(i["x"] for i in every(o) if i["k"] == "quest"))
     def test_unknown_achievement(self): make(got=[(DAY, "10:00", "новое из 27.1", "u1")]).compose()
     def test_moon(self):
         a, b = base(), base(); a["u1"]["km"] = n.MOON - 5000; b["u1"]["km"] = n.MOON
-        self.assertEqual(make(meters={DAY: a, n.shift(DAY, 1): b}).compose()["lead"]["x"], "Все вместе дошли до Луны")
+        self.assertEqual(make(meters={DAY: a, n.shift(DAY, 1): b}).compose()["lead"]["x"], "Всем сервером дошли до Луны")
     def test_hidden(self):
         got = [(DAY, "14:00", "a9", "u5")]; o = make(got=got, nick=lambda u: "" if u == "u5" else NAME.get(u, "")).compose(); self.assertNotIn("a9", str(o)); self.assertFalse([i for i in every(o) if i["u"] == "u5"])
     def test_no_repeat(self):
         got = [("2026-01-05", "10:00", f"a{i}", f"u{i}") for i in range(8)] + [(n.shift(DAY, i), "14:00", "a1", "u5") for i in (0,)] + [(DAY, "15:00", "a2", "u6")]
         a = make(got=got).compose(); b = make(n.shift(DAY, 1), got=got + [(n.shift(DAY, 1), "15:00", "a3", a["lead"]["u"]), (n.shift(DAY, 1), "15:01", "a3", "u9")], old=[a]).compose(); self.assertNotEqual(a["lead"]["n"], b["lead"]["n"])
     def test_memory(self):
-        for day, want in (("2026-02-05", "Месяц назад"), ("2026-07-05", "Полгода назад"), ("2026-03-05", "2 месяца назад"), ("2027-01-05", "Год назад"), ("2028-01-05", "2 года назад"), ("2027-03-05", "14 месяцев назад"), ("2026-07-06", "Из истории сервера")):
+        for day, want in (("2026-02-05", "Месяц назад"), ("2026-07-05", "Полгода назад"), ("2026-03-05", "2 месяца назад"), ("2027-01-05", "Год назад"), ("2028-01-05", "2 года назад"), ("2027-03-05", "14 месяцев назад"), ("2026-07-06", "Раньше на сервере")):
             self.assertIn(want, [i["h"] for i in make(day, meters={}).compose()["rows"] + [make(day, meters={}).compose()["lead"]]])
     def test_words(self):
         self.assertEqual([n.many(x, "hours") for x in (1, 2, 5, 11, 21, 112, 1000)], ["1 час", "2 часа", "5 часов", "11 часов", "21 час", "112 часов", "1\u00a0000 часов"]); self.assertEqual([n.among(x) for x in (1, 2, 11, 21, 111)], ["1 игрока", "2 игроков", "11 игроков", "21 игрока", "111 игроков"])

@@ -21,7 +21,7 @@ class Count(unittest.TestCase):
         r = self.run_year({u: st(10 + i, fish_caught=i) for i, u in enumerate(UID[:5])}); self.assertFalse([p for p in r["people"].values() if "t" in p], "первое место из пяти титула не даёт"); self.assertEqual(r["total"]["people"], 5)
     def test_guests_and_unknown(self):
         s = st(5, deaths=2); s["minecraft:mined"] = {"minecraft:из_27.1": 900, "minecraft:stone": 5}; s["minecraft:killed_by"] = {"minecraft:неведомое": 3}; r = self.run_year({UID[0]: s, UID[1]: {"minecraft:custom": {"minecraft:play_time": 100}}, UID[2]: {}}, got=[("2026-02-01", "10:00", "minecraft:из/27.1", UID[0])])
-        p = r["people"][UID[0]]; self.assertEqual(p["bt"], ["Камень", 5]); self.assertNotIn("db", p); self.assertNotIn("a", p); self.assertEqual(list(r["people"]), [UID[0]])
+        p = r["people"][UID[0]]; self.assertEqual(p["bt"], [["Камень", 5]]); self.assertNotIn("db", p); self.assertNotIn("a", p); self.assertEqual(list(r["people"]), [UID[0]])
     def test_year_borders(self):
         K, X = "minecraft:nether/ride_strider", "minecraft:x/rare"; got = [("2025-12-27", "1", X, UID[0]), ("2026-05-01", "1", K, UID[0]), ("2026-12-28", "1", X, UID[0]), ("2026-05-01", "1", K, UID[1])]; p = self.run_year({UID[0]: st(5)}, got)["people"][UID[0]]; self.assertEqual((p["a"], p["ar"]), (1, ["Двуногая лодка", 2]))
     def test_hidden(self): self.assertEqual(self.run_year({UID[0]: st(5), UID[1]: st(6)}, nick=lambda u: "" if u == UID[0] else "A")["people"].keys(), {UID[1]})

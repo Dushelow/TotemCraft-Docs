@@ -99,7 +99,7 @@ window.tcAdminSite = function (A) {
 		var put = function (x) { main.appendChild(x); };
 		if (b.type === 'hero') { put(field(b, 'h', 'Заголовок', 'textarea', { rows: 2, maxLength: 80 })); put(field(b, 't', 'Описание', 'textarea', { rows: 7, maxLength: 1200 })); put(field(b, 'ip', 'Адрес сервера на кнопке', 'input', { maxLength: 60, spellcheck: false })); }
 		if (b.type === 'online') { put(check('Показывать на сайте', b.show, function (v) { b.show = v; touch(b.id); draw(); })); put(el('p', { className: 'dim' }, 'Строка «Сейчас играют 12 из 50» под кнопкой с адресом. Обновляется раз в полминуты. Если сервер не отвечает, строка пропадает, а не показывает старое число.')); }
-		if (b.type === 'news') { put(check('Показывать на сайте', b.show, function (v) { b.show = v; touch(b.id); draw(); })); put(el('p', { className: 'dim' }, 'Новички, редкие достижения, места в рекордах, круглые числа. Не было новичков или никто не играл: блок сам покажет другое, например место дня с карты. Кого не показывать, задаётся в блоке «Рекорды».')); }
+		if (b.type === 'news') { put(check('Показывать на сайте', b.show, function (v) { b.show = v; touch(b.id); draw(); })); put(el('p', { className: 'dim' }, 'Новички, редкие достижения, места в рекордах, круглые числа. Если новичков не было или никто не играл, блок сам покажет другое, например одно из мест на карте. Кого не показывать, задаётся в блоке «Рекорды».')); }
 		if (b.type === 'title') { put(field(b, 'h', 'Заголовок', 'input', { maxLength: 90 })); put(field(b, 't', 'Подпись', 'input', { maxLength: 200 })); }
 		if (b.type === 'text') {
 			put(field(b, 'h', 'Заголовок', 'input', { maxLength: 90 })); put(field(b, 't', 'Текст', 'textarea', { className: 'big', maxLength: 6000 }));

@@ -27,21 +27,30 @@
 		body.setAttribute('aria-live', 'polite');
 		function skin() { return image(o.skin(p.s[0])).catch(function () { return image(o.skin('def-wide-steve.png')); }); }
 		function fig() { var c = el('canvas', 'fig'), slim = p.s[1]; c.width = 18; c.height = 34; c.setAttribute('aria-hidden', 'true'); skin().then(function (im) { draw(c.getContext('2d'), im, slim, 1, 1, 1); }, function () { c.remove(); }); return c; }
+		/* «Поставлено пластинок: 917», «На лодке: 246 км», «Камнерез: 1 раз» */
+		function fact(T, v) { var u = (T[2] || '').split('|'); return T[1] + ': ' + num(v) + (u[0] ? '\u00a0' + (u[2] ? word(v, u[0], u[1], u[2]) : u[0]) : ''); }
 		function title() {
-			var t = p.t, T = t && D.titles[t[0]]; if (!T) return ['Путник', 'Год только начинается, титул найдётся.', ''];
-			return [T[0], T[1].charAt(0).toUpperCase() + T[1].slice(1) + ': ' + num(t[3]) + '. ' + (t[1] ? t[1] + '-е место на сервере.' : t[2] >= 75 ? 'За час игры делает это чаще, чем ' + t[2] + '% игроков.' : 'Любимое занятие года.'), t[1] ? ', ' + t[1] + '-е место' : ''];
+			var t = p.t, T = t && D.titles[t[0]]; if (!T) return null;
+			return { name: T[0], fact: fact(T, t[3]), note: t[1] ? t[1] + '-е место на сервере' : t[2] >= 75 ? 'За час игры больше, чем у ' + t[2] + '% игроков' : '', place: t[1] ? ', ' + t[1] + '-е место' : '' };
 		}
-		function slide(cap, big, text) { return function () { return [el('div', 'cap', cap), el('div', 'big', big), el('p', '', text)]; }; }
+		/* Крупное число и под ним до трёх строк из статистики игрока, без сравнений и шуток */
+		function slide(cap, big, text, rows, unit) {
+			return function () {
+				var out = [el('div', 'cap', cap), el('div', 'big', big)]; if (text) out.push(el('p', '', text));
+				if (rows && rows.length) { var ul = el('ul', 'st-l'); rows.forEach(function (r) { var li = el('li'); li.appendChild(el('span', '', r[0] === 'Игрок' ? 'Другие игроки' : r[0])); li.appendChild(el('b', '', num(r[1]) + (unit || ''))); ul.appendChild(li); }); out.push(ul); }
+				return out;
+			};
+		}
 		/* Кадра нет, если сказать нечего: новичок увидит три кадра, а не пять нулей */
 		function slides() {
-			var m = p.m || 0, h = hours(m), days = Math.round(h / 24), out = [function () { var f = (p.f || '').split('-'); return [fig(), el('div', 'cap', 'Год на TotemCraft'), el('div', 'big nm', nick), el('p', '', f.length === 3 ? 'С нами с ' + MONTH[f[1] - 1] + ' ' + f[0] : 'С нами')]; }];
-			out.push(slide('Время в игре', h >= 2 ? count(h, 'час', 'часа', 'часов') : count(Math.max(1, m), 'минута', 'минуты', 'минут'), (days > 1 ? 'Это ' + count(days, 'сутки', 'суток', 'суток') + ' без сна. ' : '') + (p.r && p.r <= 100 ? p.r + '-е место на сервере.' : h < 3 ? 'Самое интересное впереди.' : '')));
-			if (p.km) { var mar = Math.round(p.km / 42.195); out.push(slide('Дорога', num(p.km) + '\u00a0км', 'Пешком, на лодках, верхом и по воздуху. ' + (mar > 1 ? 'Это ' + count(mar, 'марафон', 'марафона', 'марафонов') + ' подряд.' : 'До первого марафона рукой подать.') + (p.fl ? ' На элитрах: ' + num(p.fl) + ' км.' : ''))); }
-			if (p.b) { var ev = +(p.b / 8849).toFixed(1); out.push(slide('Добыто блоков', num(p.b), (ev >= 2 ? 'Столб из них выше Эвереста в ' + num(ev) + ' ' + word(ev, 'раз', 'раза', 'раз') + '. ' : '') + (p.bt ? 'Чаще всего: ' + low(p.bt[0]) + ', ' + num(p.bt[1]) + '.' : ''))); }
-			if (p.d) out.push(slide('Смерти', count(p.d, 'раз', 'раза', 'раз'), p.db ? 'Главный обидчик: ' + (p.db[0] === 'Игрок' ? 'другие игроки' : low(p.db[0])) + ', счёт ' + num(p.db[1]) + '.' : 'Всё сами, без чужой помощи.')); else if (h >= 3) out.push(slide('Смерти', 'Ни одной', 'За целый год. Так вообще бывает?'));
-			if (p.k) out.push(slide('Побеждено мобов', num(p.k), (p.kt ? 'Чаще всего: ' + low(p.kt[0]) + ', ' + num(p.kt[1]) + '.' : '')));
-			if (p.a) out.push(slide('Достижений за год', num(p.a), (p.ar && p.ar[1] <= 300 ? 'Самое редкое: «' + p.ar[0] + '», на сервере ' + (p.ar[1] === 1 ? 'больше ни у кого.' : 'оно есть у ' + num(p.ar[1]) + ' ' + (p.ar[1] % 10 === 1 && p.ar[1] % 100 !== 11 ? 'игрока.' : 'игроков.')) : '')));
-			out.push(function () { var t = title(); return [fig(), el('div', 'cap', 'Титул года'), el('div', 'big nm', t[0]), el('p', '', t[1])]; });
+			var m = p.m || 0, h = hours(m), T = title(), out = [function () { var f = (p.f || '').split('-'); return [fig(), el('div', 'cap', 'Год на TotemCraft'), el('div', 'big nm', nick), el('p', '', f.length === 3 ? 'На сервере с ' + MONTH[f[1] - 1] + ' ' + f[0] : '')]; }];
+			out.push(slide('Время в игре', h >= 2 ? count(h, 'час', 'часа', 'часов') : count(Math.max(1, m), 'минута', 'минуты', 'минут'), p.r && p.r <= 100 ? p.r + '-е место на сервере' : ''));
+			if (p.km) out.push(slide('Пройдено', num(p.km) + '\u00a0км', '', p.w, '\u00a0км'));
+			if (p.b) out.push(slide('Добыто блоков', num(p.b), '', p.bt));
+			if (p.k) out.push(slide('Убито мобов', num(p.k), '', p.kt));
+			if (p.d) out.push(slide('Смертей', num(p.d), '', p.db)); else if (h >= 3) out.push(slide('Смертей', 'Ни одной', ''));
+			if (p.a) out.push(slide('Достижений получено', num(p.a), p.ar && p.ar[1] <= 300 ? 'Самое редкое: «' + p.ar[0] + '», ' + (p.ar[1] === 1 ? 'больше ни у кого нет' : 'есть у ' + num(p.ar[1]) + (p.ar[1] % 10 === 1 && p.ar[1] % 100 !== 11 ? ' игрока' : ' игроков')) : ''));
+			if (T) out.push(function () { var o = [fig(), el('div', 'cap', 'Титул'), el('div', 'big nm', T.name), el('p', '', T.fact)]; if (T.note) o.push(el('p', 'nt', T.note)); return o; });
 			out.push(function () { var c = el('canvas', 'card'); c.width = 1080; c.height = 1350; c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'Картинка с итогами года ' + nick); paint(c); return [c]; });
 			return out;
 		}
@@ -73,7 +82,7 @@
 				if (im) { var k = Math.max(1080 / im.width, 1350 / im.height); x.drawImage(im, (1080 - im.width * k) / 2, (1350 - im.height * k) / 2, im.width * k, im.height * k); }
 				g.addColorStop(0, 'rgba(15,9,5,.55)'); g.addColorStop(.45, 'rgba(15,9,5,.35)'); g.addColorStop(.72, 'rgba(15,9,5,.94)'); x.fillStyle = g; x.fillRect(0, 0, 1080, 1350); x.textAlign = 'center';
 				function put(s, X, Y, size, col, max) { do { x.font = size + 'px Roboto-Bold, Arial, sans-serif'; size -= 2; } while (max && x.measureText(s).width > max && size > 20); x.fillStyle = col; x.fillText(s, X, Y); }
-				put('Год на TotemCraft ' + D.year, 540, 100, 44, '#f0c088'); if (r[1]) draw(x, r[1], me.s[1], 540 - 144, 160, 18); put(name, 540, 850, 104, '#fff', 940); put(t[0] + t[2], 540, 915, 46, '#f0c088', 980);
+				put('Год на TotemCraft ' + D.year, 540, 100, 44, '#f0c088'); if (r[1]) draw(x, r[1], me.s[1], 540 - 144, 160, 18); put(name, 540, 850, 104, '#fff', 940); if (t) put(t.name + t.place, 540, 915, 46, '#f0c088', 980);
 				var h = hours(me.m || 0), rows = [h >= 2 ? [num(h), word(h, 'час', 'часа', 'часов') + ' в игре'] : [num(me.m || 1), word(me.m || 1, 'минута', 'минуты', 'минут') + ' в игре'], [num(me.km || 0), 'км пройдено'], [num(me.b || 0), 'блоков добыто'], [num(me.d || 0), word(me.d || 0, 'смерть', 'смерти', 'смертей')]];
 				rows.forEach(function (v, i) { var X = 300 + i % 2 * 480, Y = 1040 + (i > 1 ? 135 : 0); put(v[0], X, Y, 66, '#fff', 440); put(v[1], X, Y + 42, 33, '#d8cbbe'); }); put('totemcraft.net/year', 540, 1310, 36, '#f0c088');
 			});
@@ -86,17 +95,17 @@
 		function take(r, q) {
 			near.textContent = '';
 			if (r && r.p && r.p.s) { nick = r.nick; p = r.p; inp.value = nick; say(''); S = slides(); st.classList.remove('none'); bars.textContent = ''; S.forEach(function () { bars.appendChild(el('i')); }); show(0); if (o.address) o.address(nick); return; }
-			var n = r && r.near || []; say(n.length ? 'Ника «' + q + '» нет. Может быть, это он:' : 'Ника «' + q + '» за этот год не нашли. Проверьте буквы, ник пишется как в игре.');
+			var n = r && r.near || []; say(n.length ? 'Ника «' + q + '» нет. Есть похожие:' : 'Ника «' + q + '» нет. Проверьте, как он пишется в игре.');
 			n.forEach(function (x) { near.appendChild(btn('', x, function () { ask(x); })); });
 		}
 		function ask(q) { q = q.trim(); if (!q) return inp.focus(); var id = ++asked; say('Ищем…'); o.get(q).then(function (r) { if (id === asked) take(r, q); }, function () { if (id === asked) say('Не получилось загрузить. Попробуйте ещё раз.'); }); }
 		find.addEventListener('submit', function (e) { e.preventDefault(); inp.blur(); ask(inp.value); }); find.appendChild(inp); var go = el('button', 'yr-b', 'Показать'); go.type = 'submit'; find.appendChild(go);
 		/* ---------- год всего сервера ---------- */
 		function whole() {
-			var T = D.total || {}, d = Math.floor((T.hours || 0) / 24), y = Math.floor(d / 365), eq = Math.round((T.km || 0) / 40075), out = el('div', 'yr-s');
-			[[T.people, num(T.people), word(T.people, 'человек играл', 'человека играли', 'человек играли') + ' в этом году'], [d, y ? count(y, 'год', 'года', 'лет') : count(d, 'день', 'дня', 'дней'), (y ? 'и ' + count(d % 365, 'день', 'дня', 'дней') + ' ' : '') + 'подряд: столько наиграли все вместе'],
-				[T.mined, T.mined >= 1e6 ? num((T.mined / 1e6).toFixed(1)) + ' млн' : num(T.mined), 'блоков добыто'], [T.km, num(T.km) + ' км', eq > 0 ? 'пройдено, примерно ' + count(eq, 'экватор', 'экватора', 'экваторов') : 'пройдено'],
-				[T.deaths, num(T.deaths), word(T.deaths, 'смерть', 'смерти', 'смертей') + ' на всех'], [T.cake, num(T.cake), word(T.cake, 'кусок', 'куска', 'кусков') + ' торта съедено'], [T.slept, num(T.slept), word(T.slept, 'раз', 'раза', 'раз') + ' ложились спать'], [T.bell, num(T.bell), word(T.bell, 'раз', 'раза', 'раз') + ' звонили в колокол']
+			var T = D.total || {}, out = el('div', 'yr-s'); function big(n) { return n >= 1e6 ? num((n / 1e6).toFixed(1)) + ' млн' : num(n); }
+			[[T.people, num(T.people), word(T.people, 'игрок заходил', 'игрока заходили', 'игроков заходили')], [T.hours, num(T.hours), word(T.hours, 'час наигран', 'часа наиграно', 'часов наиграно')],
+				[T.mined, big(T.mined), 'блоков добыто'], [T.km, num(T.km) + ' км', 'пройдено'], [T.mobs, big(T.mobs), 'мобов убито'], [T.deaths, num(T.deaths), word(T.deaths, 'смерть', 'смерти', 'смертей')],
+				[T.cake, num(T.cake), word(T.cake, 'кусок', 'куска', 'кусков') + ' торта съедено'], [T.slept, num(T.slept), word(T.slept, 'раз', 'раза', 'раз') + ' ложились спать']
 			].forEach(function (r) { if (!(r[0] > 0)) return; var e = el('div'); e.appendChild(el('b', '', r[1])); e.appendChild(el('span', '', r[2])); out.appendChild(e); }); return out;
 		}
 		[bg, bars, body, btn('st-prev', '', function () { if (S.length) show(at - 1); }), btn('st-next', '', function () { if (S.length) show(at + 1); }), foot].forEach(function (e) { st.appendChild(e); });
@@ -105,10 +114,10 @@
 		st.addEventListener('pointerdown', function () { hold(true); }); ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (e) { st.addEventListener(e, function () { hold(false); }); });
 		function away() { hold(document.hidden); } document.addEventListener('visibilitychange', away);
 		function keys(e) { if (!S.length || /INPUT|TEXTAREA/.test(e.target.tagName)) return; if (e.key === 'ArrowRight') show(at + 1); if (e.key === 'ArrowLeft') show(at - 1); } document.addEventListener('keydown', keys);
-		var g = el('div', 'yr-g'), r = el('div', 'yr-o'), f = el('div', 'yr-find'), w = el('div'); f.appendChild(el('h2', '', 'Чей год показать')); f.appendChild(find); f.appendChild(msg); f.appendChild(near); w.appendChild(el('h2', '', 'Год всего сервера')); w.appendChild(whole());
+		var g = el('div', 'yr-g'), r = el('div', 'yr-o'), f = el('div', 'yr-find'), w = el('div'); f.appendChild(el('h2', '', 'Найти игрока')); f.appendChild(find); f.appendChild(msg); f.appendChild(near); w.appendChild(el('h2', '', 'Весь сервер за год')); w.appendChild(whole());
 		if (D.years && D.years.length > 1) { var ys = el('div', 'yr-n'); D.years.slice().reverse().forEach(function (y) { var b = btn('', String(y), function () { location.href = '/year?y=' + y + (nick ? '&nick=' + encodeURIComponent(nick) : ''); }); b.setAttribute('aria-current', y === D.year); ys.appendChild(b); }); f.insertBefore(ys, f.firstChild); }
 		r.appendChild(f); r.appendChild(w); g.appendChild(st); g.appendChild(r); root.appendChild(g);
-		if (D.me && (D.me.p || D.asked)) take(D.me, D.asked); if (!S.length) empty('Введите ник, и здесь появится ваш год');
+		if (D.me && (D.me.p || D.asked)) take(D.me, D.asked); if (!S.length) empty('Введите свой ник');
 		return function () { clearTimeout(timer); document.removeEventListener('keydown', keys); document.removeEventListener('visibilitychange', away); };
 	};
 	/* До итогов: сколько ждать. Дошло до нуля: перезагрузка покажет готовое */
@@ -117,8 +126,8 @@
 		var id = setInterval(tick, 20000); tick(); return function () { clearInterval(id); };
 	};
 	window.tcYearSoon = function (root, to) {
-		var b = el('div', 'yr-0'), u = el('ul'); b.appendChild(el('p', '', to ? 'Итоги года появятся здесь 28 декабря утром. Введёте ник и увидите свой год:' : 'Итоги года появляются здесь каждый год 28 декабря, в день рождения сервера. Что в них будет:'));
-		['сколько часов и километров набралось', 'что добывали и на кого охотились', 'самое редкое достижение', 'титул года и картинка для друзей'].forEach(function (t) { u.appendChild(el('li', '', t)); }); b.appendChild(u); root.appendChild(b);
+		var b = el('div', 'yr-0'), u = el('ul'); b.appendChild(el('p', '', to ? 'Итоги появятся здесь 28 декабря утром. По нику можно будет посмотреть:' : 'Итоги появляются здесь каждый год 28 декабря, в день открытия сервера. По нику можно посмотреть:'));
+		['сколько часов наиграно и километров пройдено', 'какие блоки добывали, кого убивали и от кого умирали', 'самое редкое достижение'].forEach(function (t) { u.appendChild(el('li', '', t)); }); b.appendChild(u); root.appendChild(b);
 	};
 	var data = document.getElementById('tc-year-d'), root = document.getElementById('tc-year'), band = document.querySelector('.yb[data-to]'); if (band) window.tcCount(band.querySelector('.yb-t'), +band.dataset.to);
 	if (!data || !root) return; var D = JSON.parse(data.textContent); if (!D.year) return window.tcYearSoon(root, D.soon);

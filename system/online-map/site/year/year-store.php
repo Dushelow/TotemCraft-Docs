@@ -25,8 +25,8 @@ function tc_year_state(): array {
 function tc_year_age(int $y): string { $n = $y - 2025; $a = $n % 100; $b = $n % 10; return $n === 1 ? 'год' : "$n " . ($a > 10 && $a < 20 || $b === 0 || $b > 4 ? 'лет' : ($b === 1 ? 'год' : 'года')); }
 function tc_year_banner(): string {
 	$s = tc_year_state(); if (!$s) return ''; $age = tc_year_age($s[1]);
-	if ($s[0] === 'ready') return "<aside class='yb'><p><b>Серверу $age</b><span>Посмотрите, каким был ваш год на TotemCraft</span></p><a href='/year'>Мой год</a></aside>";
-	return "<aside class='yb' data-to='$s[2]'><p><b>Серверу скоро $age</b><span>28 декабря покажем итоги каждого игрока</span></p><div class='yb-t' aria-hidden='true'></div><a href='/year'>Что будет</a></aside>";
+	if ($s[0] === 'ready') return "<aside class='yb'><p><b>Серверу $age</b><span>Посмотрите свою статистику за год</span></p><a href='/year'>Открыть</a></aside>";
+	return "<aside class='yb' data-to='$s[2]'><p><b>28 декабря серверу $age</b><span>Покажем статистику каждого игрока за год</span></p><div class='yb-t' aria-hidden='true'></div><a href='/year'>Подробнее</a></aside>";
 }
 /* Игрок по нику, как бы его ни набрали. Нет такого: до пяти похожих */
 function tc_year_person(array $d, string $nick): array {

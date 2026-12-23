@@ -30,19 +30,20 @@ MOON = 384400
 GIVEN = 5                          # больше стольких достижений в одну секунду: выданы командой, а не получены в игре
 UNIT = {"hours": ("час", "часа", "часов"), "mined": ("блок", "блока", "блоков"), "km": ("километр", "километра", "километров"), "mobs": ("моб", "моба", "мобов"),
         "fish": ("рыба", "рыбы", "рыб"), "trade": ("сделка", "сделки", "сделок"), "bred": ("животное", "животных", "животных"), "adv": ("достижение", "достижения", "достижений"),
-        "people": ("игрок", "игрока", "игроков"), "min": ("минуту", "минуты", "минут"), "month": ("месяц", "месяца", "месяцев"), "year": ("год", "года", "лет")}
+        "people": ("игрок", "игрока", "игроков"), "min": ("минута", "минуты", "минут"), "month": ("месяц", "месяца", "месяцев"), "year": ("год", "года", "лет")}
 # круглые числа одного игрока: (порог, вес)
 ROUND = {"hours": ((50, 44), (100, 60), (250, 66), (500, 74), (1000, 88), (1500, 80), (2000, 90), (3000, 90), (4000, 90), (5000, 92)),
          "mined": ((50000, 44), (100000, 58), (250000, 66), (500000, 76), (1000000, 90), (2000000, 90), (3000000, 90), (5000000, 92)),
          "km": ((500, 44), (1000, 56), (2500, 62), (5000, 70), (10000, 82), (20000, 88), (40000, 92)),
          "mobs": ((10000, 50), (50000, 62), (100000, 72), (250000, 80), (500000, 86), (1000000, 92))}
-DID = {"hours": "проводит в игре уже {}", "mined": "добывает {} с начала игры", "km": "преодолевает {} с начала игры", "mobs": "побеждает {} с начала игры"}
+# Как пишем: «Ник - что произошло», без «получает», «преодолевает» и без рода: мы не знаем, он это или она
+DID = {"hours": "{} в игре", "mined": "{} за всё время", "km": "{} за всё время", "mobs": "{} за всё время"}
 # лучший за день: сколько нужно, чтобы об этом стоило писать
-BEST = {"mined": (3000, "за день добывает {}"), "km": (60, "за день преодолевает {}"), "mobs": (800, "за день побеждает {}"), "fish": (60, "за день вылавливает {}"),
-        "trade": (100, "за день заключает {} с жителями"), "bred": (40, "за день разводит {}")}
-ACC = {"fish": ("рыбу", "рыбы", "рыб"), "trade": ("сделку", "сделки", "сделок"), "mobs": ("моба", "мобов", "мобов")}
+BEST = {"mined": 3000, "km": 60, "mobs": 800, "fish": 60, "trade": 100, "bred": 40}
+FULL = {"mined": ("добытый блок", "добытых блока", "добытых блоков"), "mobs": ("убитый моб", "убитых моба", "убитых мобов"), "fish": ("пойманная рыба", "пойманные рыбы", "пойманных рыб"),
+        "trade": ("сделка с жителями", "сделки с жителями", "сделок с жителями"), "bred": ("разведённое животное", "разведённых животных", "разведённых животных")}
 RANK = {"hours": "по времени в игре", "mined": "по добыче", "fly": "по полётам", "fish": "по рыбалке", "mobs": "по охоте"}
-SHARED = {"mined": (1000000, "добыто"), "hours": (1000, "наиграно"), "km": (10000, "пройдено"), "mobs": (100000, "побеждено"), "people": (100, "побывало на сервере")}
+SHARED = {"mined": (1000000, "добыто"), "hours": (1000, "наиграно"), "km": (10000, "пройдено"), "mobs": (100000, "убито"), "people": (100, "побывало на сервере")}
 MONTHS = "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split()
 
 
@@ -112,11 +113,11 @@ class News:
                 continue
             title, c = self.adv[key][0], self.holders[key]
             if self.first[key] == (d, at, key, uid):
-                yield self.item("first", 100, d, f"первым на сервере получает «{title}»", uid, at, "Впервые на сервере")
+                yield self.item("first", 100, d, f"достижение «{title}», первое на сервере", uid, at, "Первое на сервере")
             elif c <= 100:
-                yield self.item("rare", 88 if c <= 5 else 76 if c <= 25 else 60, d, f"получает «{title}». На сервере это есть только у {among(c)}", uid, at, "Редкое достижение")
+                yield self.item("rare", 88 if c <= 5 else 76 if c <= 25 else 60, d, f"достижение «{title}», есть у {among(c)}", uid, at, "Редкое достижение")
             else:
-                yield self.item("adv", 36 if c <= 300 else 26 if c <= 900 else 18, d, f"получает достижение «{title}»", uid, at, "Новое достижение")
+                yield self.item("adv", 36 if c <= 300 else 26 if c <= 900 else 18, d, f"достижение «{title}»", uid, at, "Достижение")
 
     def newbies(self, day, a, b):
         fresh = {u: m["hours"] for u, m in b.items() if u not in a and m["hours"] > 0}
@@ -127,12 +128,12 @@ class News:
             mine = [g for g in self.known if g[3] == u and g[0] <= shift(day, 1)]
             hours = fresh[u]
             spent = many(round(hours), "hours") if hours >= 1.5 else "час" if hours >= .92 else many(round(hours * 60), "min")
-            text = f"первый день на сервере: {spent} в игре"
+            text = f"впервые на сервере, {spent} в игре"
             if mine:
-                text += f", {many(len(mine), 'adv')}, последнее «{self.adv[mine[-1][2]][0]}»"
-            yield self.item("new", 78 + min(4, len(mine) / 4) if hours >= 1 or len(mine) >= 3 else 52, day, text, u, label="Новичок дня")
+                text += f" и {many(len(mine), 'adv')}"
+            yield self.item("new", 78 + min(4, len(mine) / 4) if hours >= 1 or len(mine) >= 3 else 52, day, text, u, label="Новый игрок")
         if len(seen) >= 3:
-            yield self.item("newbies", 46, day, f"За день пришли {many(len(seen), 'people', ('новый игрок', 'новых игрока', 'новых игроков'))}", nick="", label="Нас больше")
+            yield self.item("newbies", 46, day, f"Новых игроков за день: {num(len(seen))}", nick="", label="Новые игроки")
 
     def numbers(self, day, a, b, one_day):
         """Круглые числа, места в рекордах, лучшие за день. a, b: снимки до и после"""
@@ -142,24 +143,24 @@ class News:
                 was = a.get(u, {}).get(kind, 0)
                 hit = [s for s in steps if was < s[0] <= m[kind]]
                 if hit:
-                    yield self.item("round", hit[-1][1], day, DID[kind].format(many(hit[-1][0], kind, ACC.get(kind))), u, label="Круглое число")
+                    yield self.item("round", hit[-1][1], day, DID[kind].format(many(hit[-1][0], kind, FULL.get(kind))), u, label="За всё время")
         for kind, about in RANK.items():
             was = {u: i for i, u in enumerate(sorted((u for u in shown if a.get(u, {}).get(kind, 0) > 0), key=lambda u: -a[u][kind]), 1)}
             for i, u in enumerate(sorted((u for u in shown if shown[u][kind] > 0), key=lambda u: -shown[u][kind])[:10], 1):
                 if len(was) >= 20 and i < was.get(u, 999) and shown[u][kind] > a.get(u, {}).get(kind, 0):
-                    yield self.item("rank", 96 if i == 1 else 78 if i < 4 else 57, day, f"выходит на {i}-е место {about}", u, label="Рекорды меняются")
+                    yield self.item("rank", 96 if i == 1 else 78 if i < 4 else 57, day, f"теперь {i}-е место {about}", u, label="Рекорды")
         if one_day:
-            for kind, (least, text) in BEST.items():
+            for kind, least in BEST.items():
                 best = max(((m[kind] - a.get(u, {}).get(kind, 0), u) for u, m in shown.items()), default=(0, ""))
                 if best[0] >= least:
-                    yield self.item("best", 40 + min(14, best[0] / least * 2), day, text.format(many(best[0], kind, ACC.get(kind))), best[1], label="Лучший за день")
+                    yield self.item("best", 40 + min(14, best[0] / least * 2), day, many(best[0], kind, FULL.get(kind)) + " за день", best[1], label="Больше всех за день")
         ta, tb = ({k: len(x) if k == "people" else sum(m.get(k, 0) for m in x.values()) for k in SHARED} for x in (a, b))
         for kind, (step, done) in SHARED.items():
             if tb[kind] // step > ta[kind] // step:
-                yield self.item("shared", 68, day, f"{many(tb[kind] // step * step, kind)} {done} за всё время", nick="", label="Все вместе")
+                yield self.item("shared", 68, day, f"{many(tb[kind] // step * step, kind)} {done} за всё время", nick="", label="Весь сервер")
         if ta["km"] // MOON < tb["km"] // MOON:
             n = int(tb["km"] // MOON)
-            yield self.item("moon", 120, day, "Все вместе дошли до Луны" if n == 1 else "Все вместе вернулись с Луны на Землю" if n % 2 == 0 else "Все вместе снова дошли до Луны", nick="", label="Большая цель")
+            yield self.item("moon", 120, day, "Всем сервером дошли до Луны" if n == 1 else "Всем сервером вернулись с Луны" if n % 2 == 0 else "Всем сервером снова дошли до Луны", nick="", label="Общий путь")
 
     def of_day(self, day):
         """Снимок делается утром: день «22-е» лежит между снимками 22-го и 23-го. Пропал снимок: берём ближайший, но не дальше трёх дней"""
@@ -174,7 +175,7 @@ class News:
                 fresh = {i["u"] for i in got if i["k"] == "new"}
                 out += got + list(self.numbers(day, a, b, whole))
         out += self.achievements(day, fresh)
-        out += [self.item("death", 37, d, text, at=at, nick=nick, label="Не повезло") for d, at, nick, text in self.deaths if d == day]
+        out += [self.item("death", 37, d, text, at=at, nick=nick, label="Смерть") for d, at, nick, text in self.deaths if d == day]
         return out
 
     # ---------- то, что есть всегда ----------
@@ -189,25 +190,25 @@ class News:
             months = (int(self.day[:4]) - int(g[0][:4])) * 12 + int(self.day[5:7]) - int(g[0][5:7])
             ago = "" if not same else ("Год" if months == 12 else many(months // 12, "year")) + " назад" if months % 12 == 0 else "Полгода назад" if months == 6 else ("Месяц" if months == 1 else many(months, "month")) + " назад"
             date = f"{int(g[0][8:])} {MONTHS[int(g[0][5:7]) - 1]} {g[0][:4]}"
-            out.append(self.item("memory", 34 if exact else 32, "", f"первым на сервере получает «{self.adv[g[2]][0]}», {date} года", g[3], label=ago or "Из истории сервера"))
+            out.append(self.item("memory", 34 if exact else 32, "", f"достижение «{self.adv[g[2]][0]}», первое на сервере, {date} года", g[3], label=ago or "Раньше на сервере"))
         # вызов дня: чего ещё никто не добился, а если добились всего, то самое редкое
         never = sorted(set(self.adv) - set(self.holders)) if self.holders else []
         if never:
             t = self.adv[never[n % len(never)]]
-            out.append(self.item("quest", 31, "", f"«{t[0]}» пока никто не получил. {t[1]}", nick="", label="Вызов дня"))
+            out.append(self.item("quest", 31, "", f"«{t[0]}». {t[1]}", nick="", label="Этого достижения ещё ни у кого нет"))
         elif self.holders:
             key = sorted(self.holders, key=lambda k: (self.holders[k], k))[n % min(10, len(self.holders))]
-            out.append(self.item("quest", 31, "", f"«{self.adv[key][0]}» есть только у {among(self.holders[key])}. {self.adv[key][1]}", nick="", label="Вызов дня"))
+            out.append(self.item("quest", 31, "", f"«{self.adv[key][0]}», есть у {among(self.holders[key])}. {self.adv[key][1]}", nick="", label="Редкое достижение"))
         # общая цель: до какого круглого числа осталось меньше всего
         last = self.meters.get(max(self.meters)) if self.meters else None
         if last:
             goals = []
             for kind, (step, done) in SHARED.items():
                 have = len(last) if kind == "people" else sum(m.get(kind, 0) for m in last.values())
-                goals.append((have % step / step, kind, int(step - have % step), int(have // step * step + step)))
-            _, kind, left, goal = max(goals)
-            whom = {"mined": "добытых блоков", "hours": "часов в игре", "km": "километров пути", "mobs": "побеждённых мобов", "people": "игроков"}[kind]
-            out.append(self.item("goal", 30, "", f"До {num(goal)} {whom} на всех осталось {num(max(1, left))}", nick="", label="Общая цель"))
+                goals.append((have % step / step, kind, int(step - have % step), int(have // step * step + step), int(have)))
+            _, kind, left, goal, have = max(goals)
+            whom = {"mined": "Блоков добыто", "hours": "Часов наиграно", "km": "Километров пройдено", "mobs": "Мобов убито", "people": "Игроков побывало на сервере"}[kind]
+            out.append(self.item("goal", 30, "", f"{whom}: {num(have)}. До {num(goal)} осталось {num(max(1, left))}", nick="", label="Весь сервер за всё время"))
         return out
 
     # ---------- выбор ----------

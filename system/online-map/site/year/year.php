@@ -6,7 +6,7 @@ $years = tc_years(); $y = (int) ($_GET['y'] ?? 0); if (!in_array($y, $years, tru
 $d = $y ? tc_year_data($y) : []; $nick = is_string($_GET['nick'] ?? null) ? mb_substr($_GET['nick'], 0, 20) : '';
 if (isset($_GET['json'])) tc_out($d ? 200 : 503, $d ? tc_year_person($d, $nick) : ['error' => 'Итоги ещё не посчитаны']);
 $me = $d && $nick !== '' ? tc_year_person($d, $nick) : []; $who = $me['nick'] ?? ''; $state = tc_year_state();
-$title = $who !== '' ? "$who: год на TotemCraft" : 'Год на TotemCraft'; $text = $who !== '' ? 'Сколько наиграно, пройдено и добыто за год, и титул года.' : 'Введите ник и посмотрите, каким был ваш год на сервере.';
+$title = $who !== '' ? "$who: год на TotemCraft" : 'Год на TotemCraft'; $text = $who !== '' ? 'Сколько наиграно, пройдено и добыто за год.' : 'Статистика каждого игрока за год. Поиск по нику.';
 $v = fn(string $f) => "/lib/$f?v=" . (int) @filemtime(__DIR__ . "/lib/$f");
 $data = $d ? ['year' => $y, 'years' => $years, 'titles' => $d['titles'] ?? [], 'total' => $d['total'] ?? [], 'to' => $d['to'] ?? '', 'me' => $me, 'asked' => $nick] : ['soon' => $state[2] ?? 0];
 ?>
