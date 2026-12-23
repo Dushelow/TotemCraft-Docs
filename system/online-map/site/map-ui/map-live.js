@@ -10,7 +10,7 @@
 
 	var box = el('section', 'ch'), fresh = el('div', 'ch-l'), call = el('button', 'ch-b'), panel = el('div', 'ch-p');
 	box.setAttribute('aria-label', 'Игра сейчас'); fresh.setAttribute('aria-hidden', 'true'); call.type = 'button'; call.setAttribute('aria-expanded', 'false');
-	var count = el('span', 'ch-c'), short = el('b', 'ch-n'); var up = el('span', 'ch-u'); up.innerHTML = svg(16, '<path d="m6 15 6-6 6 6"/>'); [el('i', 'ch-dot'), count, short, up].forEach(function (x) { call.appendChild(x); }); short.setAttribute('aria-hidden', 'true');
+	var count = el('span', 'ch-c'); var up = el('span', 'ch-u'); up.innerHTML = svg(16, '<path d="m6 15 6-6 6 6"/>'); [el('i', 'ch-dot'), count, up].forEach(function (x) { call.appendChild(x); });
 	var head = el('div', 'ch-h'), title = el('b', '', 'Чат игры и Discord'), close = el('button'), faces = el('div', 'ch-f'), log = el('div', 'ch-m');
 	close.type = 'button'; close.setAttribute('aria-label', 'Свернуть чат'); close.innerHTML = svg(22, '<path d="m6 6 12 12M18 6 6 18"/>');
 	head.appendChild(title); head.appendChild(close); log.tabIndex = 0; log.setAttribute('role', 'log'); log.setAttribute('aria-label', 'Общий чат игры');
@@ -20,6 +20,21 @@
 	if (window.L) { L.DomEvent.disableClickPropagation(box); L.DomEvent.disableScrollPropagation(box); }
 
 	/* где: 'поле', если печатать начинают сразу; без него открыли посмотреть */
+	/* Телефон: онлайн отдельной плашкой слева сверху, по нажатию кто играет. На компьютере её нет, там онлайн под полем */
+	var top2 = el('section', 'ol'), chip = el('button', 'ol-b'), chipText = el('b'), who = el('div', 'ol-w'); chip.type = 'button'; top2.hidden = who.hidden = true; top2.setAttribute('aria-label', 'Кто играет'); chip.setAttribute('aria-expanded', 'false');
+	var arrow = el('span', 'ch-u'); arrow.innerHTML = svg(15, '<path d="m6 9 6 6 6-6"/>'); [el('i', 'ch-dot'), chipText, arrow].forEach(function (x) { chip.appendChild(x); }); top2.appendChild(chip); top2.appendChild(who); ROOT.appendChild(top2);
+	function list(yes) { who.hidden = !yes; chip.setAttribute('aria-expanded', yes); }
+	chip.addEventListener('click', function () { if (chip.disabled) return; list(who.hidden); }); who.addEventListener('click', function () { list(false); });
+	document.addEventListener('pointerdown', function (e) { if (!top2.contains(e.target)) list(false); }); top2.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !who.hidden) { e.stopPropagation(); list(false); chip.focus(); } });
+	function face(p) {
+		var f = el('span', 'ch-face'), u = 'url(' + SKINS + encodeURIComponent(p[1]) + ')', a = el('i'), b = el('i'); a.style.backgroundImage = u + ',url(' + SKINS + 'def-wide-steve.png)'; b.style.backgroundImage = u;
+		f.title = p[0]; f.setAttribute('role', 'img'); f.setAttribute('aria-label', p[0]); f.appendChild(a); f.appendChild(b); return f;
+	}
+	function online(on, d) {
+		top2.hidden = !on; top2.classList.toggle('zero', !d.online); if (!on) return; chipText.textContent = people(d.online); chip.disabled = !d.players.length; if (chip.disabled) list(false);
+		var at = who.scrollTop; who.textContent = ''; d.players.forEach(function (p) { var r = el('div', 'ol-r'), f = face(p); f.setAttribute('aria-hidden', 'true'); r.dataset.nick = p[0]; r.appendChild(f); r.appendChild(el('span', '', p[0])); who.appendChild(r); });
+		if (d.online > d.players.length && d.players.length) who.appendChild(el('small', '', 'и ещё ' + (d.online - d.players.length))); who.scrollTop = at;
+	}
 	function toggle(yes, typing) {
 		if (open === yes) return; open = yes; box.classList.toggle('on', yes); ROOT.classList.toggle('ch-open', yes); call.setAttribute('aria-expanded', yes); fresh.textContent = '';
 		if (yes) { log.scrollTop = log.scrollHeight; if (!typing) close.focus({ preventScroll: true }); } else { input.blur(); if (box.contains(document.activeElement)) call.focus({ preventScroll: true }); note(''); rest(); }
@@ -36,7 +51,7 @@
 		var me = Who && Who.me(); form.hidden = !Who || !Who.ready; input.readOnly = !(me && me.game);
 		input.title = !input.readOnly ? '' : me ? 'Войдите под игровым ником, чтобы писать' : 'Войдите, чтобы писать';
 	}
-	form.appendChild(input); form.appendChild(send);
+	var bubble = el('span', 'ch-q'); bubble.innerHTML = svg(20, '<path d="M4 5h16v11H11l-5 4v-4H4z"/>'); form.appendChild(bubble); form.appendChild(input); form.appendChild(send);
 	function enter() { toggle(true, true); Who.login({ note: Who.me() ? 'Чтобы писать в чат, войдите под игровым ником.' : '', done: function () { writer(); input.focus(); } }); }
 	input.addEventListener('focus', function () { if (!input.readOnly) toggle(true, true); });
 	input.addEventListener('click', function () { if (input.readOnly) enter(); else toggle(true, true); });
@@ -61,14 +76,11 @@
 	}
 	function show(d) {
 		var on = typeof d.online === 'number', chat = Array.isArray(d.chat) ? d.chat : [];
-		all = chat; box.hidden = !on && !chat.length; ROOT.classList.toggle('ch-has', !box.hidden); if (box.hidden) return;
+		all = chat; box.hidden = !on && !chat.length; ROOT.classList.toggle('ch-has', !box.hidden); online(on, d); if (box.hidden) return;
 		box.classList.toggle('off', !on);
-		count.textContent = ''; count.appendChild(el('b', '', on ? people(d.online) : 'Открыть чат')); short.textContent = on ? d.online : ''; if (on && d.online) count.appendChild(document.createTextNode(' из ' + d.max));
+		count.textContent = ''; count.appendChild(el('b', '', on ? people(d.online) : 'Открыть чат')); if (on && d.online) count.appendChild(document.createTextNode(' из ' + d.max));
 		faces.textContent = ''; faces.hidden = !on || !d.players.length;
-		if (on) d.players.forEach(function (p) {
-			var f = el('span', 'ch-face'), u = 'url(' + SKINS + encodeURIComponent(p[1]) + ')', a = el('i'), b = el('i'); a.style.backgroundImage = u + ',url(' + SKINS + 'def-wide-steve.png)'; b.style.backgroundImage = u;
-			f.title = p[0]; f.setAttribute('role', 'img'); f.setAttribute('aria-label', p[0]); f.appendChild(a); f.appendChild(b); faces.appendChild(f);
-		});
+		if (on) d.players.forEach(function (p) { faces.appendChild(face(p)); });
 		if (on && d.online > d.players.length && d.players.length) faces.appendChild(el('small', '', 'и ещё ' + (d.online - d.players.length)));
 		/* Строка пропала (игрока скрыли, событие устарело) или пришла с опозданием: рисуем заново, но место чтения не сдвигаем. Номера начались заново: чат с нуля */
 		var ids = chat.map(function (m) { return m[0]; }), last = Math.max.apply(null, ids.concat(0)), top = log.scrollTop, end = log.scrollHeight - top - log.clientHeight < 40, now = Date.now() / 1000;

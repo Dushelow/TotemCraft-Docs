@@ -181,7 +181,7 @@
 .ch .ev { color: var(--gold); }
 .ch-l b, .ch-m b { color: #fff; }
 .ch .ch-b { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 14px 2px; color: var(--dim); font-size: 13px; }
-.ch-b b { color: var(--text); } .ch .ch-n { display: none; } .ch-u { display: flex; margin-left: auto; transition: transform .2s; } .ch.on .ch-u { transform: rotate(180deg); }
+.ch-b b { color: var(--text); } .ol, .ch-q { display: none; } .ch-u { display: flex; margin-left: auto; transition: transform .2s; } .ch.on .ch-u { transform: rotate(180deg); }
 .ch .ch-b:hover, .ch-b:hover b { color: var(--gold); }
 .ch-dot { flex: none; width: 9px; height: 9px; background: #5bd66f; box-shadow: 0 0 0 2px #1d3b22; }
 .ch.off .ch-dot { background: #77797d; box-shadow: 0 0 0 2px #2b2c2f; }

@@ -511,7 +511,7 @@ function mapPage(root) {
     var n = folk[w.nick], z = Math.max(8, Math.min(9.6, map.z)); map.fly(aim(n.b, z, opened), z, 900, function () { if (w.on) { follow = true; lit(); } }); if (!w.on) toast('Вас нет в игре. Показываем, где вы вышли');
   }
   /* Лица в списке играющих: нажали того, кого видно, карта идёт к нему */
-  wrap.addEventListener('click', function (e) { var f = e.target.closest('.ch-face'), n = f && folk[f.title]; if (n) choose(person(n.w)); });
+  wrap.addEventListener('click', function (e) { var f = e.target.closest('.ol-r, .ch-face'), n = f && folk[f.dataset.nick || f.title]; if (n) choose(person(n.w)); });
   function beatNow() { tick(); if (wish) { wish = false; locate(); } }
   function relog() { free(); lit(); wrap.classList.toggle('all', !!(Who.me() && Who.me().admin)); tick(); } var off = Who.on(relog), beat = Who.watch(beatNow);
   /* Подсказки: по одной, тем, кто на карте впервые. Уходят сами, по крестику или когда нажали то, о чём речь. Что показано, помнит браузер.
