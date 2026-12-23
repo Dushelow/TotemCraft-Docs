@@ -40,8 +40,9 @@
 .ch-h { display: flex; flex: none; align-items: center; gap: 10px; height: 46px; padding-left: 14px; font-size: 16px; }
 .ch .ch-h button { display: flex; align-items: center; justify-content: center; width: 46px; height: 46px; margin-left: auto; color: var(--dim); }
 .ch .ch-h button:hover { color: var(--gold); }
-.ch-f { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px; max-height: 62px; overflow-y: auto; padding: 0 14px 10px; }
-.ch-f small { color: var(--dim); }
+.ch-f { display: grid; flex: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; max-height: 110px; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; padding: 0 14px 10px; }
+.ch-n { display: flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; font-size: 13px; line-height: 24px; } .ch-n > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ch-n .ch-face { flex: none; }
+.ch-f small { grid-column: 1 / -1; color: var(--dim); }
 .ch-face { position: relative; width: 24px; height: 24px; }
 .ch-face i { position: absolute; inset: 0; background-size: 192px auto; background-position: -24px -24px; overflow: hidden; image-rendering: pixelated; }
 .ch-face i + i { inset: -1px; background-size: 208px auto; background-position: -130px -26px; }
@@ -137,7 +138,7 @@
 .tcm > .m5-g { bottom: 160px; } .tcm > .m5-g.in { color: #6db8ff; } .tcm > .m5-g[aria-pressed=true], .tcm > .m5-g[aria-pressed=true]:hover { background: #3f9bff; color: #fff; } .m5-g svg { transform: translate(-1px, 1px); }
 .tcm .pp { z-index: 3; gap: 4px; transform: translate(calc(-50% + var(--dx, 0px)), -13px); transition: transform .2s; } .tcm .pp .hd { box-shadow: 0 0 0 2px var(--c), 0 0 0 4px #0c0c0d; } .pp.all { --c: #e8e4da; } .pp.clan { --c: #5fd07a; } .pp.ally { --c: #4fd3d8; } .tcm .pp.near { --c: #f08a4b; transition: opacity 2s linear, transform .2s; } .pp.me { --c: #3f9bff; } .tcm .pp.me { z-index: 4; } .pp .ic-n { margin-top: 4px; } .pp.me .ic-n { background: #1f6fc4; } .tcm .pp:hover .ic-n { color: #f2c14e; } .tcm .pp.off { z-index: 2; } .pp .hd { transition: transform .2s; } .pp.by .hd { transform: translateX(-34px) scale(.8); } .pp.by .ic-n { display: none; } .pp.off { --c: #8d8a83; } .pp.off .hd i { filter: grayscale(1); } .pp.off .ic-n { background: rgba(12, 12, 13, .84); }
 .pp.me:not(.off) .hd::before { content: ""; position: absolute; inset: -4px; border-radius: 6px; background: #3f9bff; opacity: 0; } @media (prefers-reduced-motion: no-preference) { .pp.me:not(.off) .hd::before { animation: pp-me 2.4s ease-out infinite; } } @keyframes pp-me { from { opacity: .55; transform: none; } to { opacity: 0; transform: scale(2.3); } }
-.tcm.all .ch-face { cursor: pointer; } .m2-r > .hd, .m3-t > .hd { margin: 0 1px; }
+.tcm.all .ch-n { cursor: pointer; } .m2-r > .hd, .m3-t > .hd { margin: 0 1px; }
 /* Рядом издалека: лица внахлёст, как значок «копировать», ники друг под другом. --n сколько лиц за первым, --i которое по счёту */
 .pp-a, .pp-b { display: block; text-align: center; } .pp-b:hover, .duo .pp-a:hover { text-decoration: underline; } .tcm .pp.duo > .hd { transform: translateX(calc(var(--n) * -6px)); } .tcm .pp.duo > .pp-2 { position: absolute; z-index: calc(0 - var(--i)); left: 50%; top: calc(var(--i) * -10px); margin-left: -14px; transform: translateX(calc((var(--i) * 2 - var(--n)) * 6px)); } .tcm .pp.duo > .pp-2::before { display: none; } .pp .pp-2 .pp-h { display: none; } .pp .pp-2.hell .pp-h { display: block; right: auto; left: -9px; bottom: auto; top: -9px; } .pp.many .ic-n { columns: 2; column-gap: 12px; }
 /* Игрок в Незере: маленький портал в углу лица */

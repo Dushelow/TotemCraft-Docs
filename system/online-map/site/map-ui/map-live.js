@@ -98,9 +98,9 @@
 		all = chat; box.hidden = !on && !chat.length; ROOT.classList.toggle('ch-has', !box.hidden); online(on, d); if (box.hidden) return;
 		box.classList.toggle('off', !on);
 		count.textContent = ''; count.appendChild(el('b', '', on ? people(d.online) : 'Открыть чат')); if (on && d.online) count.appendChild(document.createTextNode(' из ' + d.max));
-		faces.textContent = ''; faces.hidden = !on || !d.players.length;
-		if (on) d.players.forEach(function (p) { faces.appendChild(face(p)); });
-		if (on && d.online > d.players.length && d.players.length) faces.appendChild(el('small', '', 'и ещё ' + (d.online - d.players.length)));
+		var fat = faces.scrollTop; faces.textContent = ''; faces.hidden = !on || !d.players.length;
+		if (on) d.players.forEach(function (p) { var f = face(p), n = el('span', 'ch-n'); f.removeAttribute('role'); f.removeAttribute('aria-label'); n.dataset.nick = n.title = p[0]; n.appendChild(f); n.appendChild(el('span', '', p[0])); faces.appendChild(n); });
+		if (on && d.online > d.players.length && d.players.length) faces.appendChild(el('small', '', 'и ещё ' + (d.online - d.players.length))); faces.scrollTop = fat;
 		/* Строка пропала (игрока скрыли, событие устарело) или пришла с опозданием: рисуем заново, но место чтения не сдвигаем. Номера начались заново: чат с нуля */
 		var ids = chat.map(function (m) { return m[0]; }), last = Math.max.apply(null, ids.concat(0)), top = log.scrollTop, end = log.scrollHeight - top - log.clientHeight < 40, now = Date.now() / 1000;
 		if (last < seen) { log.textContent = ''; fresh.textContent = ''; seen = 0; first = true; }
