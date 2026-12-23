@@ -20,25 +20,23 @@
 .tc-coords[hidden] { display: none; }
 .tc-coords b { font-weight: normal; }
 @media (hover: none) { .tc-coords { display: none; } }
-/* Игра сейчас (map-live.js): строки чата как в игре, под ними кнопка с онлайном, по нажатию панель */
-.ch { position: absolute; z-index: 1150; left: 12px; bottom: 12px; width: 360px; max-width: calc(100% - 24px); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; color: var(--text); font: 14px/20px var(--reg); pointer-events: none; }
-.ch[hidden], .ch [hidden], .ch.on .ch-l, .ch.on .ch-b { display: none; }
+/* Игра сейчас (map-live.js): поле ввода видно всегда, под ним онлайн, над ним последние строки. Раскрытый чат вырастает вверх, поле не сдвигается */
+.ch { position: absolute; z-index: 1150; left: 12px; bottom: 12px; width: 360px; max-width: calc(100% - 24px); display: flex; flex-direction: column; align-items: flex-start; gap: 6px; color: var(--text); font: 14px/20px var(--reg); pointer-events: none; }
+.ch[hidden], .ch [hidden], .ch.on .ch-l, .ch:not(.on) :is(.ch-h, .ch-i, .ch-f, .ch-m, .ch-e) { display: none; }
 .ch b { font-family: var(--bold); font-weight: normal; }
 .ch button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .ch :focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
 .ch-l { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; }
-.ch-l p { max-width: 100%; box-sizing: border-box; margin: 0; padding: 3px 9px; background: rgba(12,12,13,.72); overflow-wrap: anywhere; transition: opacity .5s; }
-.ch-l p.off { opacity: 0; }
+.ch-l p { max-width: 100%; box-sizing: border-box; margin: 0; padding: 3px 9px; background: rgba(12,12,13,.72); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; transition: opacity .5s; }
+.ch-l p.off { opacity: .8; }
 .ch .ev { color: var(--gold); }
 .ch-l b, .ch-m b { color: #fff; }
-.ch .ch-b { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 14px; border: 2px solid #111; border-radius: 6px; background: var(--bg); box-shadow: 0 2px 8px rgba(0,0,0,.4); color: var(--dim); pointer-events: auto; }
-.ch-b b { color: var(--text); }
-.ch-art { display: flex; margin-left: 2px; color: var(--text); }
-.ch .ch-b:hover, .ch-b:hover b, .ch-b:hover .ch-art { background-color: var(--hover); color: var(--gold); }
+.ch .ch-b { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 14px 2px; color: var(--dim); font-size: 13px; }
+.ch-b b { color: var(--text); } .ch .ch-n { display: none; } .ch-u { display: flex; margin-left: auto; transition: transform .2s; } .ch.on .ch-u { transform: rotate(180deg); }
+.ch .ch-b:hover, .ch-b:hover b { color: var(--gold); }
 .ch-dot { flex: none; width: 9px; height: 9px; background: #5bd66f; box-shadow: 0 0 0 2px #1d3b22; }
 .ch.off .ch-dot { background: #77797d; box-shadow: 0 0 0 2px #2b2c2f; }
-.ch-p { display: none; flex-direction: column; width: 100%; max-height: min(470px, calc(100vh - 150px)); box-sizing: border-box; border: 2px solid #111; border-radius: 6px; background: var(--bg); box-shadow: 0 4px 18px rgba(0,0,0,.45); pointer-events: auto; }
-.ch.on .ch-p { display: flex; }
+.ch-p { display: flex; flex-direction: column; width: 100%; max-height: min(500px, calc(100vh - 150px)); box-sizing: border-box; border: 2px solid #111; border-radius: 6px; background: var(--bg); box-shadow: 0 4px 18px rgba(0,0,0,.45); pointer-events: auto; }
 .ch-h { display: flex; flex: none; align-items: center; gap: 10px; height: 46px; padding-left: 14px; border-bottom: 1px solid var(--line); font-size: 15px; }
 .ch .ch-h button { display: flex; align-items: center; justify-content: center; width: 46px; height: 46px; margin-left: auto; color: var(--dim); }
 .ch .ch-h button:hover { color: var(--gold); }
@@ -54,22 +52,24 @@
 .ch .ev.fi { color: #8fc8ea; }
 .ch-d { color: #a9b1ff; }
 .ch-m .my { opacity: .6; }
-.ch-w { display: flex; flex: none; margin: 0; border-top: 1px solid var(--line); } .ch-w input { flex: 1; min-width: 0; height: 46px; box-sizing: border-box; padding: 0 14px; border: 0; border-radius: 0; outline-offset: -2px; background: none; color: var(--text); font: 16px var(--reg); } .ch-w input::placeholder { color: var(--dim); opacity: 1; }
-.ch .ch-s { display: flex; align-items: center; justify-content: center; width: 46px; height: 46px; color: var(--gold); } .ch .ch-s:hover { background: var(--hover); } .ch .ch-s:disabled { opacity: .4; }
-.ch .ch-in { flex: 1; min-height: 46px; color: var(--gold); } .ch .ch-in:hover { background: var(--hover); }
+.ch-r { flex: none; } .ch.on .ch-r { border-top: 1px solid var(--line); }
+.ch-w { display: flex; margin: 8px 8px 0; border: 1px solid #63666c; border-radius: 5px; background: #101112; } .ch-w:hover { border-color: #8d9097; } .ch-w:focus-within { border-color: var(--gold); }
+.ch-w input { flex: 1; min-width: 0; height: 42px; box-sizing: border-box; padding: 0 4px 0 12px; border: 0; background: none; color: var(--text); font: 16px var(--reg); text-overflow: ellipsis; } .ch .ch-w input:focus-visible { outline: none; } .ch-w input:read-only { cursor: pointer; } .ch-w input::placeholder { color: #c4c1b8; opacity: 1; }
+.ch .ch-s { display: flex; flex: none; align-items: center; justify-content: center; width: 42px; height: 42px; color: var(--gold); } .ch .ch-s:hover { background: var(--hover); } .ch .ch-s:disabled { opacity: .4; }
 .ch-e { flex: none; margin: 0; padding: 8px 14px; border-top: 1px solid var(--line); color: #ff9d8a; }
-.ch-i { flex: none; padding: 9px 14px; border-top: 1px solid var(--line); color: var(--dim); font-size: 12px; line-height: 17px; }
+.ch-i { flex: none; padding: 7px 14px; border-bottom: 1px solid var(--line); color: var(--dim); font-size: 12px; line-height: 17px; }
 @media (max-width: 860px) {
-	.ch { left: 8px; right: 8px; width: auto; max-width: none; top: 8px; bottom: auto; flex-direction: column-reverse; gap: 6px; }
-	.ch-l { padding-right: 84px; box-sizing: border-box; font-size: 13px; line-height: 18px; }
-	.ch.on { z-index: 1260; top: auto; bottom: 8px; }
+	.ch { left: 8px; right: 8px; bottom: 8px; width: auto; max-width: none; }
+	.ch-l { padding: 0 64px 0 62px; box-sizing: border-box; font-size: 13px; line-height: 18px; } .ch-l p.off { opacity: 0; } /* между кнопками карты */
+	.ch.on { z-index: 1260; }
 	.ch-p { max-height: 66vh; }
+	.ch-r { display: flex; } .ch-w { flex: 1; min-width: 0; margin: 6px 6px 6px 0; } .ch .ch-b { order: -1; flex: none; gap: 7px; width: auto; height: auto; min-width: 54px; padding: 0 12px; font-size: 15px; } .ch-c, .ch .ch-u { display: none; } .ch .ch-n { display: inline; } .ch-w[hidden] + .ch-b { width: 100%; height: 46px; } .ch-w[hidden] + .ch-b .ch-c { display: inline; } .ch-w[hidden] + .ch-b .ch-n { display: none; }
 	.ch-open .tc-bar, .ch-open .leaflet-bottom { display: none; }
 	.tc-open .ch { display: none; } /* открыта карточка или поиск: на телефоне места мало */
 }
 @media (prefers-reduced-motion: no-preference) {
 	.ch-l p.nu { animation: tc-in .22s ease-out; }
-	.ch.on .ch-p { animation: tc-up .2s cubic-bezier(.2,.8,.3,1); }
+	.ch.on .ch-m { animation: tc-up .2s cubic-bezier(.2,.8,.3,1); }
 	.ch-m p.nu { animation: tc-show .3s; }
 	.ch:not(.off) .ch-dot { animation: ch-dot 2.4s ease-in-out infinite; }
 }
@@ -89,7 +89,7 @@
 @media (hover: hover) { .m3-n [data-tip]:hover::after { content: attr(data-tip); position: absolute; left: calc(100% + 10px); top: 50%; padding: 5px 10px; border-radius: 4px; background: #0c0c0d; color: #f3f1ea; font: 13px/18px Roboto-Regular, Arial, sans-serif; white-space: nowrap; transform: translateY(-50%); pointer-events: none; } .tcm:not([data-v=idle]) .m3-n [data-tip]:hover::after { display: none; } }
 /* Север: карта повёрнута, стрелка показывает туда, где Z уменьшается */ .m3-r { position: absolute; z-index: 1; right: 12px; top: 12px; border: 2px solid #111; border-radius: 6px; background: var(--bg); box-shadow: 0 2px 8px rgba(0, 0, 0, .4); } .m3-r svg { display: block; } .m3-n .m3-g, .tcm > .m3-h { background: var(--bg); } .tcm > .m3-h { position: absolute; z-index: 5; right: 12px; border: 2px solid #111; bottom: 108px; width: 44px; height: 44px; } .tcm .mp-z { overflow: hidden; } .tcm .mp-z button { width: 40px; height: 40px; background: none; color: #f3f1ea; font-size: 22px; } .tcm .mp-z button + button { border-top: 1px solid var(--ln); } .tcm .mp-z button:hover { background: #34363a; color: var(--gd); }
 /* Панель вырастает из нажатой кнопки: --y её высота в столбике */
-.m2-p { position: absolute; z-index: 6; left: 72px; top: 12px; width: 324px; max-height: calc(100% - 82px); display: flex; flex-direction: column; box-sizing: border-box; background: var(--bg); border: 2px solid #111; border-radius: 6px; box-shadow: 0 4px 18px rgba(0, 0, 0, .45); font-size: 15px; line-height: 21px; overflow: hidden; visibility: hidden; opacity: 0; clip-path: inset(var(--y, 0px) 100% calc(100% - var(--y, 0px) - 46px) 0 round 6px); transform: translateX(-14px); transition: clip-path .18s ease-in, transform .18s ease-in, opacity .16s, visibility 0s .2s; }
+.m2-p { position: absolute; z-index: 6; left: 72px; top: 12px; width: 324px; max-height: calc(100% - 122px); display: flex; flex-direction: column; box-sizing: border-box; background: var(--bg); border: 2px solid #111; border-radius: 6px; box-shadow: 0 4px 18px rgba(0, 0, 0, .45); font-size: 15px; line-height: 21px; overflow: hidden; visibility: hidden; opacity: 0; clip-path: inset(var(--y, 0px) 100% calc(100% - var(--y, 0px) - 46px) 0 round 6px); transform: translateX(-14px); transition: clip-path .18s ease-in, transform .18s ease-in, opacity .16s, visibility 0s .2s; }
 .m2-p.open { visibility: visible; opacity: 1; clip-path: inset(-24px -24px -24px -24px round 6px); transform: none; transition: clip-path .32s cubic-bezier(.2, .8, .2, 1), transform .32s cubic-bezier(.2, .8, .2, 1), opacity .14s, visibility 0s; } .m2-s { flex: none; } .m2-c { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #5a5c60 transparent; } .m2-c > * { animation: m3-in .24s; } @keyframes m3-in { from { opacity: 0; } }
 .m2-q { display: flex; align-items: center; height: 46px; } .m2-p input, .m3-f textarea { min-width: 0; border: 0; background: none; color: #f3f1ea; outline: none; font: 16px/20px Roboto-Regular, Arial, sans-serif; } .m2-q input { flex: 1; height: 100%; padding: 0 4px 0 14px; } .m2-p ::placeholder { color: #a3a199; } .m3-x { width: 42px; height: 42px; border-radius: 4px; color: var(--dim); } .m3-x svg { width: 19px; height: 19px; } .m3-x:hover { color: var(--gd); }
 .m3-t { display: flex; align-items: center; gap: 11px; min-height: 46px; padding: 2px 2px 2px 14px; } .m3-t b { flex: 1; font: 17px/23px Roboto-Bold, Arial, sans-serif; }
@@ -119,10 +119,10 @@
 .m3-t.bk { padding-left: 2px; gap: 4px; } .m3-t small { display: block; color: var(--dim); font: 13px/17px Roboto-Regular, Arial, sans-serif; }
 /* Чат и координаты под курсором оформлены стилями живого сайта (build.mjs берёт их из map-ui.css), здесь только место среди кнопок макета */
 .tcm .ch { z-index: 5; } .tcm .ch.on { z-index: 7; } .tcm .tc-coords { z-index: 4; } .m4-u { margin: 0; padding: 8px 14px 10px; border-top: 1px solid #303236; color: var(--dim); font-size: 12.5px; line-height: 17px; }
-@media (min-width: 861px) { .tcm.tc-open .ch.on { left: 12px; } .tcm .ch-p { max-height: min(470px, calc(100vh - 262px)); } .tcm.tc-open .ch-l { visibility: hidden; } .tcm.ch-open .m2-p { visibility: hidden; opacity: 0; } } /* чат всегда в углу: раскрыт он, спрятана панель; раскрыта панель, от чата остаётся кнопка */
+@media (min-width: 861px) { .tcm.tc-open .ch.on { left: 12px; } .tcm .ch-p { max-height: min(500px, calc(100vh - 262px)); } .tcm.tc-open .ch-l { visibility: hidden; } .tcm.ch-open .m2-p { visibility: hidden; opacity: 0; } } /* чат всегда в углу: раскрыт он, спрятана панель; раскрыта панель, от чата остаётся поле */
 @media (max-width: 1020px) { .tcm.ch-open .tc-coords { left: auto; right: 72px; transform: none; } } /* узкое окно: раскрытый чат достаёт до середины */
 @media (max-width: 860px) {
-  .tcm {  } .m2-p { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 62%; clip-path: none; transform: translateY(28px); } .m2-p.open { clip-path: none; } .m2-f { height: 110px; } .m3-n { top: auto; bottom: 20px; left: 10px; flex-direction: column; } .m3-g button { width: 50px; height: 50px; } .m3-n .m3-w { width: 42px; height: 42px; margin-left: 6px; }  .m3-n, .m3-h, .tcm .mp-z { transition: opacity .16s; } .tcm:not([data-v=idle]) :is(.m3-n, .m3-h, .mp-z), .tcm.ch-open :is(.m3-n, .m3-h, .mp-z) { opacity: 0; pointer-events: none; }
+  .tcm {  } .m2-p { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 62%; clip-path: none; transform: translateY(28px); } .m2-p.open { clip-path: none; } .m2-f { height: 110px; } .m3-n { top: auto; bottom: 20px; left: 10px; flex-direction: column; } .m3-g button { width: 50px; height: 50px; }  .m3-n .m3-w { width: 42px; height: 42px; margin-left: 6px; } .ch-has .m3-n { bottom: 74px; } .ch-has .mp-z { bottom: 70px; } .tcm.ch-has > .m3-h { bottom: 166px; } .tcm.ch-has > .m5-g { bottom: 218px; } .ch-has .tc-toast { bottom: 80px; }  .m3-n, .m3-h, .tcm .mp-z { transition: opacity .16s; } .tcm:not([data-v=idle]) :is(.m3-n, .m3-h, .mp-z), .tcm.ch-open :is(.m3-n, .m3-h, .mp-z) { opacity: 0; pointer-events: none; }
 }
 /* Действия на карте столбиком: значок и слова во всю ширину */
 .m2-a { flex-direction: column; flex-wrap: nowrap; gap: 0; padding: 4px 0 6px; } .m2-k { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 40px; padding: 0 14px; border: 0; background: none; color: #f3f1ea; text-align: left; text-decoration: none; box-sizing: border-box; } .m2-k:hover, .m2-k:focus-visible { background: #34363a; } .m2-i2 { flex: none; display: flex; justify-content: center; } .m2-k .m2-i2 { width: 24px; } .m2-k svg { width: 19px; height: 19px; }
@@ -139,3 +139,9 @@
 /* Своя заявка, пока её проверяют; ловушка для роботов в форме */
 .tcm .ic.wt .ic-i { opacity: .72; border-style: dashed; } .m3-z { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; } .m2-d .m3-e, .m2-d .m3-m { margin: 0 0 8px; }
 .tc-toast { position: absolute; z-index: 20; left: 50%; bottom: 26px; width: max-content; max-width: calc(100% - 24px); padding: 12px 22px; border-radius: 24px; background: #1c1714; color: #fff; text-align: center; opacity: 0; transform: translate(-50%, 20px); pointer-events: none; transition: .2s; } .tc-toast.on { opacity: 1; transform: translate(-50%, 0); }
+/* Подсказки для тех, кто на карте впервые (map-nav.js) */
+.tp { position: absolute; z-index: 1300; width: 266px; max-width: calc(100% - 24px); padding: 12px 14px 12px; border-radius: 8px; background: #f2c14e; color: #1b1c1e; box-shadow: 0 8px 26px rgba(0, 0, 0, .45); font: 15px/21px Roboto-Regular, Arial, sans-serif; } .tp b { display: block; padding-right: 26px; font-size: 16px; line-height: 22px; } .tp p { margin: 2px 0 10px; }
+.tp::before { content: ""; position: absolute; width: 12px; height: 12px; background: inherit; transform: rotate(45deg); } .tp.r::before { left: -5px; top: var(--a); } .tp.l::before { right: -5px; top: var(--a); } .tp.u::before { bottom: -5px; left: var(--a); }
+.tp-f { display: flex; align-items: center; justify-content: space-between; } .tp-f span { font-size: 13px; } .tp button { border: 0; background: none; } .tp .tp-n { min-height: 34px; padding: 0 16px; border-radius: 5px; background: #1b1c1e; color: #fff; font-family: var(--bold); } .tp .tp-n:hover { background: #3a3c41; } .tp .tp-x { position: absolute; right: 2px; top: 2px; width: 40px; height: 40px; display: grid; place-items: center; } .tp-x svg { width: 17px; height: 17px; } .tp :focus-visible { outline-color: #1b1c1e; }
+.tp-t { position: absolute; left: 8px; right: 8px; bottom: 4px; height: 2px; border-radius: 2px; background: rgba(27, 28, 30, .45); transform-origin: 0 0; }
+.tp-o { position: absolute; z-index: 1299; border: 2px solid #f2c14e; border-radius: 9px; pointer-events: none; } @media (prefers-reduced-motion: no-preference) { .tp { animation: m3-in .25s; } .tp-o { animation: tp-o 1.6s ease-in-out infinite; } } @keyframes tp-o { 50% { box-shadow: 0 0 0 6px rgba(242, 193, 78, .3); } }

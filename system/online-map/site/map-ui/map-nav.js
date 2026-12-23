@@ -514,8 +514,43 @@ function mapPage(root) {
   wrap.addEventListener('click', function (e) { var f = e.target.closest('.ch-face'), n = f && folk[f.title]; if (n) choose(person(n.w)); });
   function beatNow() { tick(); if (wish) { wish = false; locate(); } }
   function relog() { free(); lit(); wrap.classList.toggle('all', !!(Who.me() && Who.me().admin)); tick(); } var off = Who.on(relog), beat = Who.watch(beatNow);
-  render(); relog(); loadMine(); open2(location.hash);
-  addEventListener('hashchange', function () { if (location.hash !== said) open2(location.hash); }); return function () { beat(); off(); cancelAnimationFrame(slide); map.stop(); document.removeEventListener('keydown', esc); document.removeEventListener('pointerdown', away); };
+  /* Подсказки: по одной, тем, кто на карте впервые. Уходят сами, по крестику или когда нажали то, о чём речь. Что показано, помнит браузер.
+     Новая кнопка на карте: добавьте строку, её увидят и те, кто остальное уже знает. Открыто что-то другое: ждём */
+  function tips() {
+    var LIST = [
+      ['chat', '.ch-r', 'u', 'Чат сервера', 'Пишите отсюда: сообщение увидят в игре и в Discord.'],
+      ['find', '[data-v=list]', 'r', 'Поиск', 'Найдёт город, постройку или место по координатам.'],
+      ['way', '[data-v=route]', 'r', 'Маршрут', 'Покажет, как дойти, доплыть или доехать на метро через Незер.'],
+      ['me', '.m5-g', 'l', 'Где я', 'Войдите с ником и паролем из игры. Карта покажет вас, соклановцев и союзников.']
+    ], TIME = 9000, known = store('tips'); if (!Array.isArray(known)) known = []; store('tips', known); if (!store('tips')) return; // браузер не запоминает: не надоедаем при каждом заходе
+    var todo = LIST.filter(function (s) { return known.indexOf(s[0]) < 0; }), all = todo.length, now = null, card = null, ring = null, bar = null, left = 0, id = 0, wait = 1500; if (!all) return;
+    function drop() { if (card) { card.remove(); ring.remove(); card = null; } }
+    function done(s) { if (known.indexOf(s[0]) < 0) known.push(s[0]); store('tips', known); todo = todo.filter(function (o) { return o !== s; }); drop(); now = null; if (!todo.length) stop(); }
+    function stop() { clearInterval(id); drop(); wrap.removeEventListener('click', hit, true); document.removeEventListener('keydown', esc); offs(); }
+    function skip() { LIST.forEach(function (s) { if (known.indexOf(s[0]) < 0) known.push(s[0]); }); store('tips', known); stop(); }
+    function hit(e) { todo.slice().forEach(function (s) { if (e.target.closest(s[1])) { wait = 900; done(s); } }); }
+    function esc(e) { if (e.key === 'Escape' && card) skip(); }
+    function put(s, box) {
+      var W = wrap.getBoundingClientRect(); if (s[2] !== 'u') card.style.maxWidth = (s[2] === 'l' ? box.left - W.left : W.right - box.right) - 28 + 'px'; // узкий экран: не наезжаем на саму кнопку
+      var w = card.offsetWidth, h = card.offsetHeight, x, y, mid; ring.style.cssText = 'left:' + (box.left - W.left - 4) + 'px;top:' + (box.top - W.top - 4) + 'px;width:' + (box.width + 8) + 'px;height:' + (box.height + 8) + 'px';
+      if (s[2] === 'u') { x = box.left - W.left; y = box.top - W.top - h - 16; mid = 26; } else { x = s[2] === 'r' ? box.right - W.left + 16 : box.left - W.left - w - 16; mid = box.top - W.top + box.height / 2; y = Math.max(12, Math.min(W.height - h - 12, mid - 32)); mid = mid - y - 6; }
+      card.style.left = Math.max(12, Math.min(W.width - w - 12, x)) + 'px'; card.style.top = y + 'px'; card.style.setProperty('--a', mid + 'px');
+    }
+    function draw(s) {
+      drop(); now = s; left = TIME; bar = el('i', { className: 'tp-t' }); ring = el('div', { className: 'tp-o' });
+      card = el('div', { className: 'tp ' + s[2], role: 'status' }, [el('b', {}, s[3]), el('p', {}, s[4]), el('div', { className: 'tp-f' }, [el('span', {}, all > 1 ? all - todo.length + 1 + ' из ' + all : ''), el('button', { type: 'button', className: 'tp-n', on: { click: function () { wait = 0; done(s); if (todo.length) turn(); } } }, todo.length > 1 ? 'Дальше' : 'Понятно')]), el('button', { type: 'button', className: 'tp-x', 'aria-label': 'Закрыть подсказки', title: 'Закрыть подсказки', on: { click: skip } }, line('close')), bar]);
+      wrap.appendChild(ring); wrap.appendChild(card);
+    }
+    function turn() {
+      if (view !== 'idle' || talk() || !menu.hidden || document.hidden || document.querySelector('dialog[open]')) { if (card) { drop(); wait = 900; } return; }
+      if ((wait -= 200) > 0) return; var s = now || todo.filter(function (o) { var e = wrap.querySelector(o[1]); return e && e.getClientRects().length; })[0]; if (!s) return stop(); var e = wrap.querySelector(s[1]); if (!e || !e.getClientRects().length) { now = null; drop(); return; }
+      if (!card) draw(s); put(s, e.getBoundingClientRect()); if (!card.matches(':hover') && !card.contains(document.activeElement)) left -= 200; bar.style.transform = 'scaleX(' + Math.max(0, left / TIME) + ')'; if (left <= 0) { wait = 300; done(s); }
+    }
+    wrap.addEventListener('click', hit, true); document.addEventListener('keydown', esc); id = setInterval(turn, 200); unhint = stop;
+  }
+  var unhint = null; function offs() { unhint = null; }
+  render(); relog(); loadMine(); open2(location.hash); tips();
+  addEventListener('hashchange', function () { if (location.hash !== said) open2(location.hash); }); return function () { if (unhint) unhint(); beat(); off(); cancelAnimationFrame(slide); map.stop(); document.removeEventListener('keydown', esc); document.removeEventListener('pointerdown', away); };
 }
 
 /* Настройки карты пишет Overviewer при каждой дорисовке. Не те, что мы знаем (мир вырос, формат сменился): открываем прежнюю карту, она разберётся сама */
