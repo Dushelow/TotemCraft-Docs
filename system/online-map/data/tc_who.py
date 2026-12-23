@@ -12,8 +12,6 @@
 и вход на сайте закрылся. Места игроков спрашиваем у игры через RCON одной командой на мир и только пока кто-то смотрит.
 """
 import collections
-import glob
-import gzip
 import hashlib
 import hmac
 import json
@@ -32,7 +30,6 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 
 import tc_data as T
-from tc_ways import nbt
 
 PORT = int(os.environ.get("TC_WHO_PORT", 8124))
 FRESH = 1.5                     # секунд держим места: сколько бы людей ни смотрело, игру спрашиваем не чаще
@@ -250,16 +247,17 @@ class Who:
             return out
 
     def left(self, nick):
-        """Где вышел из игры: из файла игрока, его игра пишет при выходе."""
-        f = self.file(self.uid(nick))
-        try:
-            with gzip.open(f) as g:
-                d = nbt(g.read())
-            where = next(k for k, v in WORLDS.items() if v == d["Dimension"])
-            x, y, z = (round(float(v), 1) for v in d["Pos"])
-            return {"nick": nick, "where": where, "x": x, "y": y, "z": z, "on": False, "at": int(os.stat(f).st_mtime), "rel": "me"}
-        except (OSError, EOFError, ValueError, KeyError, StopIteration, struct.error, IndexError):
+        """Где вышел из игры: записывает AuthMe (SaveQuitLocation). Сами файлы игроков игра закрывает от чужих, от них берём только время."""
+        r = self.auth.rows("SELECT x, y, z, world, lastlogin FROM authme WHERE username = ?", nick.lower())
+        ends = {T.CONF["world"]: "over", T.CONF["world"] + "_nether": "nether", T.CONF["world"] + "_the_end": "end"}
+        if not r or r[0][3] not in ends or not (r[0][0] or r[0][2]):
             return None
+        x, y, z, world, at = r[0]
+        try:
+            at = os.stat(self.file(self.uid(nick))).st_mtime
+        except OSError:
+            at = (at or 0) / 1000
+        return {"nick": nick, "where": ends[world], "x": round(x, 1), "y": round(y, 1), "z": round(z, 1), "on": False, "at": int(at), "rel": "me"}
 
     def seen(self, nick, v, panel=False):
         me = None
@@ -337,8 +335,7 @@ def check():
     a = time.monotonic()
     n = w.people()
     print(f"в игре видно: {len(n)}, ответ за {(time.monotonic() - a) * 1000:.0f} мс, по мирам: {dict(collections.Counter(p[1] for p in n))}")
-    files = sorted(glob.glob(w.file("*")), key=os.path.getmtime)[-5:]
-    print("файлы вышедших читаются:", sum(1 for f in files if "Pos" in nbt(gzip.open(f).read())), "из", len(files))
+    print("мест выхода записано:", w.auth.rows("SELECT count(*) FROM authme WHERE x <> 0 OR z <> 0")[0][0])
 
 
 if __name__ == "__main__":

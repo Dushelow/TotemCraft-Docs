@@ -1,5 +1,5 @@
 """Проверка входа игроков и «Где я»: python test_tc_who.py. Всё выдуманное: базы, пароли, игра. Нужны bcrypt и cryptography."""
-import gzip, hashlib, json, os, socket, sqlite3, struct, threading, time, unittest, urllib.error, urllib.request
+import hashlib, json, os, socket, sqlite3, struct, threading, time, unittest, urllib.error, urllib.request
 import bcrypt
 import tc_data as t, tc_who as w
 from test_tc_data import Base
@@ -7,9 +7,6 @@ from test_tc_data import Base
 KEY = bytes(range(32))
 def sha(p, salt="ab12"): return f"$SHA${salt}$" + hashlib.sha256((hashlib.sha256(p.encode()).hexdigest() + salt).encode()).hexdigest()
 def bc(p): return bcrypt.hashpw(p.encode(), bcrypt.gensalt(4)).decode()
-def dat(x, y, z, dim):   # самый маленький файл игрока
-    s = lambda n: struct.pack(">H", len(n)) + n.encode()
-    return gzip.compress(b"\x0a" + s("") + b"\x09" + s("Pos") + b"\x06" + struct.pack(">i3d", 3, x, y, z) + b"\x08" + s("Dimension") + s(dim) + b"\0")
 
 
 class Game(threading.Thread):
@@ -50,9 +47,9 @@ class Case(Base):
     def setUp(self):
         super().setUp(); S = self.d + "/srv/"
         for p in ("plugins/AuthMe", "plugins/SimpleClans", "plugins/AdvancedBanX/data", "w/players/data"): os.makedirs(S + p, exist_ok=True)
-        self.a = sqlite3.connect(S + "plugins/AuthMe/authme.db"); self.a.execute("CREATE TABLE authme (username, realname, password)")
+        self.a = sqlite3.connect(S + "plugins/AuthMe/authme.db"); self.a.execute("CREATE TABLE authme (username, realname, password, x DEFAULT 0, y DEFAULT 0, z DEFAULT 0, world DEFAULT 'world', lastlogin DEFAULT 5000)")
         c = sqlite3.connect(S + "plugins/SimpleClans/SimpleClans.db"); c.execute("CREATE TABLE sc_players (name, tag, uuid)")
-        for n, (tag, p) in self.PEOPLE.items(): self.a.execute("INSERT INTO authme VALUES (?,?,?)", (n.lower(), n, p)); c.execute("INSERT INTO sc_players VALUES (?,?,'')", (n, tag))
+        for n, (tag, p) in self.PEOPLE.items(): self.a.execute("INSERT INTO authme (username, realname, password) VALUES (?,?,?)", (n.lower(), n, p)); c.execute("INSERT INTO sc_players VALUES (?,?,'')", (n, tag))
         self.a.commit(); c.commit(); c.close(); self.addCleanup(self.a.close)
         self.g = Game(); self.g.start(); self.addCleanup(self.g.stop)
         self.put("server.properties", f"motd=x\nrcon.port={self.g.port}\nrcon.password=se\\:cret\n"); self.put("ops.json", [{"name": "Oper", "level": 4}])
@@ -91,10 +88,11 @@ class Case(Base):
         c = sqlite3.connect(self.d + "/srv/plugins/SimpleClans/SimpleClans.db"); c.execute("UPDATE sc_players SET tag='' WHERE name='Ann'"); c.commit(); c.close(); self.assertEqual(set(self.see("Ann")), {"Ann"})
     def test_clan_base_lost(self): os.remove(self.d + "/srv/plugins/SimpleClans/SimpleClans.db"); self.assertEqual(set(self.see("Ann")), {"Ann"})
     def test_out_of_game(self):
-        with open(self.w.file(t.offline_uuid("Dan")), "wb") as f: f.write(dat(100.5, 64, -7, "minecraft:the_nether"))
+        self.assertEqual(self.see("Dan"), {})     # места выхода ещё нет
+        self.a.execute("UPDATE authme SET x=100.5, y=64, z=-7, world='w_nether' WHERE username='dan'"); self.a.commit(); self.assertEqual(self.see("Dan")["Dan"]["at"], 5)
+        open(self.w.file(t.offline_uuid("Dan")), "wb").close()     # от файла игрока нужно только время
         p = self.see("Dan")["Dan"]; self.assertEqual((p["on"], p["where"], p["x"], p["z"], p["rel"]), (False, "nether", 100.5, -7.0, "me")); self.assertLess(abs(p["at"] - time.time()), 60)
-        with open(self.w.file(t.offline_uuid("Dan")), "wb") as f: f.write(b"\x1f\x8bbroken")
-        self.assertEqual(self.see("Dan"), {})
+        self.a.execute("UPDATE authme SET world='lobby' WHERE username='dan'"); self.a.commit(); self.assertEqual(self.see("Dan"), {})
     def test_new_password_closes_login(self):
         v = self.w.login("Ann", "ann-pass")["v"]; self.a.execute("UPDATE authme SET password=? WHERE username='ann'", (bc("new"),)); self.a.commit()
         self.assertEqual(self.w.seen("Ann", v), {"gone": True}); self.assertEqual(self.w.seen("Ann", None), {"gone": True}); self.assertEqual(self.w.seen("Ghost", v), {"gone": True}); self.assertEqual(self.w.seen(["Ann"], v), {"gone": True})
@@ -104,7 +102,7 @@ class Case(Base):
         T = [threading.Thread(target=self.w.people) for _ in range(20)]; [x.start() for x in T]; [x.join() for x in T]; self.assertEqual((self.g.asked, self.g.opened), (3, 1))
     def test_game_restarted(self): self.w.people(); self.g.drop(); self.w.at = 0; self.assertEqual(len(self.w.people()), 6); self.assertEqual(self.g.opened, 2)
     def test_long_answer(self):
-        for i in range(90): self.a.execute("INSERT INTO authme VALUES (?,?,'')", (f"player_{i}", f"Player_{i}")); self.g.here[f"Player_{i}"] = (w.WORLDS["over"], i + .5, 64.0, 0.0)
+        for i in range(90): self.a.execute("INSERT INTO authme (username, realname, password) VALUES (?,?,'')", (f"player_{i}", f"Player_{i}")); self.g.here[f"Player_{i}"] = (w.WORLDS["over"], i + .5, 64.0, 0.0)
         self.a.commit(); self.assertEqual(len(self.w.people()), 96)
     def test_wrong_rcon_password(self):
         self.put("server.properties", f"rcon.port={self.g.port}\nrcon.password=no\n")
