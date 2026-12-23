@@ -8,8 +8,9 @@
   tc_who.py check    всё ли на месте: базы, RCON, сколько игроков видно. Ников и мест не печатает
 
 Кто кого видит, решается здесь, а не в браузере: игрок видит себя, соклановцев и союзные кланы (SimpleClans), оператор сервера всех.
-Обзор: ещё видно чужих, которые сейчас рядом с кем-то из своих, и LINGER секунд после, на том месте, где их видели. Правила как у таблички
-с ником в игре: до 64 блоков, приседание и зелье невидимости прячут. Под крышей и под землёй не видно никого, иначе карта выдавала бы базы.
+Обзор: ещё видно чужих, которые сейчас рядом с кем-то из своих, и LINGER секунд после, на том месте, где их видели. Под открытым небом
+хватает расстояния, 64 блока, как у таблички с ником. Под крышей, под землёй, в Незере и присевшего видно, только если свой смотрит в ту сторону
+и между ними нет блоков: иначе карта выдавала бы базы. Зелье невидимости прячет всегда.
 Соклановец, который спрятался (SimpleVanish) или скрыт на сайте (tc-site.json), не показывается: берём только тех, кто есть в live.json.
 
 Разговор с сайтом зашифрован общим ключом (ChaCha20-Poly1305, /etc/tc-who.key здесь, who.key на сайте), потому что пароль идёт
@@ -47,11 +48,17 @@ except Exception:               # без правил чат с карты не 
 PORT = int(os.environ.get("TC_WHO_PORT", 8124))
 FRESH = 1.5                     # секунд держим места: сколько бы людей ни смотрело, игру спрашиваем не чаще
 TRIES, WINDOW = 10, 900         # неудачных попыток на один ник за 15 минут. На адрес считает сайт
-SIGHT, LINGER = 64, 20          # блоков обзора (в Незере вдвое меньше; в tc-site.json: "sight", 0 выключает), секунд памяти
-OPEN = '@a[distance=0..,gamemode=!spectator,nbt=!{Health:0.0f},nbt=!{active_effects:[{id:"minecraft:invisibility"}]}] at @s if predicate {"type":"minecraft:entity_properties","entity":"this","predicate":{"flags":{"is_sneaking":false}}}'
+SIGHT, LINGER = 64, 20          # блоков обзора (в tc-site.json: "sight", 0 выключает), секунд памяти
+ANGLE, RAYS = 60, 24            # на сколько градусов от прицела ещё видно; сколько взглядов проверяем за раз, ближние первыми
+IF = 'if predicate {"type":"minecraft:entity_properties","entity":"this","predicate":{%s}}'
+ALIVE = "gamemode=!spectator,nbt=!{Health:0.0f}"
+SNEAK = '"flags":{"is_sneaking":false}'
+AIM = '"minecraft:type_specific/player":{"looking_at":{"minecraft:entity_type":"minecraft:player"}}'
+BARE = ALIVE + ',nbt=!{active_effects:[{id:"minecraft:invisibility"}]}'
 SAY_LONG, SAY_GAP, SAY_MINUTE = 200, 3, 8   # знаков в сообщении, секунд между сообщениями, сообщений в минуту
 WORLDS = {"over": "minecraft:overworld", "nether": "minecraft:the_nether", "end": "minecraft:the_end"}
 SPOT = re.compile(r" has the following entity data: \[(-?[\d.E+-]+)d, (-?[\d.E+-]+)d, (-?[\d.E+-]+)d\]")
+TURN = re.compile(r" has the following entity data: \[(-?[\d.E+-]+)f, (-?[\d.E+-]+)f\]")
 WORD = re.compile(r"\.?\w{2,16}")
 DUMMY = bcrypt.hashpw(b"-", bcrypt.gensalt(12))   # незнакомый ник проверяется столько же времени, сколько знакомый
 
@@ -133,10 +140,18 @@ class Rcon:
                     raise
 
 
-def spots(text):
+def angle(turn, a, b):
+    """Сколько градусов между взглядом игрока в точке a и точкой b"""
+    yaw, pitch = map(math.radians, turn)
+    look = (-math.sin(yaw) * math.cos(pitch), -math.sin(pitch), math.cos(yaw) * math.cos(pitch))
+    way = [q - p for p, q in zip(a, b)]
+    return math.degrees(math.acos(max(-1, min(1, sum(x * y for x, y in zip(look, way)) / (math.hypot(*way) or 1))))) if any(way) else 0
+
+
+def spots(text, what=SPOT):
     """«Ник has the following entity data: [x, y, z]» подряд, без переносов. Перед ником может стоять приставка."""
     at = 0
-    for m in SPOT.finditer(text):
+    for m in what.finditer(text):
         yield [x for w in WORD.findall(text[at:m.start()]) for x in ((w[1:], w) if w[0] == "." else (w,))], [round(float(v), 1) for v in m.groups()]
         at = m.end()
 
@@ -280,17 +295,42 @@ class Who:
         self.saw = {k: v for k, v in self.saw.items() if now - v[0] < LINGER}
         if not sight or len(self.now) < 2:
             return
-        def names(q):
+        def names(q, get=get):
             return {next((w for w in reversed(words) if w in real), None) for words, _ in spots(self.rcon.ask(q + get))}
-        eyes = names("execute as @a[gamemode=!spectator,nbt=!{Health:0.0f}]")
-        out = names(f"execute in {WORLDS['over']} as {OPEN} positioned over motion_blocking_no_leaves if entity @s[dy=400]") | names(f"execute in {WORLDS['nether']} as {OPEN}")
-        public = self.public()
+        eyes, bare = names(f"execute as @a[{ALIVE}]"), names(f"execute as @a[{BARE}]")
+        out = names(f"execute in {WORLDS['over']} as @a[distance=0..,{BARE}] at @s {IF % SNEAK} positioned over motion_blocking_no_leaves if entity @s[dy=400]")
+        public, hard = self.public(), []
         for b, where, *q in self.now:
-            if b not in out or b not in public or where == "end":
+            if b not in bare or b not in public or where == "end":
                 continue
             for a, there, *p in self.now:
-                if a != b and a in eyes and there == where and math.dist(p, q) <= (sight if where == "over" else sight / 2):
-                    self.saw[a, b] = (now, where, q, a in public)
+                far = math.dist(p, q) if a != b and a in eyes and there == where else sight + 1
+                if far <= sight:
+                    if b in out:
+                        self.saw[a, b] = (now, where, q, a in public)
+                    else:
+                        hard.append((far, a, b, where, p, q))
+        # под крышей, под землёй, присел или в Незере: только если на него правда смотрят
+        if not hard:
+            return
+        turn = {next((w for w in reversed(words) if w in real), None): r for words, r in spots(self.rcon.ask("execute as @a run data get entity @s Rotation"), TURN)}
+        aim, near = names(f"execute as @a {IF % AIM}"), {}
+        hard = sorted(h for h in hard if h[1] in turn and angle(turn[h[1]], h[4], h[5]) <= ANGLE)[:RAYS]
+        for a in {h[1] for h in hard} & aim:        # игра сама говорит, что он смотрит прямо на игрока: на того, кто ближе всех к прицелу
+            me = next(p for p in self.now if p[0] == a)
+            near[a] = min((p for p in self.now if p[0] != a and p[1] == me[1]), key=lambda p: angle(turn[a], me[2:], p[2:]))[0]
+        for far, a, b, where, p, q in hard:
+            if near.get(a) == b or self.clear(a, b, far):
+                self.saw[a, b] = (now, where, q, a in public)
+
+    def clear(self, a, b, far):
+        """Луч от глаз к глазам: через каждый блок пусто (воздух, вода, трава). Стекло и забор лучу мешают, тогда выручает прицел."""
+        end = math.ceil(far)
+        for i in range(1, end, 40):                 # длиннее команду игра не примет
+            ray = "".join(f" if block ^ ^ ^{n} #replaceable" for n in range(i, min(i + 40, end)))
+            if "entity data" not in self.rcon.ask(f"execute as {a} at @s anchored eyes facing entity {b} eyes{ray} run data get entity @s Pos"):
+                return False
+        return True
 
     @staticmethod
     def public():
