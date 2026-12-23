@@ -9,8 +9,9 @@
 
 Кто кого видит, решается здесь, а не в браузере: игрок видит себя, соклановцев и союзные кланы (SimpleClans), оператор сервера всех.
 Обзор: ещё видно чужих, которые сейчас рядом с кем-то из своих, и LINGER секунд после, на том месте, где их видели. Под открытым небом
-хватает расстояния, 64 блока, как у таблички с ником. Под крышей, под землёй, в Незере и присевшего видно, только если свой смотрит в ту сторону
-и между ними нет блоков: иначе карта выдавала бы базы. Зелье невидимости прячет всегда.
+хватает расстояния, 64 блока, как у таблички с ником. Совсем рядом, до 16 блоков, видно и сквозь стены
+(кроме присевшего). Дальше под крышей, под землёй, в Незере и присевшего видно, только если свой смотрит в ту сторону и между ними нет блоков:
+иначе карта выдавала бы базы. Зелье невидимости прячет всегда.
 Соклановец, который спрятался (SimpleVanish) или скрыт на сайте (tc-site.json), не показывается: берём только тех, кто есть в live.json.
 
 Разговор с сайтом зашифрован общим ключом (ChaCha20-Poly1305, /etc/tc-who.key здесь, who.key на сайте), потому что пароль идёт
@@ -48,7 +49,7 @@ except Exception:               # без правил чат с карты не 
 PORT = int(os.environ.get("TC_WHO_PORT", 8124))
 FRESH = 1.5                     # секунд держим места: сколько бы людей ни смотрело, игру спрашиваем не чаще
 TRIES, WINDOW = 10, 900         # неудачных попыток на один ник за 15 минут. На адрес считает сайт
-SIGHT, LINGER = 64, 20          # блоков обзора (в tc-site.json: "sight", 0 выключает), секунд памяти
+SIGHT, CLOSE, LINGER = 64, 16, 20   # блоков обзора; блоков, на которых видно и сквозь стены (в tc-site.json: "sight", 0 выключает), секунд памяти
 ANGLE, RAYS = 60, 24            # на сколько градусов от прицела ещё видно; сколько взглядов проверяем за раз, ближние первыми
 IF = 'if predicate {"type":"minecraft:entity_properties","entity":"this","predicate":{%s}}'
 ALIVE = "gamemode=!spectator,nbt=!{Health:0.0f}"
@@ -299,6 +300,7 @@ class Who:
             return {next((w for w in reversed(words) if w in real), None) for words, _ in spots(self.rcon.ask(q + get))}
         eyes, bare = names(f"execute as @a[{ALIVE}]"), names(f"execute as @a[{BARE}]")
         out = names(f"execute in {WORLDS['over']} as @a[distance=0..,{BARE}] at @s {IF % SNEAK} positioned over motion_blocking_no_leaves if entity @s[dy=400]")
+        stand = names(f"execute as @a[{BARE}] at @s {IF % SNEAK}")
         public, hard = self.public(), []
         for b, where, *q in self.now:
             if b not in bare or b not in public or where == "end":
@@ -306,7 +308,7 @@ class Who:
             for a, there, *p in self.now:
                 far = math.dist(p, q) if a != b and a in eyes and there == where else sight + 1
                 if far <= sight:
-                    if b in out:
+                    if b in out or far <= CLOSE and b in stand:
                         self.saw[a, b] = (now, where, q, a in public)
                     else:
                         hard.append((far, a, b, where, p, q))

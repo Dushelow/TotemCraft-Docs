@@ -14,7 +14,7 @@ class Game(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
         self.rays = []; self.l = socket.create_server(("127.0.0.1", 0)); self.port = self.l.getsockname()[1]
-        self.here, self.asked, self.opened, self.live, self.heard, self.hid, self.dead, self.inv, self.wall, self.turn, self.aim = {}, 0, 0, [], [], set(), set(), set(), set(), {}, set()   # hid: присел или под крышей, inv: невидим, wall: пары, между которыми стена
+        self.here, self.asked, self.opened, self.live, self.heard, self.hid, self.dead, self.inv, self.sneak, self.wall, self.turn, self.aim = {}, 0, 0, [], [], set(), set(), set(), set(), set(), {}, set()   # hid: под крышей, sneak: присел, inv: невидим, wall: пары, между которыми стена
     def run(self):
         while True:
             try: s, _ = self.l.accept()
@@ -31,7 +31,7 @@ class Game(threading.Thread):
                 if "looking_at" in text: say(7, "".join(f"{n} has the following entity data: [0.0d, 0.0d, 0.0d]" for n in self.aim)); continue
                 if " facing entity " in text: a, b = text.split()[2], text.split(" facing entity ")[1].split()[0]; self.rays.append((a, b, text.count("if block"))); say(7, "" if (a, b) in self.wall else f"{a} has the following entity data: [0.0d, 0.0d, 0.0d]"); continue
                 if text.startswith("execute") and "gamemode" in text:
-                    self.asked += 1; dim = text.split(" in ")[1].split(" ")[0] if " in " in text else ""; gone = self.dead | (self.inv if "invisibility" in text else set())
+                    self.asked += 1; dim = text.split(" in ")[1].split(" ")[0] if " in " in text else ""; gone = self.dead | (self.inv if "invisibility" in text else set()) | (self.sneak if "is_sneaking" in text else set())
                     say(7, "".join(f"{n} has the following entity data: [{x}d, {y}d, {z}d]" for n, (d, x, y, z) in self.here.items() if n not in gone and (not dim or d == dim and n not in self.hid))); continue
                 if " in " not in text or text.startswith(("minecraft:tellraw", "discord ")): self.heard.append(text); say(7, ""); continue
                 self.asked += 1; dim = text.split(" in ")[1].split(" ")[0]
@@ -97,7 +97,7 @@ class Case(Base):
         self.w.at = -9; s = self.see("Ann"); self.assertEqual({k: p["rel"] for k, p in s.items()}, {"Ann": "me", "Bob": "clan", "Cat": "near", ".Bed": "near"}, "Oper скрыт на сайте")
         self.assertEqual([(s[n]["x"], s[n]["by"], s[n]["old"], s[n]["fade"]) for n in ("Cat", ".Bed")], [(60, "", 0, 1), (30, "Bob", 0, 1)]); self.assertEqual(self.rel("Cat"), {"Cat": "me", "Ann": "near"})
         for n, p in (("Cat", (O, 65.0, 64.0, 0.0)), (".Bed", (N, 65.0, 64.0, 0.0))): h[n] = p
-        self.w.saw = {}; self.assertEqual(self.rel("Ann"), {"Ann": "me", "Bob": "clan"}, "дальше обзора"); h["Cat"] = (O, 5.0, 64.0, 0.0); self.g.hid = {"Cat"}; self.assertNotIn("Cat", self.rel("Ann"), "под крышей, а Ann смотрит в другую сторону")
+        self.w.saw = {}; self.assertEqual(self.rel("Ann"), {"Ann": "me", "Bob": "clan"}, "дальше обзора"); h["Cat"] = (O, 25.0, 64.0, 0.0); self.g.hid = {"Cat"}; self.assertNotIn("Cat", self.rel("Ann"), "под крышей, а Ann смотрит в другую сторону")
         self.assertEqual(self.rel("Cat"), {"Cat": "me", "Ann": "near"}, "а сам видит"); t.CONF["sight"] = 0; self.addCleanup(t.CONF.pop, "sight", None); self.w.saw = {}; self.assertNotIn("Ann", self.rel("Cat"))
     def test_eyes(self):
         O = w.WORLDS["over"]; h = self.g.here; h.clear(); h.update({"Ann": (O, 5000.0, 64.0, 0.0), "Bob": (O, 0.0, 20.0, 0.0), "Cat": (O, 0.0, 22.0, 50.3)}); self.g.hid = {"Bob", "Cat"}
@@ -106,7 +106,11 @@ class Case(Base):
         self.g.wall = {("Bob", "Cat")}; self.assertFalse(seen(), "стена"); self.g.aim = {"Bob"}; self.assertTrue(seen(), "через стекло, прицелом"); self.g.aim = set(); self.g.wall = set()
         self.g.turn = {"Bob": (50.0, 0.0)}; self.assertTrue(seen()); self.g.turn = {"Bob": (70.0, 0.0)}; self.assertFalse(seen(), "смотрит мимо"); self.g.turn = {"Bob": (0.0, 80.0)}; self.assertFalse(seen(), "смотрит под ноги")
         self.g.turn = {}; self.g.inv = {"Cat"}; self.assertFalse(seen(), "зелье невидимости"); self.g.inv = set(); self.g.dead = {"Bob"}; self.assertFalse(seen()); self.g.dead = set(); self.assertTrue(seen())
-        h.update({f"P{i}": (O, i / 10, 20.0, 10.0) for i in range(30)}); [self.a.execute("INSERT INTO authme (username, realname, password) VALUES (?,?,'')", (f"p{i}", f"P{i}")) for i in range(30)]; self.a.commit(); self.g.hid |= set(h); self.public(*h); self.g.rays = []; self.rel("Ann"); self.assertLessEqual(len(self.g.rays), w.RAYS)
+        h.update({f"P{i}": (O, i / 10, 20.0, 10.0) for i in range(30)}); [self.a.execute("INSERT INTO authme (username, realname, password) VALUES (?,?,'')", (f"p{i}", f"P{i}")) for i in range(30)]; self.a.commit(); self.g.hid |= set(h); self.g.sneak = set(h); self.public(*h); self.g.rays = []; self.rel("Ann"); self.assertLessEqual(len(self.g.rays), w.RAYS)
+    def test_close(self):
+        N = w.WORLDS["nether"]; h = self.g.here; h.clear(); h.update({"Ann": (N, 0.0, 40.0, 0.0), "Cat": (N, 0.0, 28.0, -10.0)}); self.g.wall = {("Ann", "Cat")}; self.assertEqual(self.rel("Ann")["Cat"], "near", "за стеной и за спиной, но рядом")
+        def seen(): self.w.saw = {}; return "Cat" in self.rel("Ann")
+        self.g.sneak = {"Cat"}; self.assertFalse(seen(), "присел за стеной"); self.g.sneak = set(); self.g.inv = {"Cat"}; self.assertFalse(seen()); self.g.inv = set(); h["Cat"] = (N, 0.0, 28.0, -12.0); self.assertFalse(seen(), "дальше 16 блоков")
     def test_angle(self):
         for turn, b, want in (((0, 0), (0, 0, 5), 0), ((90, 0), (-5, 0, 0), 0), ((-90, 0), (5, 0, 0), 0), ((180, 0), (0, 0, -5), 0), ((0, 90), (0, -5, 0), 0), ((0, 0), (5, 0, 0), 90), ((0, 0), (0, 0, 0), 0)): self.assertAlmostEqual(w.angle(turn, (0, 0, 0), b), want, 3)
     def back(self, sec): self.w.saw = {k: (v[0] - sec, *v[1:]) for k, v in self.w.saw.items()}
@@ -134,7 +138,7 @@ class Case(Base):
     def test_op_taken(self): v = self.w.login("Oper", "oper-pass")["v"]; self.put("ops.json", []); self.assertEqual([p["nick"] for p in self.w.seen("Oper", v)["seen"]], ["Oper"])
 
     def test_game_asked_once(self):
-        T = [threading.Thread(target=self.w.people) for _ in range(20)]; [x.start() for x in T]; [x.join() for x in T]; self.assertEqual((self.g.asked, self.g.opened), (6, 1))
+        T = [threading.Thread(target=self.w.people) for _ in range(20)]; [x.start() for x in T]; [x.join() for x in T]; self.assertEqual((self.g.asked, self.g.opened), (7, 1))
     def test_game_restarted(self): self.w.people(); self.g.drop(); self.w.at = 0; self.assertEqual(len(self.w.people()), 6); self.assertEqual(self.g.opened, 2)
     def test_long_answer(self):
         for i in range(90): self.a.execute("INSERT INTO authme (username, realname, password) VALUES (?,?,'')", (f"player_{i}", f"Player_{i}")); self.g.here[f"Player_{i}"] = (w.WORLDS["over"], i + .5, 64.0, 0.0)
