@@ -116,6 +116,7 @@
 		function keys(e) { if (!S.length || /INPUT|TEXTAREA/.test(e.target.tagName)) return; if (e.key === 'ArrowRight') show(at + 1); if (e.key === 'ArrowLeft') show(at - 1); } document.addEventListener('keydown', keys);
 		var g = el('div', 'yr-g'), r = el('div', 'yr-o'), f = el('div', 'yr-find'), w = el('div'); f.appendChild(el('h2', '', 'Найти игрока')); f.appendChild(find); f.appendChild(msg); f.appendChild(near); w.appendChild(el('h2', '', 'Весь сервер за год')); w.appendChild(whole());
 		if (D.years && D.years.length > 1) { var ys = el('div', 'yr-n'); D.years.slice().reverse().forEach(function (y) { var b = btn('', String(y), function () { location.href = '/year?y=' + y + (nick ? '&nick=' + encodeURIComponent(nick) : ''); }); b.setAttribute('aria-current', y === D.year); ys.appendChild(b); }); f.insertBefore(ys, f.firstChild); }
+		if (D.draft) f.appendChild(el('p', 'yr-nx', 'До 28 декабря числа обновляются каждый день.'));
 		if (D.soon) { var nx = el('p', 'yr-nx', 'Новые итоги откроются ' + new Date(D.soon * 1000).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' }) + '. Пока здесь прошлые.'); f.insertBefore(nx, f.firstChild); }
 		r.appendChild(f); r.appendChild(w); g.appendChild(st); g.appendChild(r); root.appendChild(g);
 		if (D.me && (D.me.p || D.asked)) take(D.me, D.asked); if (!S.length) empty('Введите свой ник');

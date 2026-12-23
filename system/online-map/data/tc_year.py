@@ -4,6 +4,7 @@
   tc_year.py            закрыть год, если он кончился, и обновить файлы для сайта     таймер tc-days, после снимка
   tc_year.py preview    посчитать текущий год по последнему снимку в year-preview.json (на сайт не попадает)
 
+За EARLY дней до конца года итоги уже на сайте: каждый день считаются заново по свежему снимку, а 28 декабря закрываются.
 Год идёт от дня рождения сервера до следующего (28 декабря). Первый год это вся статистика, каждый следующий: разница двух снимков.
 Закрытый год лежит в /var/lib/tc-site/years/ГОД.json и больше не меняется: через год другие люди и другие рекорды, а эта страница останется.
 Для сайта он каждый день выкладывается заново в pub: свежие ники и скины, без забаненных и скрытых.
@@ -26,6 +27,7 @@ PLACE, FIELD, FLOOR = 10, 20, .5   # до какого места титул; с
 ENOUGH = 3 * 72000                 # тиков: кто играл меньше трёх часов, в титулах не соревнуется и чужие проценты не раздувает
 LEAST = 600                        # тиков: меньше полминуты в игре, показывать нечего
 SKINS = 60                         # секунд на скачивание новых скинов за один запуск: их тысячи, не успели сегодня, продолжим завтра
+EARLY = 7                          # за сколько дней до 28.12 открываются итоги
 SLACK = 3                          # снимка ровно за 28.12 нет: берём соседний, не дальше стольких дней
 H, S, T3 = "час|часа|часов", "сердце|сердца|сердец", "раз|раза|раз"
 # показатель, титул, что посчитано, единица, делитель. На сайте: «Поставлено пластинок: 917», «На лодке: 246 км»
@@ -230,7 +232,22 @@ def dress(data, nick, skins):
     return dict(data, people=people)
 
 
-def publish():
+def draft(today):
+    """Год ещё идёт, но до конца меньше недели: (год, итоги на сегодня). Закрытый год или рано: None. Нет снимка 28.12: прежние числа ждут его"""
+    for y in (int(today[:4]) - 1, int(today[:4])):
+        start, end = f"{y - 1}{OPENED[4:]}", f"{y}{OPENED[4:]}"
+        if start < OPENED or not N.shift(end, -EARLY) <= today <= N.shift(end, SLACK) or os.path.exists(shelf(f"{y}.json")):
+            continue
+        have = [d for d in D.days() if N.shift(end, -EARLY - SLACK) <= d <= end]
+        stats = period(start, have[-1], start == OPENED) if have else None
+        if stats:
+            data = count(start, min(end, N.shift(today, 1)), stats, N.achievements(), seen_first(), N.nicks(T.Bans().set()), names())
+            if data["people"]:
+                return y, dict(data, draft=True)
+    return None
+
+
+def publish(now=None):
     nick, skins, years = N.nicks(T.Bans().set()), T.Skins(), []
     for file in sorted(glob.glob(shelf("20*.json"))):
         d, y = T.read_json(file), os.path.basename(file)[:4]
@@ -239,6 +256,10 @@ def publish():
             years.append(int(y))
         else:
             print(file, "не читается, на сайте остаётся прежний")
+    if now:
+        T.write(T.pub(f"year-{now[0]}.json"), dict(dress(now[1], nick, skins), year=now[0], at=int(time.time())))
+        years.append(now[0])
+        print(now[0], "ещё идёт, игроков", len(now[1]["people"]))
     if years:
         T.write(T.pub("years.json"), {"at": int(time.time()), "years": years})
 
@@ -251,7 +272,7 @@ def main(what=""):
         T.write(os.path.join(T.CONF["out"], "year-preview.json"), dict(dress(d, N.nicks(T.Bans().set()), T.Skins()), year=int(start[:4]) + 1))
         return print("игроков", len(d["people"]), d["total"])
     close(today)
-    publish()
+    publish(draft(today))
 
 
 if __name__ == "__main__":

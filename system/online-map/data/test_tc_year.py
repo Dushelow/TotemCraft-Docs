@@ -39,6 +39,14 @@ class Life(Base):
         frozen = open(y.shelf("2026.json"), "rb").read(); self.snap("2027-12-28", p0=61, p1=10, p2=5, p3=40); y.close("2027-12-28"); y.publish()
         self.assertEqual({k: v["m"] for k, v in self.pub(2027)["people"].items()}, {"Zoe": 2400, "Ann": 60}, "другие люди, Bob не играл"); self.assertEqual(open(y.shelf("2026.json"), "rb").read(), frozen); self.assertEqual(t.read_json(t.pub("years.json"))["years"], [2026, 2027])
         self.put("plugins/Essentials/userdata/" + U[0] + ".yml", "last-account-name: Anna\n"); self.put("plugins/AdvancedBanX/data/storage.script", "INSERT INTO PUNISHMENTS VALUES(1,'Bob','x1','r','op','BAN',1,-1,'')\n"); y.publish(); self.assertEqual(list(self.pub(2026)["people"]), ["Anna"], "новый ник, забаненного нет")
+    def test_early(self):
+        go = lambda day: (y.close(day), y.publish(y.draft(day)))
+        self.snap("2026-12-20", p0=50); go("2026-12-20"); self.assertFalse(os.path.exists(t.pub("years.json")), "рано")
+        go("2026-12-21"); one = self.pub(2026); self.assertTrue(one["draft"]); self.assertEqual(one["people"]["Ann"]["m"], 3000); self.assertFalse(os.listdir(y.shelf()), "год не закрыт")
+        self.snap("2026-12-22", p0=55); go("2026-12-22"); self.assertEqual(self.pub(2026)["people"]["Ann"]["m"], 3300, "пересчитано")
+        go("2026-12-28"); self.assertEqual(t.read_json(t.pub("years.json"))["years"], [2026], "снимка за 28.12 нет: прежние итоги не пропадают")
+        self.snap("2026-12-28", p0=60); go("2026-12-29"); self.assertNotIn("draft", self.pub(2026)); self.assertEqual(self.pub(2026)["people"]["Ann"]["m"], 3600); go("2027-06-01"); self.assertEqual(self.pub(2026)["people"]["Ann"]["m"], 3600)
+        self.snap("2027-12-21", p0=70); go("2027-12-21"); self.assertEqual(t.read_json(t.pub("years.json"))["years"], [2026, 2027]); self.assertEqual(self.pub(2027)["people"]["Ann"]["m"], 600, "второй год: только разница")
     def test_server_was_down(self):
         self.snap("2026-12-26", p0=60); y.close("2026-12-28"); self.assertFalse(os.listdir(y.shelf()), "ждём снимок"); y.close("2026-12-31"); self.assertEqual(os.listdir(y.shelf()), ["2026.json"])
     def test_no_snapshot(self): y.close("2027-01-20"); self.assertFalse(os.listdir(y.shelf())); self.assertIn("нет снимка", self.log.getvalue()); y.publish(); self.assertFalse(os.path.exists(t.pub("years.json")))
