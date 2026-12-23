@@ -18,6 +18,7 @@ with zipfile.ZipFile(jar) as z:
         if show:
             adv['minecraft:' + m[1]] = [ru.get(show[p]['translate'], en.get(show[p]['translate'], '')).replace('\n', ' ') for p in ('title', 'description')]
 names = {'adv': adv, 'mobs': {k[17:]: v for k, v in ru.items() if re.fullmatch(r'entity\.minecraft\.\w+', k)}, 'things': {k.split('.', 2)[2]: v for p in ('item', 'block') for k, v in ru.items() if re.fullmatch(p + r'\.minecraft\.\w+', k)}}
+names['blocks'] = sorted(k for k in names['things'] if 'block.minecraft.' + k in ru)      # что из этого ставят в мир
 json.dump(names, open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'names.json'), 'w', encoding='utf8', newline='\n'), ensure_ascii=False, indent=0, sort_keys=True)
 print({k: len(v) for k, v in names.items()})
 print({k: len(v) for k, v in out.items()})

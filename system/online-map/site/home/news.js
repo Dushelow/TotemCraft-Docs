@@ -1,7 +1,7 @@
 /* Новости сервера. Что показать, уже решил игровой сервер (tc_news.py), здесь только вид и даты.
    tcNews(блок, выпуск, {places, skin(файл), now}) рисует блок и возвращает true, или false, если показать нечего.
    Дату каждой новости сверяем с сегодняшней: расчёт опоздал на два дня, значит «21 декабря», а не «вчера».
-   Место дня берём из мест карты, оно есть, даже когда игровой сервер молчит. */
+   Место на карте при каждом заходе следующее. Оно есть, даже когда игровой сервер молчит. */
 (function () {
 	'use strict';
 	var MONTHS = 'января февраля марта апреля мая июня июля августа сентября октября ноября декабря'.split(' '), OLD = 14, DAY = 864e5;
@@ -26,11 +26,13 @@
 		};
 		im.src = src; return c;
 	}
+	/* Какое место показать: при первом заходе по дате, дальше по очереди. Память браузера закрыта: по дате */
+	function next(n, T) { try { var v = parseInt(localStorage.getItem('tc-place'), 10); v = (isNaN(v) ? T : v + 1) % n; localStorage.setItem('tc-place', v); return v; } catch (e) { return T % n; } }
 	window.tcNews = function (box, data, o) {
 		var now = o.now || Date.now(), T = today(now), lead = data && good(data.lead) ? data.lead : null, rows = data && Array.isArray(data.rows) ? data.rows.filter(good) : [];
 		function fresh(i) { if (!i.d) return true; var n = day(i.d); return n !== null && n <= T && T - n <= OLD; }
 		rows = rows.filter(fresh); if (lead && !fresh(lead)) lead = null; if (!lead) lead = rows.shift() || null;
-		var P = (o.places || []).filter(function (p) { return p && p.name && p.text && p.id !== 'spawn' && !p.hide; }), place = P.length ? P[T % P.length] : null;
+		var P = (o.places || []).filter(function (p) { return p && p.name && p.text && p.id !== 'spawn' && !p.hide; }), place = P.length ? P[next(P.length, T)] : null;
 		box.textContent = ''; if (!lead && !place) return false;
 		var all = (lead ? [lead] : []).concat(rows), dated = all.filter(function (i) { return i.d; }), y = dated.filter(function (i) { return T - day(i.d) === 1; });
 		/* «Вчера» в заголовке, только если вчерашнее почти всё, иначе честные даты у каждой строки */
@@ -39,14 +41,14 @@
 		var g = el('div', 'nw-g'), list = el('ul', 'nw-l');
 		function card(label, name, text, pic, link) {
 			var c = el('div', 'nw-c' + (pic ? '' : ' wide')), t = el('div', 'nw-t'); if (pic) c.appendChild(pic);
-			t.appendChild(el('small', '', label)); if (name) t.appendChild(el('b', '', name)); t.appendChild(el('p', '', text)); if (link) t.appendChild(link); c.appendChild(t); return c;
+			t.appendChild(el('small', '', label)); if (name) t.appendChild(el('b', '', name)); t.appendChild(el('p', name ? '' : 'nw-b', text)); if (link) t.appendChild(link); c.appendChild(t); return c;
 		}
 		function map(p) { var a = el('a', 'nw-a', 'Показать на карте'); a.href = '/map#' + encodeURIComponent(p.id); return a; }
 		function up(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
 		if (lead) { var src = skin(lead, o); g.appendChild(card(lead.h + (lead.d && !only ? ', ' + when(day(lead.d), now) : ''), lead.n || '', up(lead.x), src ? figure(src, !!lead.s[1]) : null)); }
 		else { g.appendChild(card('Место на карте', place.name, place.text, null, map(place))); place = null; }
 		rows.forEach(function (i) {
-			var li = el('li'), p = el('p'), d = i.d ? (only ? (i.t || '') : up(when(day(i.d), now)) + (i.t ? ', ' + i.t : '')) : i.h;
+			var li = el('li'), p = el('p'), d = [i.h, !i.d ? '' : only ? i.t : when(day(i.d), now)].filter(Boolean).join(', ');
 			li.appendChild(i.n ? face(skin(i, o)) : el('div', 'nw-f no')); if (d) p.appendChild(el('small', '', d)); if (i.n) p.appendChild(el('b', '', i.n)); p.appendChild(document.createTextNode(i.n ? (i.k === 'death' ? ' ' : ' - ') + i.x : up(i.x))); li.appendChild(p); list.appendChild(li);
 		});
 		if (place) { var li = el('li'), p = el('p'); li.appendChild(el('div', 'nw-f no')); p.appendChild(el('small', '', 'Место на карте')); p.appendChild(el('b', '', place.name + '. ')); p.appendChild(document.createTextNode(place.text + ' ')); p.appendChild(map(place)); li.appendChild(p); list.appendChild(li); }

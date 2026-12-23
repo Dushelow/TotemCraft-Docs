@@ -5,7 +5,7 @@
 .nw-c { display: flex; align-items: center; gap: 24px; min-height: 236px; padding: 24px 28px; border-radius: 14px; background: #2b1a10 url(/img/site/bg-soft.webp) center/cover; color: #fff; box-sizing: border-box; }
 .nw-p { flex: none; width: 112px; height: 224px; image-rendering: pixelated; }
 .nw-t { min-width: 0; } .nw-t small { display: block; color: #f0c088; font: 15px/20px Roboto-Regular, Arial, sans-serif; } .nw-t b { display: block; margin: 4px 0 8px; font: 25px/30px Roboto-Bold, Arial, sans-serif; overflow-wrap: anywhere; } .nw-t p { margin: 0; font: 17px/25px Roboto-Regular, Arial, sans-serif; color: #f3ebe2; text-wrap: pretty; }
-.nw-c.wide .nw-t p { max-width: 60ch; }
+.nw-c.wide .nw-t p { max-width: 60ch; } .nw-c .nw-t p.nw-b { margin-top: 6px; max-width: 24ch; font: 25px/32px Roboto-Bold, Arial, sans-serif; }
 .nw-l { margin: 0; padding: 0; list-style: none; } .nw-l li { display: flex; gap: 14px; padding: 12px 0; border-top: 1px solid #ebe4da; } .nw-l li:first-child { border-top: 0; padding-top: 0; }
 .nw-l p { margin: 0; font: 16px/23px Roboto-Regular, Arial, sans-serif; color: #2a2622; overflow-wrap: anywhere; text-wrap: pretty; } .nw-l small { display: block; color: #75695d; font-size: 14px; line-height: 19px; } .nw-l b { font-family: Roboto-Bold, Arial, sans-serif; font-weight: 400; color: #0c0c0c; }
 .nw-f { position: relative; flex: none; width: 32px; height: 32px; margin-top: 3px; } .nw-f i { position: absolute; inset: 0; background-size: 256px auto; background-position: -32px -32px; image-rendering: pixelated; } .nw-f i + i { inset: -2px; background-size: 288px auto; background-position: -180px -36px; }
