@@ -29,9 +29,13 @@ $tcV = fn(string $f) => "/lib/$f?v=" . (int) @filemtime("$tcRoot/lib/$f");
 
 <?php include 'lib/module/sys-css.php';?>
 <?php include 'lib/module/sys-js.php';?>
+<script>/* Ширина полосы прокрутки: на остальных страницах она сдвигает шапку, на карте отступаем столько же */
+(function (r) { var b = document.createElement('div'); b.style.cssText = 'position:absolute;width:99px;height:99px;overflow:scroll;visibility:hidden'; r.appendChild(b); r.style.setProperty('--bar', b.offsetWidth - b.clientWidth + 'px'); b.remove(); })(document.documentElement);</script>
 <style>
 /* Карта на весь экран под закреплённой шапкой сайта */
 html, body { background: #1a1a1a; overflow: hidden; }
+html { scrollbar-gutter: auto; }
+.menu-con-container { box-sizing: border-box; padding-right: var(--bar, 0px); }
 .tc-map-wrap {
 	position: fixed;
 	top: calc(<?php echo $tcEmbed ? '0px' : '72px'; ?> + var(--tc-notice, 0px));

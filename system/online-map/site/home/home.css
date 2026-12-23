@@ -107,9 +107,10 @@
 .jn code { padding: 2px 7px; border-radius: 5px; background: #f5f2ef; font: inherit; }
 .jn .jn-b { box-sizing: border-box; min-height: 46px; padding: 11px 24px; border: 0; border-radius: 46px; background: #1c1714; color: #fff; font: 15px/24px Roboto-Bold, Arial, sans-serif; text-decoration: none; cursor: pointer; transition: background .15s; }
 .jn .jn-b:hover { background: #c68642; color: #fff; }
-.jn-t { display: flex; gap: 10px; }
-.jn-t button { position: relative; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: #8a8178; cursor: pointer; transition: color .15s; }
-.jn-t button::after { content: ""; position: absolute; left: 9px; right: 9px; bottom: 0; height: 2px; border-radius: 1px; background: #c68642; transform: scaleX(0); transition: transform .2s; }
+/* Кнопки стоят вплотную: между значками нет места, где нажатие пропадает */
+.jn-t { display: flex; margin-right: -5px; }
+.jn-t button { position: relative; display: flex; align-items: center; justify-content: center; width: 54px; height: 44px; padding: 0; border: 0; background: none; color: #8a8178; cursor: pointer; transition: color .15s; }
+.jn-t button::after { content: ""; position: absolute; left: 14px; right: 14px; bottom: 0; height: 2px; border-radius: 1px; background: #c68642; transform: scaleX(0); transition: transform .2s; }
 .jn-t button:hover, .jn-t [aria-pressed=true] { color: #1a1613; }
 .jn-t [aria-pressed=true]::after { transform: none; }
 .jn :focus-visible, .tb :focus-visible, .rc-all :focus-visible { outline: 3px solid #c68642; outline-offset: 3px; }
@@ -125,7 +126,7 @@
 }
 @media (max-width: 800px) {
 	.jn-h { display: block; margin-bottom: 22px; }
-	.jn-t { gap: 0; margin-top: 12px; border-bottom: 1px solid #ebe7e2; } .jn-t button { flex: 1; width: auto; height: 50px; } .jn-t button::after { left: 22%; right: 22%; bottom: -1px; }
+	.jn-t { margin: 12px 0 0; border-bottom: 1px solid #ebe7e2; } .jn-t button { flex: 1; width: auto; height: 50px; } .jn-t button::after { left: 22%; right: 22%; bottom: -1px; }
 	.jn ol { grid-template-columns: minmax(0, 1fr); gap: 0; }
 	.jn li { position: relative; padding: 0 0 24px 54px; } .jn li::before { position: absolute; left: 0; top: 0; margin: 0; }
 	.jn li:not(:last-child)::after { content: ""; position: absolute; left: 18px; top: 46px; bottom: 8px; width: 2px; background: #ebe7e2; }

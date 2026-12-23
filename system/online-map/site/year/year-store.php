@@ -30,10 +30,15 @@ function tc_year_next(): int {
 }
 /* Сколько лет серверу 28 декабря года $y: открылся в 2025 */
 function tc_year_age(int $y): string { $n = $y - 2025; $a = $n % 100; $b = $n % 10; return $n === 1 ? 'год' : "$n " . ($a > 10 && $a < 20 || $b === 0 || $b > 4 ? 'лет' : ($b === 1 ? 'год' : 'года')); }
+/* Карточка на главной: листок календаря и одна строка. На компьютере лежит поверх картинки и ничего не сдвигает, на телефоне строка под шапкой */
 function tc_year_banner(): string {
-	$s = tc_year_state(); if (!$s) return ''; $age = tc_year_age($s[1]);
-	if ($s[0] === 'ready') return "<aside class='yb'><p><b>Серверу $age</b><span>Посмотрите свою статистику за год</span></p><a href='/year'>Открыть</a></aside>";
-	return "<aside class='yb' data-to='$s[2]'><p><b>28 декабря серверу $age</b><span>Покажем статистику каждого игрока за год</span></p><div class='yb-t' aria-hidden='true'></div><a href='/year'>Подробнее</a></aside>";
+	$s = tc_year_state(); if (!$s) return ''; $age = tc_year_age($s[1]); $sub = 'Посмотрите свою статистику за год';
+	if ($s[0] === 'soon') {
+		$tz = new DateTimeZone('Europe/Moscow'); $day = fn(int $at) => new DateTime((new DateTime("@$at"))->setTimezone($tz)->format('Y-m-d')); $n = $day(tc_year_now())->diff($day($s[2]))->days; $a = $n % 100; $b = $n % 10;
+		$sub = 'Статистика каждого игрока ' . ($n === 0 ? 'сегодня' : ($n === 1 ? 'завтра' : "через\u{a0}$n\u{a0}" . ($a > 10 && $a < 20 || $b === 0 || $b > 4 ? 'дней' : ($b === 1 ? 'день' : 'дня'))));
+	}
+	return "<a class='yb' href='/year'><span class='yb-d' aria-label='28 декабря'><b>28</b><small>декабря</small></span><span class='yb-x'><b>Серверу $age</b><span>$sub</span></span>"
+		. "<svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M9 5l7 7-7 7'/></svg></a>";
 }
 /* Игрок по нику, как бы его ни набрали. Нет такого: до пяти похожих */
 function tc_year_person(array $d, string $nick): array {

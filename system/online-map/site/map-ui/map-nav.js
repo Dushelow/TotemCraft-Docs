@@ -156,7 +156,7 @@ function mapPage(root) {
   var DIR = ['юг', 'юго-запад', 'запад', 'северо-запад', 'север', 'северо-восток', 'восток', 'юго-восток'];
   function yaw(a, b) { return Math.round(Math.atan2(a.x - b.x, b.z - a.z) * 180 / Math.PI); } function dir(a, b) { return DIR[(Math.round(yaw(a, b) / 45) + 8) % 8]; } function dist(a, b) { return Math.round(Math.hypot(a.x - b.x, a.z - b.z)); }
   function bl(n) { return num(n) + '\u00a0' + word(n, 'блок', 'блока', 'блоков'); } function xz(x, z) { return ('X\u00a0' + Math.round(x) + '  Z\u00a0' + Math.round(z)).replace(/-/g, '−'); }
-  function plain(s) { return s.toLowerCase().replace(/ё/g, 'е'); } function outside(c) { return Math.abs(c.x) > 10000 || Math.abs(c.z) > 10000; }
+  function plain(s) { return s.toLowerCase().replace(/ё/g, 'е'); } var EDGE = 10000; function outside(c) { return Math.abs(c.x) > EDGE || Math.abs(c.z) > EDGE; }
   function time(s) { var m = Math.round(s / 60); return m < 1 ? 'до 1\u00a0мин' : m < 60 ? m + '\u00a0мин' : Math.floor(m / 60) + '\u00a0ч ' + m % 60 + '\u00a0мин'; }
   /* Тесно: виден главный значок с числом соседей, при приближении они расходятся. Ни одно место не пропадает молча */
   function crowd() {
@@ -264,10 +264,11 @@ function mapPage(root) {
      Пешком по Незеру вдвое дольше, чем по ровному.
      Игрок ставит портал прямо там, откуда идёт, и второй на выходе (владелец 23.12). Есть готовый портал не дальше NEAR блоков: идём через него. BUILD: сложить рамку, поджечь и перейти */
   var RUN = 5.6, ICE = 30, FLY = 30, NEAR = 400, BUILD = 60, METRO = [], GATES = [], paths = 0; // paths: 0 не просили, 1 грузятся, 2 готово
-  function gates(WAYS) { METRO = WAYS.metro; GATES = [{ n: 'Торговая зона', hub: true, o: { x: 0, z: 0 }, u: { x: 0, z: 0 } }].concat(PL.filter(function (p) { return WAYS.portals[p.id]; }).map(function (p) { var w = WAYS.portals[p.id]; return { n: p.name, o: { x: w[0][0], z: w[0][2] }, u: { x: w[1][0], z: w[1][2] } }; })); }
+  /* От Незерхаба прямая ветка есть всегда в каждую из четырёх сторон, до края карты (владелец 23.12). Из ways.json берём остальные: те, что отходят в сторону */
+  function gates(WAYS) { var R = EDGE / 8; METRO = [[-R, 0, R, 0], [0, -R, 0, R]].concat(WAYS.metro.filter(function (s) { return (s[1] || s[3]) && (s[0] || s[2]); })); GATES = [{ n: 'Торговая зона', hub: true, o: { x: 0, z: 0 }, u: { x: 0, z: 0 } }].concat(PL.filter(function (p) { return WAYS.portals[p.id]; }).map(function (p) { var w = WAYS.portals[p.id]; return { n: p.name, o: { x: w[0][0], z: w[0][2] }, u: { x: w[1][0], z: w[1][2] } }; })); }
   /* Метро и рельеф грузим, только когда открыли маршрут. Не пришли за 8 секунд или совсем: путь считается по прямой, маршрут всё равно есть */
   function need() {
-    if (paths) return; paths = 1; function get(f, as, fn) { return fetch('/livemap/tc/' + f).then(function (r) { if (!r.ok) throw r.status; return as ? r.json() : new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }).then(fn).catch(function () {}); } var late = false;
+    if (paths) return; paths = 1; gates({ metro: [], portals: {} }); function get(f, as, fn) { return fetch('/livemap/tc/' + f).then(function (r) { if (!r.ok) throw r.status; return as ? r.json() : new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }).then(fn).catch(function () {}); } var late = false;
     function done() { if (late) return; late = true; paths = 2; if (view === 'route' && way && way.a && way.b && !field) route(); }
     Promise.all([get('ways.json', true, gates), get('land.bin', false, Land.load)]).then(done); setTimeout(done, 8000);
   }
@@ -519,8 +520,8 @@ function mapPage(root) {
   function tick() {
     var L = Who.seen().filter(function (w) { return w.where !== 'end' && !outside(person(w)); }), now = performance.now();
     L.forEach(function (w) {
-      var p = at(person(w)), n = folk[w.nick]; if (!n) { n = folk[w.nick] = map.pin(p, '', 'ic pp ' + w.rel + (w.on ? '' : ' off'), function () { if (n.more) { fit(Object.keys(folk).map(function (k) { return folk[k]; }).filter(function (f) { return f.host === n; }).concat([n]).map(function (f) { return f.p; }), 9.6); return; } choose(person(n.w), 'pin'); }); n.e.appendChild(Who.head(w.nick, 28)); n.e.appendChild(el('span', { className: 'ic-n' })); n.a = p; }
-      else n.a = n.p; n.w = w; n.b = p; n.t = now; n.e.classList.toggle('off', !w.on); n.e.style.opacity = w.old ? Math.max(.12, w.fade) : ''; n.e.querySelector('.ic-n').textContent = (w.rel === 'me' ? w.on ? 'Вы' : 'Вы вышли здесь' : w.nick) + (w.where === 'nether' ? ', в Незере' : '');
+      var p = at(person(w)), n = folk[w.nick]; if (!n) { n = folk[w.nick] = map.pin(p, '', 'ic pp ' + w.rel + (w.on ? '' : ' off'), function () { if (n.more) { fit(Object.keys(folk).map(function (k) { return folk[k]; }).filter(function (f) { return f.host === n; }).concat([n]).map(function (f) { return f.p; }), 9.6); return; } choose(person(n.w), 'pin'); }); var hd = Who.head(w.nick, 28), gate2 = ico('portal', 16); gate2.className = 'pp-h'; hd.appendChild(gate2); n.e.appendChild(hd); n.e.appendChild(el('span', { className: 'ic-n' })); n.a = p; }
+      else n.a = n.p; n.w = w; n.b = p; n.t = now; n.e.classList.toggle('off', !w.on); n.e.style.opacity = w.old ? Math.max(.12, w.fade) : ''; n.e.querySelector('.ic-n').textContent = (w.rel === 'me' ? w.on ? 'Вы' : 'Вы вышли здесь' : w.nick) ; n.e.classList.toggle('hell', w.where === 'nether'); n.e.title = w.where === 'nether' ? w.nick + ' в Незере, показано место над ним' : '';
     });
     Object.keys(folk).forEach(function (k) { if (!L.some(function (w) { return w.nick === k; })) { map.drop(folk[k]); delete folk[k]; } });
     if (view === 'place' && cur.who) { if (folk[cur.who]) { if (live) live(folk[cur.who].w); } else { if (Who.me()) toast(cur.rel === 'near' ? cur.who + ': больше не видно' : cur.who + ' уже не в игре'); close(); } }

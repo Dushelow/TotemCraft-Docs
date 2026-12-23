@@ -165,7 +165,7 @@
 	/* Ник, под которым вошли на сайт или который набирали здесь раньше */
 	function known() { var me = window.tcWho && window.tcWho.me(); if (me && me.game) return me.nick; try { return localStorage.getItem('tc-year-nick') || ''; } catch (e) { return ''; } }
 	function keep(n) { try { localStorage.setItem('tc-year-nick', n); } catch (e) {} }
-	var data = document.getElementById('tc-year-d'), root = document.getElementById('tc-year'), band = document.querySelector('.yb[data-to]'); if (band) window.tcCount(band.querySelector('.yb-t'), +band.dataset.to);
+	var data = document.getElementById('tc-year-d'), root = document.getElementById('tc-year');
 	if (!data || !root) return; var D = JSON.parse(data.textContent); var O = { skin: function (f) { return '/livemap/tc/skins/' + f; }, bg: function (i) { return '/img/year/year-' + i + '.webp'; }, now: function (n) { return fetch('/records?json&nick=' + encodeURIComponent(n)).then(function (r) { if (!r.ok) throw 0; return r.json(); }); } };
 	if (!D.year) return window.tcYearSoon(root, D, O);
 	var last = D.years[D.years.length - 1], q = function (n) { return (D.year === last ? '' : 'y=' + D.year + '&') + 'nick=' + encodeURIComponent(n); };

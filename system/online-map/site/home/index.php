@@ -34,7 +34,6 @@ $tcAsset = fn(string $f) => '/lib/' . $f . '?v=' . (int) @filemtime(__DIR__ . '/
 <link rel="stylesheet" href="<?php echo $tcAsset('css/home.css'); ?>">
 <link rel="stylesheet" href="<?php echo $tcAsset('css/news.css'); ?>">
 <?php if ($tcBand !== ''): ?><link rel="stylesheet" href="<?php echo $tcAsset('css/year.css'); ?>">
-<script src="<?php echo $tcAsset('js/year.js'); ?>" defer data-cfasync="false"></script>
 <?php endif; ?><script src="<?php echo $tcAsset('js/news.js'); ?>" defer data-cfasync="false"></script>
 <script src="<?php echo $tcAsset('js/home.js'); ?>" data-podium="<?php echo $tcAsset('js/podium.js'); ?>" defer data-cfasync="false"></script>
 <?php echo tc_tree_tags($tcDoc); ?>

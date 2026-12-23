@@ -12,6 +12,9 @@
 .tc-hero { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; }
 .splitter-img-wrapper img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 
+/* Место под полосу прокрутки занято всегда: шапка стоит одинаково на длинных и коротких страницах. На карте прокрутки нет, там ту же ширину отдаёт --bar (map.php) */
+html { scrollbar-gutter: stable; }
+
 /* Шапка: фон, стрелка вниз и кнопка наверх переключаются классами на <html> из site.js */
 .menu-con-backdrop { display: block; opacity: 0; transition: opacity .3s; }
 .tc-scrolled .menu-con-backdrop { opacity: 1; }
