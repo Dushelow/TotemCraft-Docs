@@ -339,7 +339,8 @@ class Chat:
             if kind == "death":
                 self.died[nick] = now
                 self.hold = [h for h in self.hold if h[2] != nick]
-            if now - at < 300:                  # старое после перерыва не досылаем: порядок в чате важнее
+            # после перерыва досылаем пропущенное, но не то, о чём уже рассказал журнал игры
+            if now - at < CHAT_HOURS * 3600 and not any(j[5] == 1 and j[2] == nick and abs(j[1] - at) < 15 for j in self.items if kind in ("adv", "death")):
                 new = self._add(at, nick, "", self.clean(text), 3 if kind == "fish" else 2) or new
         for h in [h for h in self.hold if h[0] < now]:
             self.hold.remove(h)
@@ -376,7 +377,7 @@ class Chat:
         for event, keep in ((False, CHAT_KEEP), (True, EVENT_KEEP)):
             same = [i for i in self.items if bool(i[5]) == event]
             if len(same) > keep:
-                self.items.remove(same[0])
+                self.items.remove(min(same, key=lambda i: i[1]))
         return True
 
     def _read(self):
@@ -422,7 +423,7 @@ class Chat:
 
     def show(self, banned):
         old = time.time() - CHAT_HOURS * 3600
-        return [i for i in self.items if i[1] > old and i[2].lower() not in banned and not hidden(i[2]) and not (i[5] and any(w.lower() in banned for w in NICK.findall(i[4])))]
+        return [i for i in sorted(self.items, key=lambda i: i[1]) if i[1] > old and i[2].lower() not in banned and not hidden(i[2]) and not (i[5] and any(w.lower() in banned for w in NICK.findall(i[4])))]
 
 
 def live(once=False):

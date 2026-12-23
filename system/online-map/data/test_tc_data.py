@@ -75,7 +75,7 @@ class ChatTest(Base):
     def feed(self, *items, at=None): self.put("events.json", {"at": at or time.time(), "items": [list(i) for i in items]}); t.CONF["events"] = self.d + "/srv/events.json"
     def test_chronicle(self):
         now = int(time.time()); c = t.Chat(lambda x: x); c.quiet = now + 999; log = lambda x: self.line("System chat: " + x, "Server thread")
-        self.feed((1, now - 999, "Ann", "старое", "other"), (2, now, "Ann", "поймал рыбу: треска, 0,8 кг", "fish"), (3, now, "Boss", "отыскал элитры", "other"), (4, now, "Ann", "пал от руки Boss", "death")); self.assertTrue(c.more())
+        self.feed((1, now - 90000, "Ann", "позавчера", "other"), (2, now, "Ann", "поймал рыбу: треска, 0,8 кг", "fish"), (3, now, "Boss", "отыскал элитры", "other"), (4, now, "Ann", "пал от руки Boss", "death")); self.assertTrue(c.more())
         self.assertEqual([i[2:] for i in c.items], [["Ann", "", "поймал рыбу: треска, 0,8 кг", 3]]); self.assertFalse(c.more())
         self.put("logs/latest.log", log("Bob has made the advancement [Stone Age]") + log("Bob was slain by Zombie") + log("Cat was slain by Zombie")); c.poll(); self.assertEqual((len(c.items), len(c.hold)), (1, 2))
         self.feed((5, now, "Bob", "пал от руки Cat", "death")); c.more(); self.assertEqual(([i[2:] for i in c.items[1:]], [h[2] for h in c.hold]), ([["Bob", "", "пал от руки Cat", 2]], ["Cat"]))
@@ -83,6 +83,10 @@ class ChatTest(Base):
         c = t.Chat(lambda x: x); c.quiet = now + 999; self.assertFalse(c.more(), "после перезапуска без повторов")
     def test_chronicle_down(self):
         c = t.Chat(lambda x: x); c.quiet = time.time() + 999; self.feed(at=5); c.more(); self.put("logs/latest.log", self.line("System chat: Bob has made the advancement [Stone Age]", "Server thread")); c.poll(); self.assertEqual(len(c.items), 1, "бот не работает: достижения из журнала"); c.log.close()
+    def test_missed(self):
+        now = int(time.time()); c = t.Chat(lambda x: x); c.quiet = now + 999; c._add(now - 700, "Ann", "", "получает достижение", 1); c._add(now, "Ann", "", "привет", 0)
+        self.feed((1, now - 900, "Bob", "поймал рыбу", "fish"), (2, now - 695, "Ann", "свершил подвиг", "adv")); c.more()
+        self.assertEqual([i[4] for i in c.show(set())], ["поймал рыбу", "получает достижение", "привет"], "по времени и без повтора")
     def test_events_do_not_push_talk_out(self):
         c = t.Chat(lambda x: x); c._add(1, "Ann", "", "разговор", 0)
         for i in range(t.EVENT_KEEP + 30): c._add(i * 100, "Bob", "", f"рыба {i}", 3)

@@ -41,7 +41,7 @@
 		e.preventDefault(); var text = input.value.trim(), me = Who.me(); if (!text || send.disabled || !me) return; send.disabled = true; note('');
 		fetch('/me', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ do: 'say', text: text }) }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw j; return j; }); }).then(function (j) {
 			input.value = ''; var p = line([0, Date.now() / 1000, me.nick, '', j.text], true); p.classList.add('my'); mine.push({ nick: me.nick, text: j.text, p: p }); log.appendChild(p); log.scrollTop = log.scrollHeight; ask(); // видно сразу, настоящая строка придёт с сервера и заменит эту
-			setTimeout(function () { p.remove(); }, 30000);
+			setTimeout(function () { p.remove(); mine = mine.filter(function (x) { return x.p !== p; }); }, 30000);
 		}, function (j) { note(j && j.error || 'Нет связи с сайтом. Попробуйте ещё раз.'); }).then(function () { send.disabled = false; });
 	});
 	form.addEventListener('keydown', function (e) { if (e.key !== 'Escape') e.stopPropagation(); }); // буквы не управляют картой
@@ -66,17 +66,21 @@
 			f.title = p[0]; f.setAttribute('role', 'img'); f.setAttribute('aria-label', p[0]); f.appendChild(a); f.appendChild(b); faces.appendChild(f);
 		});
 		if (on && d.online > d.players.length && d.players.length) faces.appendChild(el('small', '', 'и ещё ' + (d.online - d.players.length)));
-		/* сообщения убрали (игрока забанили или скрыли) либо номера начались заново: рисуем чат с нуля */
-		var ids = chat.map(function (m) { return m[0]; }), last = ids.length ? ids[ids.length - 1] : 0, gone = Array.prototype.some.call(log.children, function (p) { return p.dataset.i && +p.dataset.i >= (ids[0] || 0) && ids.indexOf(+p.dataset.i) < 0; });
-		if (last < seen || gone) { log.textContent = ''; fresh.textContent = ''; seen = 0; first = true; }
-		var end = log.scrollHeight - log.scrollTop - log.clientHeight < 40, now = Date.now() / 1000, news = chat.filter(function (m) { return m[0] > seen; });
-		news.forEach(function (m) { mine = mine.filter(function (x) { if (x.nick !== m[2] || x.text !== m[4]) return true; x.p.remove(); return false; }); var p = line(m, true); p.dataset.i = m[0]; if (!first) p.classList.add('nu'); log.appendChild(p); });
+		/* Строка пропала (игрока скрыли, событие устарело) или пришла с опозданием: рисуем заново, но место чтения не сдвигаем. Номера начались заново: чат с нуля */
+		var ids = chat.map(function (m) { return m[0]; }), last = Math.max.apply(null, ids.concat(0)), top = log.scrollTop, end = log.scrollHeight - top - log.clientHeight < 40, now = Date.now() / 1000;
+		if (last < seen) { log.textContent = ''; fresh.textContent = ''; seen = 0; first = true; }
+		var news = chat.filter(function (m) { return m[0] > seen; }), old = Array.prototype.filter.call(log.children, function (p) { return p.dataset.i; }), lost = function (p) { return p.dataset.i && ids.indexOf(+p.dataset.i) < 0; };
+		Array.prototype.filter.call(fresh.children, lost).forEach(function (p) { p.remove(); });
+		mine = mine.filter(function (x) { if (!news.some(function (m) { return x.nick === m[2] && x.text === m[4]; })) return true; x.p.remove(); return false; });
+		var late = old.length && news.some(function (m) { return m[1] < +old[old.length - 1].dataset.t; }); if (late || old.some(lost)) { log.textContent = ''; old = []; }
+		(old.length ? news : chat).forEach(function (m) { var p = line(m, true); p.dataset.i = m[0]; p.dataset.t = m[1]; if (!first && m[0] > seen) p.classList.add('nu'); log.appendChild(p); });
+		mine.forEach(function (x) { log.appendChild(x.p); });
 		while (log.children.length > KEEP) log.firstChild.remove();
 		if (!chat.length && !log.children.length) log.appendChild(el('p', 'ch-no', 'Сегодня в общем чате пока тихо.'));
 		else { var no = log.querySelector('.ch-no'); if (no && chat.length) no.remove(); }
-		if (end || first) log.scrollTop = log.scrollHeight;
-		if (!open) news.filter(function (m) { return !first || now - m[1] < 300; }).slice(-4).forEach(function (m) {
-			var p = line(m); p.classList.add('nu'); fresh.appendChild(p); while (fresh.children.length > 4) fresh.firstChild.remove();
+		log.scrollTop = end || first ? log.scrollHeight : top;
+		if (!open) news.filter(function (m) { return now - m[1] < 300; }).slice(-4).forEach(function (m) {
+			var p = line(m); p.dataset.i = m[0]; p.classList.add('nu'); fresh.appendChild(p); while (fresh.children.length > 4) fresh.firstChild.remove();
 			setTimeout(function () { p.classList.add('off'); setTimeout(function () { p.remove(); }, 600); }, FADE);
 		});
 		seen = last; first = false;
