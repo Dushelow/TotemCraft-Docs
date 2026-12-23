@@ -1,0 +1,19 @@
+[Unit]
+Description=TotemCraft: terrain for walking routes on the online map
+
+[Service]
+Type=oneshot
+User=mapper
+ExecStart=/usr/bin/python3 /opt/tc-data/tc_ways.py land
+TimeoutStartSec=60min
+StateDirectory=tc-site
+StateDirectoryMode=0755
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=50%
+MemoryMax=900M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+Environment=PYTHONDONTWRITEBYTECODE=1

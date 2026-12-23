@@ -1,3 +1,14 @@
+<?php
+/* Онлайн-карта. Посетителям новая (lib/js/map-nav.js). Прежняя (map-ui.js в окне Overviewer) работает в админ-панели (?embed=1) и запасной (?old=1).
+   ?list: места для игрового сервера, он ищет порталы рядом с ними. Места правят в админ-панели */
+$tcRoot = __DIR__;
+require_once $tcRoot . '/lib/module/home-store.php';
+$tcEmbed = !empty($_GET['embed']); $tcOld = $tcEmbed || !empty($_GET['old']);
+$tcPlaces = array_values(array_filter(tc_map_read('places.json'), fn($p) => empty($p['hide'])));
+if (isset($_GET['list'])) tc_out(200, array_map(fn($p) => ['id' => $p['id'], 'x' => $p['x'], 'z' => $p['z']], $tcPlaces));
+$tcFlags = JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP;
+$tcV = fn(string $f) => "/lib/$f?v=" . (int) @filemtime("$tcRoot/lib/$f");
+?>
 <!doctype html>
 <html lang="ru-RU">
 <head>
@@ -23,7 +34,7 @@
 html, body { background: #1a1a1a; overflow: hidden; }
 .tc-map-wrap {
 	position: fixed;
-	top: calc(<?php echo empty($_GET['embed']) ? '72px' : '0px'; ?> + var(--tc-notice, 0px));
+	top: calc(<?php echo $tcEmbed ? '0px' : '72px'; ?> + var(--tc-notice, 0px));
 	left: 0;
 	right: 0;
 	bottom: 0;
@@ -65,21 +76,28 @@ html, body { background: #1a1a1a; overflow: hidden; }
 </style>
 </head>
 <body>
-<?php if (empty($_GET['embed'])) include 'lib/module/sys-php.php'; /* embed: карта внутри админ-панели, без шапки */ ?>
+<?php if (!$tcEmbed) include 'lib/module/sys-php.php'; /* embed: карта внутри админ-панели, без шапки */ ?>
 <div class="tc-map-wrap" id="tc-map">
-	<iframe title="Онлайн-карта TotemCraft" allowfullscreen></iframe>
+	<?php if ($tcOld): ?><iframe title="Онлайн-карта TotemCraft" allowfullscreen></iframe><?php endif; ?>
 	<div class="tc-map-note" role="status">
 		<div id="tc-map-text">Загружаем карту…</div>
 		<button type="button" id="tc-map-retry">Попробовать ещё раз</button>
 	</div>
 </div>
-<?php
-/* Места лежат в /var/lib/totemcraft-map/places.json, правят их в админ-панели. Оформление: lib/js/map-ui.js, map-icons.js и lib/css/map-ui.css */
-$tcRoot = __DIR__;
-require_once $tcRoot . '/lib/module/map-store.php';
-$tcPlaces = array_values(array_filter(tc_map_read('places.json'), fn($p) => empty($p['hide'])));
-$tcFlags = JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP;
-?>
+<?php if (!$tcOld): foreach ($tcPlaces as &$p) if (!empty($p['img'])) $p['pic'] = tc_media_url($p['img']); unset($p); ?>
+<link rel="stylesheet" href="<?php echo $tcV('css/map-nav.css'); ?>">
+<script data-cfasync="false">
+window.TC_MAP = { places: <?php echo json_encode($tcPlaces, $tcFlags); ?>, site: location.origin + location.pathname, admin: <?php echo tc_session() !== '' ? 'true' : 'false'; ?> };
+(function () {
+	var wrap = document.getElementById('tc-map'), wait = setTimeout(fail, 40000);
+	function fail() { clearTimeout(wait); wrap.className = 'tc-map-wrap is-failed'; document.getElementById('tc-map-text').textContent = 'Карта сейчас недоступна. Попробуйте через несколько минут.'; }
+	window.tcMapFail = fail; window.tcMapReady = function () { clearTimeout(wait); wrap.className = 'tc-map-wrap is-ready'; };
+	document.getElementById('tc-map-retry').addEventListener('click', function () { location.reload(); });
+})();
+</script>
+<?php foreach (['/livemap/overviewerConfig.js', $tcV('js/map-icons.js'), $tcV('js/map-nav.js'), $tcV('js/map-live.js')] as $tcJs): ?>
+<script src="<?php echo $tcJs; ?>" defer data-cfasync="false"></script>
+<?php endforeach; else: ?>
 <script data-cfasync="false">
 (function () {
 	'use strict';
@@ -87,7 +105,7 @@ $tcFlags = JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP;
 	var PLACES = <?php echo json_encode($tcPlaces, $tcFlags); ?>;
 	var JS = '/lib/js/map-ui.js?v=<?php echo (int) @filemtime($tcRoot . '/lib/js/map-ui.js'); ?>';
 	var ICONS = '/lib/js/map-icons.js?v=<?php echo (int) @filemtime($tcRoot . '/lib/js/map-icons.js'); ?>';
-	var LIVE = '<?php echo empty($_GET['embed']) ? '/lib/js/map-live.js?v=' . (int) @filemtime($tcRoot . '/lib/js/map-live.js') : ''; /* в админ-панели чат не нужен */ ?>';
+	var LIVE = '<?php echo !$tcEmbed ? '/lib/js/map-live.js?v=' . (int) @filemtime($tcRoot . '/lib/js/map-live.js') : ''; /* в админ-панели чат не нужен */ ?>';
 	var CSS = '/lib/css/map-ui.css?v=<?php echo (int) @filemtime($tcRoot . '/lib/css/map-ui.css'); ?>';
 	var wrap = document.getElementById('tc-map');
 	var frame = wrap.querySelector('iframe');
@@ -117,7 +135,7 @@ $tcFlags = JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP;
 		try { w = frame.contentWindow; d = w.document; } catch (e) { return fail(); }
 		if (!w.overviewer || !w.overviewer.map || !w.overviewerConfig) return fail();
 
-		w.TC_MAP = { embed: <?php echo empty($_GET['embed']) ? 'false' : 'true'; ?>, places: PLACES, site: location.origin + location.pathname, hash: location.hash, admin: <?php echo tc_session() !== '' ? 'true' : 'false'; ?> };
+		w.TC_MAP = { embed: <?php echo $tcEmbed ? 'true' : 'false'; ?>, places: PLACES, site: location.origin + location.pathname, hash: location.hash, admin: <?php echo tc_session() !== '' ? 'true' : 'false'; ?> };
 		d.documentElement.lang = 'ru';
 		var css = d.createElement('link');
 		css.rel = 'stylesheet';
@@ -163,5 +181,6 @@ $tcFlags = JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP;
 	load();
 })();
 </script>
+<?php endif; ?>
 </body>
 </html>

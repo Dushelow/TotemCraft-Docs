@@ -2,7 +2,7 @@
    Данные: /live. Не загрузилось или сервер молчит: карта работает как раньше, просто без этой кнопки. */
 (function () {
 	'use strict';
-	var SKINS = '/livemap/tc/skins/', FADE = 11000, KEEP = 60;
+	var SKINS = '/livemap/tc/skins/', FADE = 11000, KEEP = 60, ROOT = window.tcMapRoot || document.body; // новая карта: её окно, прежняя (?old=1): вся страница
 	var open = false, seen = 0, first = true, timer = 0;
 	function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
 	function svg(size, path) { return '<svg viewBox="0 0 24 24" width="' + size + '" height="' + size + '" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true">' + path + '</svg>'; }
@@ -16,11 +16,11 @@
 	close.type = 'button'; close.setAttribute('aria-label', 'Свернуть чат'); close.innerHTML = svg(22, '<path d="m6 6 12 12M18 6 6 18"/>');
 	head.appendChild(el('i', 'ch-dot')); head.appendChild(title); head.appendChild(close); log.tabIndex = 0; log.setAttribute('role', 'log'); log.setAttribute('aria-label', 'Общий чат игры');
 	[head, faces, log, el('div', 'ch-i', 'Только общий чат. То, что пишут рядом и в личку, здесь не видно.')].forEach(function (x) { panel.appendChild(x); });
-	[panel, fresh, call].forEach(function (x) { box.appendChild(x); }); box.hidden = true; document.body.appendChild(box);
-	L.DomEvent.disableClickPropagation(box); L.DomEvent.disableScrollPropagation(box);
+	[panel, fresh, call].forEach(function (x) { box.appendChild(x); }); box.hidden = true; ROOT.appendChild(box);
+	if (window.L) { L.DomEvent.disableClickPropagation(box); L.DomEvent.disableScrollPropagation(box); }
 
 	function toggle(yes) {
-		open = yes; box.classList.toggle('on', yes); document.body.classList.toggle('ch-open', yes); call.setAttribute('aria-expanded', yes); fresh.textContent = '';
+		open = yes; box.classList.toggle('on', yes); ROOT.classList.toggle('ch-open', yes); call.setAttribute('aria-expanded', yes); fresh.textContent = '';
 		if (yes) { log.scrollTop = log.scrollHeight; close.focus({ preventScroll: true }); } else call.focus({ preventScroll: true });
 		ask();
 	}

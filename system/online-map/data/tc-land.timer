@@ -1,0 +1,9 @@
+[Unit]
+Description=Monthly terrain for the online map, after restart (04:30) and records
+
+[Timer]
+OnCalendar=*-*-02 06:40:00 Europe/Moscow
+Persistent=true
+
+[Install]
+WantedBy=timers.target

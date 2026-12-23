@@ -11,6 +11,8 @@ ExecStart=/usr/bin/python3 /opt/tc-data/tc_days.py save
 # новости и итоги года считаются из снимков. Минус: их сбой не портит снимок, на сайте остаётся прежнее
 ExecStartPost=-/usr/bin/python3 /opt/tc-data/tc_news.py
 ExecStartPost=-/usr/bin/python3 /opt/tc-data/tc_year.py
+# ветки метро и порталы для маршрутов на карте
+ExecStartPost=-/usr/bin/python3 /opt/tc-data/tc_ways.py
 TimeoutStartSec=15min
 StateDirectory=tc-site
 StateDirectoryMode=0755

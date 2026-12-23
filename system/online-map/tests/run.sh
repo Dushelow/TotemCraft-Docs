@@ -38,7 +38,9 @@ ok "главная открывается" 200 'site.js?v=' "$B/"
 for u in $(grep -oE '(src|href)="/(lib|img)/(site|js/|css/(site|login))[^"?]*' "$T/r" | sed 's/^[a-z]*="//'); do ok "файл главной $u" 200 '' "$B$u"; done
 yes "картинки главной не тяжелее 700 КБ" '[ $(cat "$W"/img/site/* | wc -c) -lt 700000 ]'
 yes "значки одинаковы на карте и на сервере" 'php "$HERE/icons.php" "$T/src"'
-ok "карта открывается" 200 '"id":"spawn"' "$B/map"
+ok "карта открывается" 200 '"id":"spawn"' "$B/map"; yes "карта новая, без окна Overviewer" 'grep -q map-nav.js "$T/r" && ! grep -q "<iframe" "$T/r"'
+ok "карта в админ-панели прежняя" 200 'embed: true' "$B/map?embed=1"; yes "без новой карты и шапки" '! grep -q map-nav.js "$T/r"'
+ok "запасная карта" 200 'embed: false' "$B/map?old=1"; ok "места для игрового сервера" 200 '[{"id":"spawn","x":' "$B/map?list"
 ok "заявка с чужого сайта" 403 error -H 'Origin: https://evil.example' -H 'Content-Type: application/json' -d '{}' "$B/map-add"
 ok "заявка без названия" 400 error "${J[@]}" -d '{"nick":"Test_1","x":1,"z":1}' "$B/map-add"
 ok "заявка принята" 200 '"id"' "${J[@]}" -d '{"name":"Дом <b>","text":"Текст","nick":"Test_1","kind":"build","icon":"house",'$P'}' "$B/map-add"
@@ -75,7 +77,7 @@ yes "HTML в тексте обезврежен" '! grep -qF "<script>x" "$T/r"'
 SNAP=$(ls "$TC_MAP_DIR/history" | tail -1); cab "возврат из журнала" 200 '"name":"Спавн"' '{"do":"restore","id":"'${SNAP%.json}'"}'
 cab "возврат чужого файла" 400 error '{"do":"restore","id":"../auth"}'
 cab "скрыть место" 200 '"hide":true' '{"do":"save","id":"spawn","place":{"name":"Спавн","hide":true,'$P'}}'
-ok "скрытого места нет на карте" 200 TC_MAP "$B/map"; yes "скрытое место" '! grep -q "\"id\":\"spawn\"" "$T/r"'
+ok "скрытого места нет на карте" 200 TC_MAP "$B/map"; yes "скрытое место" '! grep -q "\"id\":\"spawn\"" "$T/r"'; ok "и в списке для сервера" 200 '' "$B/map?list"; yes "его тоже нет" '! grep -q spawn "$T/r"'
 cab "отказ без причины" 400 error '{"do":"reject","id":"'$ID'"}'
 cab "принять заявку" 200 '"status":"ok"' '{"do":"approve","id":"'$ID'"}'
 ok "игрок видит решение" 200 ok "$B/map-add?ids=$ID"
