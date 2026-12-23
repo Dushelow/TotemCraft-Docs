@@ -17,11 +17,14 @@ const TC_IMG = '~^(?:/img/site/[a-z0-9-]+\.webp|[0-9a-f]{20}\.webp)$~';
 function tc_feed(string $name, int $fresh, int $keep): array {
 	$dir = TC_MAP_DIR . '/cache'; $file = "$dir/$name"; $mark = "$file.try";
 	if (!is_dir($dir)) @mkdir($dir, 0750);
-	clearstatcache();
-	if (!is_file($mark) || time() - filemtime($mark) >= $fresh) {
+	/* Пустая отметка: ещё не спрашивали. Копии нет: после неудачи спрашиваем снова через полминуты, а не через весь срок */
+	$due = function () use ($file, $mark, $fresh) { clearstatcache(); return !@filesize($mark) || time() - filemtime($mark) >= (is_file($file) ? $fresh : min($fresh, 30)); };
+	$none = !is_file($file);
+	if ($none || $due()) {
 		$lock = @fopen($mark, 'c');
-		if ($lock && flock($lock, LOCK_EX | LOCK_NB)) {
-			touch($mark);
+		// копия есть: пока её обновляет другой посетитель, отдаём прежнюю. Копии нет: ждём его, это не дольше двух секунд
+		if ($lock && flock($lock, $none ? LOCK_EX : LOCK_EX | LOCK_NB) && $due()) {
+			fwrite($lock, '1'); fflush($lock); touch($mark);
 			$c = curl_init(TC_FEED . $name);
 			curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 1, CURLOPT_TIMEOUT => 2, CURLOPT_FAILONERROR => true,
 				CURLOPT_RESOLVE => ['totemcraft.net:443:127.0.0.1'], CURLOPT_SSL_VERIFYPEER => false, CURLOPT_SSL_VERIFYHOST => 0]);

@@ -148,6 +148,10 @@ echo '{"at":'$NOW',"months":[{"id":"2026-12","closed":false,"cards":[{"k":"hours
 echo '{"at":'$NOW',"top":{"hours":[["Bad_1",9],["Ann",7],["123",5]],"fish":[["123",4]]},"skins":{"Ann":["a.png",false],"123":["c.png",false]}}' > "$W/feed/ranks.json"; rm -f "$TC_MAP_DIR"/cache/top* "$TC_MAP_DIR"/cache/ranks*
 ok "страница рекордов" 200 '"Альфа"' "$B/records"; yes "скрытого ника нет нигде" '! grep -q "Bad_1" "$T/r"'; yes "следующий поднялся, на карточке трое" 'grep -qF "[[\"Ann\",7],[\"Zed\",5],[\"Kim\",4]]" "$T/r"'; yes "лишних скинов нет" '! grep -q "Far" "$T/r"'
 ok "место по нику" 200 '{"nick":"Ann","skin":["a.png",false],"top":{"hours":[1,7,"",0]}}' "$B/records?json&nick=aNN"; ok "ник из цифр" 200 '"hours":[2,5,"Ann",7]' "$B/records?json&nick=123"; ok "скрытого не найти" 200 '{"near":[]}' "$B/records?json&nick=Bad_1"; ok "похожие ники" 200 '"near":["Ann"]' "$B/records?json&nick=Anna"; ok "мусор вместо ника" 200 '{"near":[]}' "$B/records?json&nick=%3Cb%3E"; ok "список вместо ника" 200 '{"near":[]}' "$B/records?json&nick[]=x"
+rm -f "$TC_MAP_DIR"/cache/ranks*
+php -r '$d=getenv("TC_MAP_DIR")."/cache/";$l=fopen($d."ranks.json.try","c");flock($l,LOCK_EX);fwrite($l,"1");fflush($l);touch($argv[1]."/held");sleep(1);copy($argv[1]."/site/feed/ranks.json",$d."ranks.json");' "$T" & HOLD=$!; until [ -e "$T/held" ]; do sleep 0.05; done
+ok "первый файл скачивает другой посетитель: ждём его" 200 '"nick":"Ann"' "$B/records?json&nick=Ann"; wait $HOLD
+rm -f "$TC_MAP_DIR"/cache/ranks.json; echo 1 > "$TC_MAP_DIR/cache/ranks.json.try"; touch -d '-40 sec' "$TC_MAP_DIR/cache/ranks.json.try"; ok "после неудачи пробуем скоро, а не через час" 200 '"nick":"Ann"' "$B/records?json&nick=Ann"
 echo 'мусор' > "$W/feed/top.json"; rm -f "$TC_MAP_DIR"/cache/top*; ok "вместо рекордов мусор" 200 'id="tc-top-d">null<' "$B/records"
 # новости: данные есть, скрытый ник не показан, данных нет - остаётся место дня
 echo '{"at":'$NOW',"day":"2026-12-22","lead":{"k":"new","h":"Новичок дня","n":"Bad_1","x":"скрытая новость"},"rows":[{"k":"rare","n":"Ann","h":"Редкое","x":"получает «Дело» <b>"}]}' > "$W/feed/news.json"; rm -f "$TC_MAP_DIR"/cache/news*
