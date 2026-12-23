@@ -8,7 +8,7 @@ const TC_KINDS = [ // рекорды: название, единица на 1, 2
 	'hours' => ['Время в игре', 'час', 'часа', 'часов'], 'mined' => ['Добыча', 'блок', 'блока', 'блоков'], 'fly' => ['Полёты', 'км', 'км', 'км'],
 	'fish' => ['Рыбалка', 'рыба', 'рыбы', 'рыб'], 'mobs' => ['Охота', 'моб', 'моба', 'мобов'], 'deaths' => ['Смерти', 'раз', 'раза', 'раз']];
 const TC_TOTAL = ['hours' => 'часов наиграно', 'mined' => 'блоков добыто', 'km' => 'километров пройдено', 'mobs' => 'мобов убито'];
-const TC_ONCE = ['hero', 'online', 'records', 'builds'];
+const TC_ONCE = ['hero', 'online', 'records', 'builds', 'news'];
 const TC_IMG = '~^(?:/img/site/[a-z0-9-]+\.webp|[0-9a-f]{20}\.webp)$~';
 
 /* Файл с игрового сервера: спрашиваем не чаще раза в $fresh секунд и по одному, остальным отдаём прежний, пока он не старше $keep */
@@ -47,12 +47,12 @@ function tc_site_clean($in): array {
 	foreach (array_slice(is_array($in['blocks'] ?? null) ? array_values($in['blocks']) : [], 0, 40) as $b) {
 		if (!is_array($b)) continue;
 		$type = is_string($b['type'] ?? null) ? $b['type'] : ''; $id = is_string($b['id'] ?? null) ? $b['id'] : '';
-		if (!in_array($type, ['hero', 'online', 'title', 'text', 'records', 'builds'], true) || !preg_match('/^[a-z0-9]{1,16}$/', $id) || isset($seen["#$id"])) continue;
+		if (!in_array($type, ['hero', 'online', 'title', 'text', 'records', 'builds', 'news'], true) || !preg_match('/^[a-z0-9]{1,16}$/', $id) || isset($seen["#$id"])) continue;
 		if (in_array($type, TC_ONCE, true)) { if (isset($seen[$type])) continue; $seen[$type] = 1; }
 		$seen["#$id"] = 1;
 		$n = ['id' => $id, 'type' => $type, 'show' => !empty($b['show'])];
 		if ($type === 'hero') $n = ['show' => true] + $n + ['h' => tc_lines($b['h'] ?? '', 80), 't' => tc_lines($b['t'] ?? '', 1200), 'ip' => preg_match('/^[a-z0-9.:-]{3,60}$/i', (string) ($b['ip'] ?? '')) ? $b['ip'] : 'play.totemcraft.net'];
-		elseif ($type !== 'online') $n['h'] = tc_text($b['h'] ?? '', 90);
+		elseif ($type !== 'online' && $type !== 'news') $n['h'] = tc_text($b['h'] ?? '', 90);
 		if ($type === 'title') $n['t'] = tc_text($b['t'] ?? '', 200);
 		if ($type === 'text') { $n['t'] = tc_lines($b['t'] ?? '', 6000); $n['img'] = is_string($b['img'] ?? null) && preg_match(TC_IMG, $b['img']) ? $b['img'] : ''; }
 		$words = fn($v) => array_values(array_unique(array_filter(is_array($v) ? $v : [], 'is_string')));
@@ -66,6 +66,8 @@ function tc_site_clean($in): array {
 	/* Первый экран и строка «Сейчас играют» всегда есть и стоят сверху */
 	if (!isset($seen['hero'])) array_unshift($out, tc_site_default()['blocks'][0]);
 	if (!isset($seen['online'])) $out[] = ['id' => 'online', 'type' => 'online', 'show' => false];
+	/* Блок новостей появился позже: в сохранённых раньше страницах его ещё нет. Спрятать можно, потерять нельзя */
+	if (!isset($seen['news'])) $out[] = ['id' => 'news', 'type' => 'news', 'show' => true];
 	$at = fn($b) => ['hero' => 0, 'online' => 1][$b['type']] ?? 2;
 	usort($out, fn($a, $b) => $at($a) <=> $at($b)); // порядок остальных usort не меняет
 	return ['blocks' => $out];
@@ -93,7 +95,7 @@ function tc_site_save(array $doc, int $rev): int {
 }
 /* Чем новая версия отличается от прошлой, одной строкой для истории */
 function tc_site_diff(array $a, array $b): string {
-	$name = fn($x) => ['hero' => 'Первый экран', 'online' => 'Сейчас играют'][$x['type']] ?? ($x['h'] !== '' ? $x['h'] : 'Без заголовка');
+	$name = fn($x) => ['hero' => 'Первый экран', 'online' => 'Сейчас играют', 'news' => 'Новости сервера'][$x['type']] ?? ($x['h'] !== '' ? $x['h'] : 'Без заголовка');
 	$A = array_column($a['blocks'], null, 'id'); $B = array_column($b['blocks'], null, 'id'); $out = [];
 	foreach ($B as $id => $x) {
 		if (!isset($A[$id])) $out[] = 'добавлен «' . $name($x) . '»';

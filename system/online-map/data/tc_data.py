@@ -148,10 +148,10 @@ class Skins:
             self.failed[texture] = time.time() + 600
             return None
 
-    def of(self, uid, nick):
-        """[файл, тонкие руки]"""
+    def of(self, uid, nick, fetch=True):
+        """[файл, тонкие руки]. fetch=False: нет картинки на диске, значит стандартный скин, в сеть не ходим"""
         own = self._own(uid, nick)
-        name = own and self._file(own[0])
+        name = own and (fetch or os.path.exists(pub("skins", own[0][:32] + ".png"))) and self._file(own[0])
         if name:
             return [name, own[1]]
         x = int(re.sub(r"[^0-9a-f]", "", uid.lower()).rjust(32, "0"), 16)

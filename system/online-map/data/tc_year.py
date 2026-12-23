@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Итоги года для страницы /year. Считается без людей и ИИ, каждый год одинаково.
+
+  tc_year.py            закрыть год, если он кончился, и обновить файлы для сайта     таймер tc-days, после снимка
+  tc_year.py preview    посчитать текущий год по последнему снимку в year-preview.json (на сайт не попадает)
+
+Год идёт от дня рождения сервера до следующего (28 декабря). Первый год это вся статистика, каждый следующий: разница двух снимков.
+Закрытый год лежит в /var/lib/tc-site/years/ГОД.json и больше не меняется: через год другие люди и другие рекорды, а эта страница останется.
+Для сайта он каждый день выкладывается заново в pub: свежие ники и скины, без забаненных и скрытых.
+Титул получают игравшие от трёх часов. Сначала место: десятка сильнейших там, где участников не меньше FIELD. Остальным стиль игры: что человек за час делает чаще других.
+"""
+import collections
+import glob
+import datetime
+import json
+import os
+import sys
+import time
+
+import tc_data as T
+import tc_days as D
+import tc_news as N
+
+OPENED = "2025-12-28"
+PLACE, FIELD, FLOOR = 10, 20, .5   # до какого места титул; сколько нужно участников; стиль: не меньше, чем у среднего участника
+ENOUGH = 3 * 72000                 # тиков: кто играл меньше трёх часов, в титулах не соревнуется и чужие проценты не раздувает
+LEAST = 600                        # тиков: меньше полминуты в игре, показывать нечего
+SKINS = 60                         # секунд на скачивание новых скинов за один запуск: их тысячи, не успели сегодня, продолжим завтра
+SLACK = 3                          # снимка ровно за 28.12 нет: берём соседний, не дальше стольких дней
+# показатель, титул, что посчитано, делитель
+TITLES = [
+    ("bell_ring", "Звонарь", "ударов в колокол", 1), ("pig_one_cm", "Свинопас", "км верхом на свинье", 1e5), ("sleep_in_bed", "Соня", "ночей в кровати", 1),
+    ("eat_cake_slice", "Сладкоежка", "кусков торта", 1), ("tune_noteblock", "Настройщик", "настроек нотного блока", 1), ("boat_one_cm", "Адмирал", "км на лодке", 1e5),
+    ("horse_one_cm", "Кавалерист", "км на лошади", 1e5), ("time_since_death", "Неубиваемый", "часов игры без смерти", 72000), ("damage_blocked_by_shield", "Стена", "сердец урона на щите", 20),
+    ("+totem", "Девять жизней", "потраченных тотемов", 1), ("happy_ghast_one_cm", "Воздухоплаватель", "км на счастливом гасте", 1e5), ("strider_one_cm", "Лавоход", "км на страйдере по лаве", 1e5),
+    ("minecart_one_cm", "Машинист", "км в вагонетке", 1e5), ("traded_with_villager", "Торгаш", "сделок с жителями", 1), ("animals_bred", "Фермер", "животных разведено", 1),
+    ("jump", "Кузнечик", "прыжков", 1), ("sneak_time", "Тень", "часов на корточках", 72000), ("drop", "Растеряша", "выброшенных вещей", 1), ("open_barrel", "Бочкарь", "открытых бочек", 1),
+    ("nautilus_one_cm", "Капитан Немо", "км на наутилусе", 1e5), ("target_hit", "Снайпер", "попаданий в мишень", 1), ("raid_win", "Защитник деревни", "набегов отбито", 1),
+    ("+diamond", "Алмазный глаз", "алмазной руды добыто", 1), ("+debris", "Незеритовый", "древних обломков добыто", 1), ("+adv", "Первооткрыватель", "достижений получено", 1), ("+rocket", "Пиротехник", "ракет запущено", 1),
+    ("play_record", "Диджей", "пластинок поставлено", 1), ("interact_with_campfire", "Кочегар", "подходов к костру", 1), ("interact_with_brewingstand", "Зельевар", "подходов к варочной стойке", 1),
+    ("pot_flower", "Цветочник", "цветов посажено в горшки", 1), ("swim_one_cm", "Пловец", "км вплавь", 1e5), ("fall_one_cm", "Парашютист", "км в свободном падении", 1e5), ("climb_one_cm", "Верхолаз", "км по лестницам", 1e5),
+    ("open_chest", "Кладовщик", "сундуков открыто", 1), ("enchant_item", "Чародей", "вещей зачаровано", 1), ("leave_game", "Я на минутку", "выходов из игры", 1), ("damage_taken", "Боксёрская груша", "сердец урона получено", 20),
+    ("walk_one_cm", "Ходок", "км пешком", 1e5), ("mob_kills", "Охотник", "мобов убито", 1), ("+mined", "Шахтёр", "блоков добыто", 1), ("fish_caught", "Рыбак", "рыб поймано", 1), ("aviate_one_cm", "Лётчик", "км на элитрах", 1e5),
+    ("deaths", "Мастер возрождения", "смертей", 1), ("play_time", "Старожил", "часов в игре", 72000), ("interact_with_smoker", "Шашлычник", "подходов к коптильне", 1), ("interact_with_anvil", "Кузнец", "подходов к наковальне", 1),
+    ("interact_with_stonecutter", "Камнерез", "подходов к камнерезу", 1), ("talked_to_villager", "Душа компании", "разговоров с жителями", 1), ("trigger_trapped_chest", "Любопытный", "открытых сундуков-ловушек", 1), ("interact_with_loom", "Ткач", "подходов к ткацкому станку", 1)]
+NO_STYLE = ("play_time", "time_since_death", "leave_game")
+
+
+def minus(after, before):
+    """Статистика за период: по каждому числу разница, не меньше нуля"""
+    out = {}
+    for group, vals in after.items():
+        old = before.get(group) or {}
+        if isinstance(vals, dict):
+            d = {k: v - old.get(k, 0) for k, v in vals.items() if isinstance(v, (int, float)) and v > old.get(k, 0)}
+            if d:
+                out[group] = d
+    now, was = (x.get("minecraft:custom") or {} for x in (after, before))
+    alive, play = now.get("minecraft:time_since_death", 0), now.get("minecraft:play_time", 0) - was.get("minecraft:play_time", 0)
+    if alive and play > 0:                 # «без смерти» это не счётчик, а время с последней: внутри года оно не длиннее самой игры
+        out.setdefault("minecraft:custom", {})["minecraft:time_since_death"] = min(alive, play)
+    return out
+
+
+def value(s, key, adv):
+    if key[0] != "+":
+        return D.custom(s, key)
+    mined, used = s.get("minecraft:mined") or {}, s.get("minecraft:used") or {}
+    return {"+totem": lambda: used.get("minecraft:totem_of_undying", 0), "+rocket": lambda: used.get("minecraft:firework_rocket", 0), "+adv": lambda: adv, "+mined": lambda: sum(mined.values()),
+            "+diamond": lambda: mined.get("minecraft:diamond_ore", 0) + mined.get("minecraft:deepslate_diamond_ore", 0), "+debris": lambda: mined.get("minecraft:ancient_debris", 0)}[key]()
+
+
+def best(d, names):
+    """Самое частое: [название, сколько]. Неизвестное новой версии игры пропускаем"""
+    for k, v in sorted((d or {}).items(), key=lambda x: (-x[1], x[0])):
+        if names.get(k[10:]):
+            return [names[k[10:]], v]
+    return None
+
+
+def count(start, end, stats, got, seen, nick, names):
+    """Весь год одним словарём. stats: {uid: статистика за год}, got: [(дата, время, достижение, uid)], seen: {uid: первый день}"""
+    adv, year = names.get("adv") or {}, [g for g in got if start <= g[0] < end and g[2] in (names.get("adv") or {})]
+    holders, mine = collections.Counter(g[2] for g in got if g[0] < end), collections.defaultdict(list)
+    for g in year:
+        mine[g[3]].append(g)
+    stats = {u: s for u, s in stats.items() if D.custom(s, "play_time") >= LEAST}
+    shown = sorted(u for u in stats if nick(u))
+    val = {u: [value(stats[u], t[0], len(mine[u])) for t in TITLES] for u in shown}
+    strong = [u for u in shown if D.custom(stats[u], "play_time") >= ENOUGH]
+    order = [sorted((u for u in strong if val[u][i] > 0), key=lambda u: (-val[u][i], u)) for i in range(len(TITLES))]
+    title = {}
+    for i, row in enumerate(order):
+        if len(row) < FIELD:
+            continue
+        gap = val[row[0]][i] / max(1, val[row[1]][i])
+        for p, u in enumerate(row[:PLACE], 1):         # несколько мест: лучшее, а из первых то, где отрыв больше
+            rank = (p, -gap if p == 1 else -len(row), i)
+            if u not in title or rank < title[u]:
+                title[u] = rank
+    title, style = {u: [r[2], r[0], 0] for u, r in title.items()}, {}
+    for i, row in enumerate(order):
+        if TITLES[i][0] in NO_STYLE or len(row) < FIELD:
+            continue
+        low = val[row[len(row) - 1 - int(len(row) * FLOOR)]][i]
+        for p, u in enumerate(sorted((u for u in row if val[u][i] >= low), key=lambda u: (-val[u][i] / D.custom(stats[u], "play_time"), u))):
+            style[u] = min(style.get(u, (9e9, 0)), (p, i))
+    for u, (p, i) in style.items():
+        title.setdefault(u, [i, 0, int((1 - (p + 1) / len(strong)) * 100)])
+
+    def nice(v, unit):
+        v = v / unit
+        return round(v, 1) if unit > 1 and v < 100 else int(v)
+    people, place = {}, {u: p for p, u in enumerate(order[[t[0] for t in TITLES].index("play_time")], 1)}
+    for u in shown:
+        s, t = stats[u], title.get(u)
+        rare = min(mine[u], key=lambda g: (holders[g[2]], g), default=None)
+        people[u] = {k: v for k, v in dict(
+            f=min(seen.get(u, end), end), m=D.custom(s, "play_time") // 1200, r=place.get(u), km=round(D.METER["km"](s)), fl=round(D.METER["fly"](s)), b=int(D.METER["mined"](s)), bt=best(s.get("minecraft:mined"), names["things"]),
+            d=D.custom(s, "deaths"), db=best(s.get("minecraft:killed_by"), names["mobs"]), k=D.custom(s, "mob_kills"), kt=best(s.get("minecraft:killed"), names["mobs"]), a=len(mine[u]),
+            ar=[adv[rare[2]][0], holders[rare[2]]] if rare else None, t=t and t + [nice(val[u][t[0]], TITLES[t[0]][3])]).items() if v}
+    whole = {k: int(sum(f(s) for s in stats.values())) for k, f in D.METER.items() if k in ("hours", "mined", "km", "mobs", "deaths")}
+    whole.update(people=len(stats), cake=sum(D.custom(s, "eat_cake_slice") for s in stats.values()), slept=sum(D.custom(s, "sleep_in_bed") for s in stats.values()), bell=sum(D.custom(s, "bell_ring") for s in stats.values()))
+    return {"from": start, "to": end, "at": int(time.time()), "titles": [[t[1], t[2]] for t in TITLES], "total": whole, "people": people}
+
+
+def seen_first():
+    """Первый день игрока: самая ранняя отметка в его достижениях, вместе с рецептами. Их игра пишет с первого входа"""
+    out = {}
+    for file in glob.glob(T.path(T.CONF["world"], "players/advancements/*.json")):
+        d = T.read_json(file)
+        days = [x[:10] for v in (d if isinstance(d, dict) else {}).values() if isinstance(v, dict) and isinstance(v.get("criteria"), dict) for x in v["criteria"].values() if isinstance(x, str) and D.DAY.fullmatch(x[:10])]
+        if days:
+            out[os.path.basename(file)[:-5]] = min(days)
+    return out
+
+
+def period(start, end, first):
+    """Статистика игроков за год или None, если не хватает снимка"""
+    b = D.near(end, back=SLACK, ahead=SLACK)
+    a = None if first else D.near(start, back=SLACK, ahead=SLACK)
+    if not b or not (a or first):
+        print(f"{start} - {end}: нет снимка, год не посчитан", flush=True)
+        return None
+    old, new = {} if first else D.load(a)["stats"], D.load(b)["stats"]
+    return {u: minus(s, old.get(u, {})) for u, s in new.items()}
+
+
+def shelf(name=""):
+    return os.path.join(T.CONF["out"], "years", name)
+
+
+def close(today):
+    """Закрыть все законченные годы, которых ещё нет. Один раз и навсегда"""
+    os.makedirs(shelf(), mode=0o750, exist_ok=True)
+    y = int(OPENED[:4])
+    while f"{y + 1}{OPENED[4:]}" <= today:
+        start, end, name = f"{y}{OPENED[4:]}", f"{y + 1}{OPENED[4:]}", f"{y + 1}.json"
+        y += 1
+        if os.path.exists(shelf(name)):
+            continue
+        # ровно за этот день снимка нет (сервер лежал): ждём соседний ещё три дня, потом берём ближайший
+        if end not in D.days() and today < N.shift(end, SLACK):
+            continue
+        stats = period(start, end, start == OPENED)
+        if stats:
+            got = N.achievements()
+            data = count(start, end, stats, got, seen_first(), N.nicks(T.Bans().set()), names())
+            if data["people"]:
+                T.write(shelf(name), data)
+                print(name, "закрыт, игроков", len(data["people"]))
+
+
+def names():
+    d = T.read_json(os.path.join(T.HERE, "names.json")) or {}
+    return {k: d.get(k) or {} for k in ("adv", "mobs", "things")}
+
+
+def dress(data, nick, skins):
+    """Для сайта: вместо uid сегодняшние ники и скины, без забаненных и скрытых. Два uid с одним ником: остаётся тот, кто играл больше"""
+    people, used, stop = {}, set(), time.time() + SKINS
+    for u, p in sorted(data["people"].items(), key=lambda x: (-x[1].get("m", 0), x[0])):
+        n = nick(u)
+        if n and n.lower() not in used:
+            used.add(n.lower())
+            people[n] = dict(p, s=skins.of(u, n, fetch=time.time() < stop))
+    return dict(data, people=people)
+
+
+def publish():
+    nick, skins, years = N.nicks(T.Bans().set()), T.Skins(), []
+    for file in sorted(glob.glob(shelf("20*.json"))):
+        d, y = T.read_json(file), os.path.basename(file)[:4]
+        if isinstance(d, dict) and d.get("people"):
+            T.write(T.pub(f"year-{y}.json"), dict(dress(d, nick, skins), year=int(y), at=int(time.time())))
+            years.append(int(y))
+        else:
+            print(file, "не читается, на сайте остаётся прежний")
+    if years:
+        T.write(T.pub("years.json"), {"at": int(time.time()), "years": years})
+
+
+def main(what=""):
+    today = datetime.datetime.now(T.MSK).date().isoformat()
+    if what == "preview":
+        last, start = D.days()[-1], max(f"{y}{OPENED[4:]}" for y in range(int(OPENED[:4]), int(today[:4]) + 1) if f"{y}{OPENED[4:]}" <= today)
+        d = count(start, N.shift(today, 1), period(start, last, start == OPENED), N.achievements(), seen_first(), N.nicks(T.Bans().set()), names())
+        T.write(os.path.join(T.CONF["out"], "year-preview.json"), dict(dress(d, N.nicks(T.Bans().set()), T.Skins()), year=int(start[:4]) + 1))
+        return print("игроков", len(d["people"]), d["total"])
+    close(today)
+    publish()
+
+
+if __name__ == "__main__":
+    T.CONF.update(T.read_json(os.environ.get("TC_CONF", "/etc/tc-site.json")) or {})
+    main(*sys.argv[1:2])

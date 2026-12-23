@@ -7,6 +7,7 @@
 .landing-tx2-heading p a { color: #fff; }
 .tc-wide .splitter-txt-wrapper { width: 100%; max-width: none; }
 
+/* Стиль .nw: news.css */
 .rc, .bl { position: relative; padding: 44px 0 10px; color: #000; font: 15px/24px Roboto-Regular, Arial, sans-serif; }
 .bl { padding-bottom: 50px; }
 .rc h2, .bl h2 { position: relative; margin: 0; padding-left: 14px; font: 24px/40px Roboto-Bold, Arial, sans-serif; }

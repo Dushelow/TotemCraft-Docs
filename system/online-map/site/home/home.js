@@ -78,10 +78,13 @@
 		});
 	}
 
+	/* ---------- Новости ---------- */
+	function news(box) { var d = box.querySelector('.nw-d'); if (d && window.tcNews) { d = JSON.parse(d.textContent); if (!window.tcNews(box, d, { places: d.places, skin: function (f) { return TC + 'skins/' + f; } })) box.remove(); } }
+
 	/* Предпросмотр (home-preview.js) зовёт это снова после каждой правки */
 	window.tcHome = function () {
 		if (podium) podium.stop(); podium = null; watch.forEach(function (o) { o.disconnect(); }); watch = [];
-		all('.rc').forEach(records); all('.bl').forEach(builds);
+		all('.rc').forEach(records); all('.bl').forEach(builds); all('.nw').forEach(news);
 	};
 	window.tcOnline = function () { if (last) online(last); ask(); };
 	window.tcHome(); window.tcOnline();
