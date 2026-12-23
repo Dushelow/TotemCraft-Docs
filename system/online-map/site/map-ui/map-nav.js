@@ -166,19 +166,33 @@ function mapPage(root) {
       var s = map.screen(n.p), near = kept.filter(function (k) { return Math.abs(k.s[0] - s[0]) < 70 && Math.abs(k.s[1] - s[1]) < 58; })[0]; if (near) { near.n.more++; n.host = near.n; n.e.style.display = 'none'; } else kept.push({ n: n, s: s });
     });
     if (kind && kind !== 'my') mine.forEach(function (n) { n.e.style.display = 'none'; });
-    var FP = Object.keys(folk).map(function (k) { return folk[k]; }).sort(function (a, b) { return RANK[a.w.rel] - RANK[b.w.rel]; }), stay = [], left = [], whos = view === 'route' && way ? [way.a, way.b].map(function (o) { return o && o.who; }) : []; FP.forEach(function (n) { n.more = 0; n.host = null; if (whos.indexOf(n.w.nick) >= 0) { n.e.style.display = 'none'; return; } var s = map.screen(n.p); if (!n.w.on) { pair(n, null); left.push({ n: n, s: s }); return; } var near = stay.filter(function (k) { return Math.abs(k.s[0] - s[0]) < 34 && Math.abs(k.s[1] - s[1]) < 40; })[0]; if (near) (near.with = near.with || []).push({ n: n, s: s }); else stay.push({ n: n, s: s }); });
-    /* Двое рядом: лица внахлёст, ники друг под другом. Больше двух: число, а вблизи видно каждого */
-    stay.slice().forEach(function (k) { var L = k.with || []; if (L.length > 1 && map.z >= 9.5) { stay = stay.concat(L); L = []; } L.forEach(function (g) { g.n.host = k.n; g.n.e.style.display = 'none'; }); if (L.length > 1) k.n.more = L.length; pair(k.n, L.length === 1 ? L[0].n : null); });
+    var FP = Object.keys(folk).map(function (k) { return folk[k]; }).sort(function (a, b) { return RANK[a.w.rel] - RANK[b.w.rel]; }), stay = [], left = [], whos = view === 'route' && way ? [way.a, way.b].map(function (o) { return o && o.who; }) : []; FP.forEach(function (n) { n.more = 0; n.host = null; if (whos.indexOf(n.w.nick) >= 0) { n.e.style.display = 'none'; return; } var s = map.screen(n.p); if (!n.w.on) { stack(n, []); left.push({ n: n, s: s }); return; } var near = map.z < APART && stay.filter(function (k) { return Math.abs(k.s[0] - s[0]) < 34 && Math.abs(k.s[1] - s[1]) < 40; })[0]; if (near) (near.with = near.with || []).push({ n: n, s: s }); else stay.push({ n: n, s: s }); });
+    /* Издалека стоящие рядом складываются в одну метку. Ники видны всегда, лица до четырёх, дальше одно лицо и число */
+    stay.forEach(function (k) { var L = (k.with || []).map(function (g) { g.n.host = k.n; g.n.e.style.display = 'none'; return g.n; }); if (L.length >= FACES) k.n.more = L.length; stack(k.n, L); });
+    row = map.z < APART ? [] : stay.slice(); fanOut();
     /* «Вы вышли здесь» не прячет тех, кто сейчас в игре: лежит под ними, а если стоят вплотную, отступает вбок */
     left.forEach(function (k) { k.n.e.classList.toggle('by', stay.some(function (f) { return Math.abs(f.s[0] - k.s[0]) < 40 && Math.abs(f.s[1] - k.s[1]) < 44; })); }); stay = stay.concat(left);
     kept.forEach(function (k) { k.n.e.classList.toggle('mu', stay.some(function (f) { return Math.abs(f.s[0] - k.s[0]) < 70 && f.s[1] - k.s[1] > -26 && f.s[1] - k.s[1] < 44; })); }); kept = kept.concat(stay);
     kept.forEach(function (k) { var e = k.n.e.querySelector('.ic-m'); if (!e && k.n.more) e = k.n.e.appendChild(el('span', { className: 'ic-m' })); if (e) { e.hidden = !k.n.more; e.textContent = '+' + k.n.more; } });
   }
-  function pair(n, m) {
-    var was = n.e.querySelector('.pp-2'), row = n.e.querySelector('.pp-b'), key = m ? m.w.nick + m.e.className : ''; n.two = m; n.e.classList.toggle('duo', !!m); if (!m) { if (was) was.remove(); row.textContent = ''; return; }
-    if (!was || was.dataset.k !== key) { if (was) was.remove(); was = m.e.querySelector('.hd:not(.pp-2)').cloneNode(true); was.classList.add('pp-2'); was.classList.toggle('hell', m.w.where === 'nether'); was.dataset.k = key; was.style.setProperty('--c', getComputedStyle(m.e).getPropertyValue('--c')); n.e.insertBefore(was, n.e.firstChild); }
-    var t = m.e.querySelector('.pp-a').textContent; if (row.textContent !== t) row.textContent = t;
+  /* n: чья метка, L: кто ещё в ней */
+  function stack(n, L) {
+    var key = L.map(function (m) { return m.w.nick + m.e.className + m.w.where; }).join(); if (n.key === key) return; n.key = key; n.set = L; n.e.style.setProperty('--dx', '0px');
+    n.e.querySelectorAll('.pp-2, .pp-b').forEach(function (e) { e.remove(); }); n.e.classList.toggle('duo', L.length > 0); n.e.classList.toggle('many', L.length > 9); var names = n.e.querySelector('.ic-n'), few = L.length < FACES; n.e.style.setProperty('--n', few ? L.length : 0);
+    L.forEach(function (m, i) {
+      names.appendChild(el('span', { className: 'pp-b', 'data-i': String(i) }, m.e.querySelector('.pp-a').textContent)); if (!few) return;
+      var f = m.e.querySelector('.hd:not(.pp-2)').cloneNode(true); f.classList.add('pp-2'); f.classList.toggle('hell', m.w.where === 'nether'); f.dataset.i = i; f.style.setProperty('--i', i + 1); f.style.setProperty('--c', getComputedStyle(m.e).getPropertyValue('--c')); n.e.insertBefore(f, n.e.firstChild);
+    });
   }
+  /* Вблизи каждый сам по себе. Стоят вплотную: метки раздвигаются в ряд, чтобы лица и ники не закрывали друг друга. Чем ближе карта, тем меньше сдвиг */
+  function fanOut() {
+    var rest = row.sort(function (a, b) { return a.s[0] - b.s[0] || (a.n.w.nick < b.n.w.nick ? -1 : 1); }); rest.forEach(function (k) { k.w = k.w || k.n.e.offsetWidth || 60; k.x = k.s[0]; });
+    for (var again = 0; again < 12; again++) { var ok = true; for (var i = 0; i < rest.length; i++) for (var j = i + 1; j < rest.length; j++) {
+      var a = rest[i], b = rest[j], need = (a.w + b.w) / 2 + 6, d = b.x - a.x; if (Math.abs(a.s[1] - b.s[1]) > 58 || Math.abs(d) > need - .5) continue; var m = (need - d) / 2; a.x -= m; b.x += m; ok = false;
+    } if (ok) break; }
+    rest.forEach(function (k) { k.n.e.style.setProperty('--dx', Math.round(k.x - k.s[0]) + 'px'); });
+  }
+  var row = [], APART = 7.5, FACES = 4; // ближе этого масштаба игроки не складываются; столько лиц ещё влезает к первому, с пятого человека лицо одно
   var folk = {}, RANK = { me: 0, clan: 1, ally: 2, near: 3, all: 3 }, follow = false, live = null; // люди на карте, раздел «Где я»
   var held = false, map = new TMap(mb, { z: 3.4, tiles: CFG.tiles, ext: CFG.ext, after: function () { crowd(); later(); }, dbl: true, moved: function () { free(); }, now: function (p, by) {
     /* Метка встаёт сразу, не дожидаясь, будет ли второе нажатие. Было двойное: возвращаем как было и приближаем */
@@ -527,7 +541,7 @@ function mapPage(root) {
   function tick() {
     var L = Who.seen().filter(function (w) { return w.where !== 'end' && !outside(person(w)); }), now = performance.now();
     L.forEach(function (w) {
-      var p = at(person(w)), n = folk[w.nick]; if (!n) { n = folk[w.nick] = map.pin(p, '', 'ic pp ' + w.rel + (w.on ? '' : ' off'), function (v) { if (n.two && v.target.closest('.pp-2, .pp-b')) { choose(person(n.two.w), 'pin'); return; } if (n.more) { fit(Object.keys(folk).map(function (k) { return folk[k]; }).filter(function (f) { return f.host === n; }).concat([n]).map(function (f) { return f.p; }), 9.6); return; } choose(person(n.w), 'pin'); }); var hd = Who.head(w.nick, 28), gate2 = ico('portal', 16); gate2.className = 'pp-h'; hd.appendChild(gate2); n.e.appendChild(hd); n.e.appendChild(el('span', { className: 'ic-n' }, [el('span', { className: 'pp-a' }), el('span', { className: 'pp-b' })])); n.a = p; }
+      var p = at(person(w)), n = folk[w.nick]; if (!n) { n = folk[w.nick] = map.pin(p, '', 'ic pp ' + w.rel + (w.on ? '' : ' off'), function (v) { var one = v.target.closest('[data-i]'); if (one && n.set[one.dataset.i]) { choose(person(n.set[one.dataset.i].w), 'pin'); return; } if (n.more && !v.target.closest('.ic-n')) { fit(Object.keys(folk).map(function (k) { return folk[k]; }).filter(function (f) { return f.host === n; }).concat([n]).map(function (f) { return f.p; }), 9.6); return; } choose(person(n.w), 'pin'); }); var hd = Who.head(w.nick, 28), gate2 = ico('portal', 16); gate2.className = 'pp-h'; hd.appendChild(gate2); n.e.appendChild(hd); n.e.appendChild(el('span', { className: 'ic-n' }, [el('span', { className: 'pp-a' }), el('span', { className: 'pp-b' })])); n.a = p; }
       else n.a = n.p; n.w = w; n.b = p; n.t = now; n.e.classList.toggle('off', !w.on); n.e.style.opacity = w.old ? Math.max(.12, w.fade) : ''; n.e.querySelector('.pp-a').textContent = (w.rel === 'me' ? w.on ? 'Вы' : 'Вы вышли здесь' : w.nick) ; n.e.classList.toggle('hell', w.where === 'nether'); n.e.title = w.where === 'nether' ? w.nick + ' в Незере, показано место над ним' : '';
     });
     Object.keys(folk).forEach(function (k) { if (!L.some(function (w) { return w.nick === k; })) { map.drop(folk[k]); delete folk[k]; } });
@@ -535,7 +549,7 @@ function mapPage(root) {
     if (!slide) slide = requestAnimationFrame(walk); map.draw();
   }
   function walk(t) {
-    slide = 0; var more = false; Object.keys(folk).forEach(function (k) { var n = folk[k], u = calm.matches ? 1 : Math.max(0, Math.min(1, (t - n.t) / 2000)); n.p = [n.a[0] + (n.b[0] - n.a[0]) * u, n.a[1] + (n.b[1] - n.a[1]) * u]; if (u < 1) more = true; map.put(n); if (follow && n.w.rel === 'me') { map.c = aim(n.p, map.z, opened).slice(); map.draw(); } }); if (more) slide = requestAnimationFrame(walk);
+    slide = 0; var more = false; Object.keys(folk).forEach(function (k) { var n = folk[k], u = calm.matches ? 1 : Math.max(0, Math.min(1, (t - n.t) / 2000)); n.p = [n.a[0] + (n.b[0] - n.a[0]) * u, n.a[1] + (n.b[1] - n.a[1]) * u]; if (u < 1) more = true; map.put(n); if (follow && n.w.rel === 'me') { map.c = aim(n.p, map.z, opened).slice(); map.draw(); } }); if (row.length > 1) { row.forEach(function (k) { k.s = map.screen(k.n.p); }); fanOut(); } if (more) slide = requestAnimationFrame(walk);
   }
   function locate() {
     if (!Who.me()) { Who.login({ done: locate }); return; } if (talk()) hush(); var w = self(), all = Object.keys(folk).map(function (k) { return folk[k].p; });

@@ -68,7 +68,7 @@
 		var fire = fireworks(box), calm = window.matchMedia('(prefers-reduced-motion: reduce)');
 		function party() { if (calm.matches) return; fire(); tree.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.1, 1.07)', offset: .35 }, { transform: 'scale(.97)', offset: .7 }, { transform: 'scale(1)' }], { duration: 480, easing: 'ease-out' }); }
 		function wave(ms) { box.classList.add('on'); clearTimeout(hide); hide = setTimeout(function () { box.classList.remove('on'); }, ms); }
-		/* Где стоять. Кнопку «Скопировать IP» ёлка не закрывает: пока та под ней, ёлка поднимается (или опускается, если выше шапка) */
+		/* Где стоять. Кнопки первого экрана и раздела «Как зайти» ёлка не закрывает: встаёт на ближайшее свободное место выше или ниже */
 		var wait = 0, spot = saved(), drag = null, root = document.documentElement;
 		function home() { return [box.offsetLeft, box.offsetTop]; }
 		function room() { return [Math.max(1, innerWidth - box.offsetWidth - GAP * 2), Math.max(1, innerHeight - box.offsetHeight - HEAD - GAP)]; }
@@ -80,9 +80,12 @@
 		}
 		function stand() {
 			wait = 0; if (drag && drag.on || !box.offsetWidth) return; // пока несут или на низком экране ёлки нет
-			var p = home(), q = room(), free = document.querySelector(o.free || '.copy-ip-button'), b = free && free.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight;
+			var p = home(), q = room(), w = box.offsetWidth, h = box.offsetHeight;
 			if (spot) p = [GAP + spot[0] * q[0], HEAD + spot[1] * q[1]];
-			if (b && b.width && b.right > p[0] - 16 && b.left < p[0] + w + 16 && b.top < p[1] + h && b.bottom > p[1]) p[1] = b.top - h - 6 >= HEAD ? b.top - h - 6 : Math.min(b.bottom + 6, innerHeight - h);
+			var busy = [].map.call(document.querySelectorAll(o.free || '.copy-ip-button, .tc-how, .jn button, .jn a'), function (e) { return e.getBoundingClientRect(); }).filter(function (b) { return b.width && b.right > p[0] - 16 && b.left < p[0] + w + 16 && b.bottom > 0 && b.top < innerHeight; });
+			function clear(y) { return y >= HEAD && y + h <= innerHeight && !busy.some(function (b) { return b.top < y + h && b.bottom > y; }); }
+			if (!clear(p[1]) && busy.length) { var want = p[1], near = busy.reduce(function (l, b) { return l.concat(b.top - h - 6, b.bottom + 6); }, []).filter(clear).sort(function (a, b) { return Math.abs(a - want) - Math.abs(b - want); }); if (near.length) p[1] = near[0]; }
+			box.classList.toggle('no', !clear(p[1]) && busy.length > 0); // места нет совсем: гаснет, пока кнопки не проедут
 			put(p[0], p[1]);
 		}
 		function moved() { if (!wait) wait = requestAnimationFrame(stand); }

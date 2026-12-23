@@ -2,6 +2,7 @@
 .ny { position: fixed; z-index: 90; right: 16px; bottom: 14px; width: 150px; pointer-events: none; user-select: none; -webkit-user-select: none; opacity: .8; transition: transform .25s ease-out, opacity .3s; }
 /* Без внимания ёлка полупрозрачная, под мышкой и по нажатию обычная */
 .ny.on, .ny.go { opacity: 1; } .ny:has(:focus-visible) { opacity: 1; } .ny.go { transition: opacity .15s; } .ny.go, .ny.go * { cursor: grabbing !important; }
+.ny.no:not(.go) { opacity: 0; } .ny.no:not(.go) * { pointer-events: none !important; }
 .ny-b, .ny-m, .ny-d { touch-action: none; }
 .ny img { display: block; width: 100%; height: auto; }
 .ny-m img + img { position: relative; }
