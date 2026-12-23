@@ -1,6 +1,7 @@
 <?php
 /* Итоги года: /year, /year?nick=Ник, /year?y=2026. С &json отдаёт одного игрока, поэтому страница лёгкая, сколько бы людей ни играло */
 require_once __DIR__ . '/lib/module/year-store.php';
+require_once __DIR__ . '/lib/module/ny-store.php';
 require_once __DIR__ . '/lib/module/home-blocks.php';
 $years = tc_years(); $y = (int) ($_GET['y'] ?? 0); if (!in_array($y, $years, true)) $y = $years ? end($years) : 0;
 $d = $y ? tc_year_data($y) : []; $nick = is_string($_GET['nick'] ?? null) ? mb_substr($_GET['nick'], 0, 20) : '';
@@ -27,6 +28,7 @@ $data = $d ? ['year' => $y, 'years' => $years, 'titles' => $d['titles'] ?? [], '
 <?php include 'lib/module/sys-js.php';?>
 <link rel="stylesheet" href="<?php echo $v('css/year.css'); ?>">
 <script src="<?php echo $v('js/year.js'); ?>" defer data-cfasync="false"></script>
+<?php echo tc_tree_tags(tc_site_live()['doc']); ?>
 </head>
 <body class="yr-page">
 <?php include 'lib/module/sys-php.php';?>

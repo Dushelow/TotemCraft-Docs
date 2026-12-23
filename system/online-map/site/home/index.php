@@ -3,6 +3,7 @@
 require_once __DIR__ . '/lib/module/home-store.php';
 require_once __DIR__ . '/lib/module/home-blocks.php';
 require_once __DIR__ . '/lib/module/year-store.php';
+require_once __DIR__ . '/lib/module/ny-store.php';
 $tcBand = tc_year_banner();
 $tcPreview = isset($_GET['preview']) && tc_session() !== '';
 $tcDoc = tc_site_clean(($tcPreview ? tc_site_draft() : tc_site_live())['doc']);
@@ -35,6 +36,7 @@ $tcAsset = fn(string $f) => '/lib/' . $f . '?v=' . (int) @filemtime(__DIR__ . '/
 <script src="<?php echo $tcAsset('js/year.js'); ?>" defer data-cfasync="false"></script>
 <?php endif; ?><script src="<?php echo $tcAsset('js/news.js'); ?>" defer data-cfasync="false"></script>
 <script src="<?php echo $tcAsset('js/home.js'); ?>" data-podium="<?php echo $tcAsset('js/podium.js'); ?>" defer data-cfasync="false"></script>
+<?php echo tc_tree_tags($tcDoc); ?>
 <?php if ($tcPreview): ?><script src="<?php echo $tcAsset('js/home-preview.js'); ?>" defer data-cfasync="false"></script><?php endif; ?>
 
 </head>

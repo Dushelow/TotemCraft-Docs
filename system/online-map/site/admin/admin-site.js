@@ -81,6 +81,7 @@ window.tcAdminSite = function (A) {
 			return el('div', { className: 'sb' + (b.show ? '' : ' off') }, [el('button', { type: 'button', className: 'go', on: { click: function () { open = b.id; draw(); look(b.id); } } }, [el('b', {}, name(b)), el('small', {}, HINT[b.type])]),
 				b.type === 'hero' ? null : toggle(b.show, 'Показывать «' + name(b) + '»', function (v) { b.show = v; touch(b.id); draw(); })]);
 		}, function () { touch(); draw(); }));
+		main.appendChild(el('div', { className: 'rows gap' }, [check('Новогодняя ёлка в углу', D.doc.tree !== false, function (v) { if (v) delete D.doc.tree; else D.doc.tree = false; touch(); draw(); }, 'Появляется сама с 1 декабря по 8 января')]));
 		main.appendChild(el('div', { className: 'acts gap' }, [btn('Добавить текст с картинкой', function () { add('text'); }, 'small'), btn('Добавить заголовок', function () { add('title'); }, 'small')]));
 	}
 	function add(type) {

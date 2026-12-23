@@ -70,7 +70,7 @@ function tc_site_clean($in): array {
 	if (!isset($seen['news'])) $out[] = ['id' => 'news', 'type' => 'news', 'show' => true];
 	$at = fn($b) => ['hero' => 0, 'online' => 1][$b['type']] ?? 2;
 	usort($out, fn($a, $b) => $at($a) <=> $at($b)); // порядок остальных usort не меняет
-	return ['blocks' => $out];
+	return ['blocks' => $out] + (($in['tree'] ?? true) === false ? ['tree' => false] : []); // ёлка включена, пока её не выключили
 }
 function tc_site_default(): array { return json_decode((string) file_get_contents(__DIR__ . '/site-default.json'), true); }
 function tc_site_live(): array { $s = tc_map_read('site.json'); return empty($s['doc']['blocks']) ? ['at' => 0, 'doc' => tc_site_default()] : $s; }
@@ -103,6 +103,7 @@ function tc_site_diff(array $a, array $b): string {
 	}
 	foreach (array_diff_key($A, $B) as $x) $out[] = 'убран «' . $name($x) . '»';
 	if (array_values(array_intersect(array_keys($A), array_keys($B))) !== array_values(array_intersect(array_keys($B), array_keys($A)))) $out[] = 'другой порядок блоков';
+	if (isset($a['tree']) !== isset($b['tree'])) $out[] = isset($b['tree']) ? 'спрятана новогодняя ёлка' : 'показана новогодняя ёлка';
 	$s = implode(', ', array_slice($out, 0, 5)) . (count($out) > 5 ? ' и ещё ' . (count($out) - 5) : '');
 	return $s === '' ? 'без изменений' : mb_strtoupper(mb_substr($s, 0, 1)) . mb_substr($s, 1);
 }
