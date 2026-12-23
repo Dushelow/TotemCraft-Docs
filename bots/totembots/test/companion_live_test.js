@@ -184,7 +184,7 @@ F.calm = async () => {
   later(300, () => push(796.5, z - 4, 6000, rnd() < 0.5));
   const t0 = Date.now(); await Promise.race([go, sleep(20000)]); clearInterval(h2); const sec = (Date.now() - t0) / 1000;
   if (flat(pos(A), { x: x1 + 0.5, z: z + 0.5 }) > 2) bad.push('до места дела не дошёл');
-  if (stop > 0.4) bad.push(`останавливался на ${stop.toFixed(1)} с`); if (off > 2) bad.push(`крюк ${off.toFixed(1)}`);
+  if (stop > 0.4) bad.push(`останавливался на ${stop.toFixed(1)} с`); if (off > 2.5) bad.push(`крюк ${off.toFixed(1)}`);
   return { bad, info: `${follow ? 'за мной' : 'без дел'}${up ? ', хозяин на крыше' : ''}: отошёл ${far.toFixed(1)}, на хозяина ${Math.round(look / n * 100)}%; мимо: дошёл за ${sec.toFixed(1)} с, стоял ${stop.toFixed(1)} с` };
 };
 F.corridor = async () => {

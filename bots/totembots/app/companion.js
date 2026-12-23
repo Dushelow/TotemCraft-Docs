@@ -44,10 +44,12 @@ class Companion {
   /** Хозяин, который остановился рядом (1,5+ с в пределах 1,5 бл.): за кем иду или ближайший из своих. Мимо идущий - не он. */
   hostNear(now = Date.now()) {
     const b = this.bot, H = (this._host = this._host || { name: '', pos: null, since: 0 }), me = b.entity.position;
-    let who = null, bd = this.followName ? 10 : 8;
+    let who = null, bd = Infinity;
     for (const n of this.followName ? [this.followName] : (this.opts && this.opts.masters) || []) {
       const e = this.player(n); if (!e || !e.position || Math.abs(e.position.y - me.y) > 6) continue;   // на крыше или под ней - тоже рядом
-      const d = e.position.distanceTo(me); if (d < bd) { bd = d; who = e; }
+      // по земле, высота отдельно; кто уже был рядом - ещё 2 бл. запаса, чтобы не мигало на границе
+      const d = Math.hypot(e.position.x - me.x, e.position.z - me.z), max = (this.followName ? 10 : 8) + (H.pos && H.name === e.username ? 2 : 0);
+      if (d < max && d < bd) { bd = d; who = e; }
     }
     if (!who) { H.pos = null; return null; }
     if (!H.pos || H.name !== who.username || who.position.distanceTo(H.pos) > 1.5) { H.name = who.username; H.pos = who.position.clone(); H.since = now; }

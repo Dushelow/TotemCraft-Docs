@@ -287,6 +287,7 @@ class TotemBot extends EventEmitter {
         T.push({ p: p.clone(), at: Date.now(), who: e.username }); if (T.length > 300) T.shift();
       } catch {}
     });
+    bot.on('entityHurt', (e) => { if (e === bot.entity) this._hurtAt = Date.now(); });
     bot.on('path_update', (r) => {
       this.lastPath = { status: r.status, path: r.path, at: Date.now() };
       // иду за хозяином, а до него прохода нет (он за скрытой дверью, в закрытой комнате): путь «частичный» уводит в
@@ -1481,6 +1482,11 @@ class TotemBot extends EventEmitter {
     let i = -1, best = 6; for (const t of T) best = Math.min(best, t.p.distanceTo(me));
     T.forEach((t, k) => { if (best < 6 && t.p.distanceTo(me) <= Math.max(1.5, best + 0.5)) i = k; });
     if (i < 0) return '';
+    // хозяин не двигался, а бот этот конец следа уже прошёл и ближе не стал (хозяин на крыше) - стоять и ждать минуту,
+    // а не топтаться по двум точкам каждые 7 с (стенд 23.12, «суетится»)
+    const last = T[T.length - 1].p, W = this._trailAgain;
+    if (W && W.end.distanceTo(last) < 1.5 && W.from.distanceTo(me) < 3 && Date.now() - W.at < 60000 && !((this._hurtAt || 0) > W.at)) return '';   // ударили по дороге - можно ещё раз
+    this._trailAgain = { end: last.clone(), from: me.clone(), at: Date.now() };
     this.log(`к ${who} пути нет - иду его следом (${T.length - i} точек)`);
     const ctl = (k, v) => { try { b.setControlState(k, v); } catch {} };
     let pathAt = Date.now(), late = 0, found = false;
