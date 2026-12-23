@@ -38,13 +38,15 @@ function TMap(box, opt) {
   function k() { return Math.pow(2, me.z - 11); }
   me.screen = function (p) { return [(p[0] - me.c[0]) * k() + box.clientWidth / 2, (p[1] - me.c[1]) * k() + box.clientHeight / 2]; };
   me.at = function (sx, sy) { return [(sx - box.clientWidth / 2) / k() + me.c[0], (sy - box.clientHeight / 2) / k() + me.c[1]]; };
+  var lastZ, turned = -1e4, still = 0;
   function draw() {
     raf = 0; var w = box.clientWidth, h = box.clientHeight, q = k(); if (!w) return;
     me.c[0] = Math.max(153216, Math.min(633216, me.c[0])); me.c[1] = Math.max(274598, Math.min(517798, me.c[1]));
     var o = me.screen([0, 0]); base.style.cssText = 'left:' + o[0] + 'px;top:' + o[1] + 'px;width:' + 786432 * q + 'px;height:' + 786432 * q + 'px';
     var tz = Math.max(0, Math.min(11, Math.ceil(me.z - .35))), seen = {}, a = me.at(0, 0), b = me.at(w, h);
-    /* Сначала вид в четыре раза крупнее: его картинок две-четыре, приходят сразу и видно, что где. Поверх ложится чёткий */
-    [tz - 2, tz].forEach(function (lv) {
+    /* Сначала вид в четыре раза крупнее: его картинок две-четыре, приходят сразу и видно, что где. Поверх ложится чёткий, но только когда масштаб остановился: иначе колесо запрашивает картинки всех масштабов по пути */
+    var now = performance.now(); if (me.z !== lastZ) { turned = lastZ === undefined ? -1e4 : now; lastZ = me.z; clearTimeout(still); still = setTimeout(me.draw, 130); }
+    (now - turned < 120 ? [tz - 2] : [tz - 2, tz]).forEach(function (lv) {
       var S = 384 * Math.pow(2, 11 - lv); if (lv > 3) for (var x = Math.floor(a[0] / S); x <= b[0] / S; x++) for (var y = Math.floor(a[1] / S); y <= b[1] / S; y++) {
         var id = lv + '_' + x + '_' + y, t = tiles[id]; seen[id] = 1;
         if (!t) { t = tiles[id] = el('img', { alt: '', style: 'opacity:0', on: { load: function () { this.dataset.ok = 1; this.style.opacity = 1; clearTimeout(clean); clean = setTimeout(sweep, 250); }, error: function () { this.dataset.ok = 1; } } }); if (lv < tz) t.fetchPriority = 'high'; t.src = url(lv, x, y); t.style.zIndex = lv; T.appendChild(t); }
@@ -63,7 +65,7 @@ function TMap(box, opt) {
       });
     });
   }
-  var clean; function sweep() { var wait = Object.keys(tiles).some(function (i) { return tiles[i].dataset.on && !tiles[i].dataset.ok; }); if (!wait) Object.keys(tiles).forEach(function (i) { if (!tiles[i].dataset.on) { tiles[i].remove(); delete tiles[i]; } }); }
+  var clean; function sweep() { var wait = performance.now() - turned < 200 || Object.keys(tiles).some(function (i) { return tiles[i].dataset.on && !tiles[i].dataset.ok; }); if (!wait) Object.keys(tiles).forEach(function (i) { if (!tiles[i].dataset.on) { tiles[i].remove(); delete tiles[i]; } }); }
   me.draw = function () { if (!raf) raf = requestAnimationFrame(draw); };
   me.pin = function (p, text, cls, fn, min) { var e = el('button', { type: 'button', className: 'pin ' + (cls || '') }, text), n = { p: p, e: e, min: min }; e.addEventListener('click', function (v) { v.stopPropagation(); if (fn) fn(v); }); box.appendChild(e); pins.push(n); me.draw(); return n; };
   me.put = function (n) { var p = me.screen(n.p); n.e.style.left = p[0] + 'px'; n.e.style.top = p[1] - 5 + 'px'; }; // сдвинуть одну метку, не перерисовывая карту
