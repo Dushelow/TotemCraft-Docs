@@ -288,7 +288,7 @@ class Chat:
     def __init__(self, clean):
         self.clean, self.words, self.log, self.ino = clean, Words(), None, None
         s = read_json(self.state()) or {}
-        self.items, self.last = s.get("items", []), s.get("last", 0)
+        self.items, self.last = list({(i[1], i[2], i[4]): i for i in s.get("items", [])}.values()), s.get("last", 0)
         self.start = (s.get("ino"), s.get("pos", 0))
         self.took, self.alive = s.get("took", []), False     # что уже взяли у бота Core; работает ли он сейчас
         self.before = s.get("event", 0)                       # до 23.12.2026 помнили только последний номер
@@ -380,8 +380,10 @@ class Chat:
     def _add(self, at, nick, tag, text, kind, *more):
         if not text or not (nick if kind == 4 else NICK.fullmatch(nick)) or hidden(nick) or kind in EVENTS and any(map(hidden, NICK.findall(text))):
             return False
-        if any(i[2] == nick and i[4] == text and at - i[1] < 60 for i in self.items[-6:]):
+        if kind not in EVENTS and any(i[2] == nick and i[4] == text and at - i[1] < 60 for i in self.items[-6:]):
             return False                        # одно и то же подряд
+        if any(i[1] == int(at) and i[2] == nick and i[4] == text for i in self.items):
+            return False                        # это уже есть, пришло второй раз
         self.last += 1
         self.items.append([self.last, int(at), nick, tag, text, kind, *more])
         for event, keep in ((False, CHAT_KEEP), (True, EVENT_KEEP)):

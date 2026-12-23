@@ -165,8 +165,8 @@ class TotemCraftCore(discord.Client):
         for channel_id in [*FEED_CHANNEL_IDS, FEED_CHAT_ID]:
             try:
                 channel = self.get_channel(channel_id)
-                if channel:
-                    async for message in channel.history(limit=40):
+                if channel:  # в общем чате почти всё пишет бот игры, поэтому людей ищем глубже
+                    async for message in channel.history(limit=300 if channel_id == FEED_CHAT_ID else 40):
                         self._feed_take(message) or self._feed_talk(message)
             except discord.HTTPException as ex:
                 log(f"Хроника для сайта: не прочитал канал {channel_id}: {ex}")

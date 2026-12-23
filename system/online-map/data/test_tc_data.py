@@ -94,6 +94,11 @@ class ChatTest(Base):
         self.feed((4, now, "dirt", "с опозданием", "talk"), (5, now, "@negsg^^", "привет", "talk")); c.more(); self.assertEqual(len(c.items), 3, "меньший номер пришёл позже")
         t.write(t.CONF["events"], {"at": now, "items": [], "gone": [5, 77]}); self.assertTrue(c.more()); self.assertEqual([i[2] for i in c.items], ["dirt", "dirt"], "удалили в Discord: пропало и здесь"); c.save()
         c = t.Chat(lambda x: x); c.quiet = now + 999; self.feed((4, now, "dirt", "с опозданием", "talk")); self.assertFalse(c.more(), "после перезапуска без повторов")
+    def test_never_twice(self):
+        now = int(time.time()); c = t.Chat(lambda x: x); c.quiet = now + 999; self.feed((1, now, "Ann", "ловко избежал смерти", "other")); c.more()
+        for i in range(9): c._add(now, "Bob", "", f"слово {i}", 0)
+        c.took = []; c.before = 0; c.more(); self.assertEqual(len(c.items), 10); c.items.append([99, *c.items[0][1:]]); c.save(); self.assertEqual(len(t.Chat(lambda x: x).items), 10)
+        c._add(now + 25, "Ann", "", "ловко избежал смерти", 2); self.assertEqual(len(c.items), 12, "второй раз на самом деле: показываем")
     def test_events_do_not_push_talk_out(self):
         c = t.Chat(lambda x: x); c._add(1, "Ann", "", "разговор", 0)
         for i in range(t.EVENT_KEEP + 30): c._add(i * 100, "Bob", "", f"рыба {i}", 3)
