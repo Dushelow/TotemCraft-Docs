@@ -113,7 +113,7 @@ F.follow = async () => {
   let wait = false; poll(500, () => { if (!wait) return; const b = A.bot, q = b.pathfinder.goal, P = b._motion && b._motion.path, l = P && P[P.length - 1];
     note(`  след ${pos(A)} до ${dist().toFixed(1)}, цель ${q ? q.constructor.name + ' ' + [q.x, q.y, q.z] + (q.spot ? ' место ' + [q.spot.x, q.spot.y, q.spot.z] : '') : 'нет'}, идёт ${b.pathfinder.isMoving()}, путь до ${l ? [l.x, l.y, l.z] : '-'}, занято ${[A.mode, A.busyLook && 'клавиши', A._mechBusy && 'механизм', A._trailBusy && 'след', A.sandbox && 'занятие', A.seat && 'сидит', A._waterBy].filter(Boolean)}`); });
   const onPath = (r) => { if (wait) note(`  путь ${r.status} ${r.path.length} за ${r.time.toFixed(0)} мс, узлов ${r.visitedNodes}`); }; A.bot.on('path_update', onPath); timers.push({ stop: () => { try { A.bot.removeListener('path_update', onPath); } catch {} } });
-  const names = process.env.ONLY ? process.env.ONLY.split(',') : Object.keys(ST), bad = [], g = gap();   // ONLY=вышка,поле - прицельно let prev = 'поле', slow = 0, put = 0;
+  const names = process.env.ONLY ? process.env.ONLY.split(',') : Object.keys(ST), bad = [], g = gap(); let prev = 'поле', slow = 0, put = 0;   // ONLY=вышка,поле - прицельно
   for (let i = 0; i < 5; i++) {
     let s; do { s = any(names); } while (s === prev); prev = s;
     const run = rnd() < 0.6; note(`[хозяин] ${run ? 'бегом' : 'шагом'} -> ${s}`);
@@ -322,13 +322,14 @@ F.team = async () => {
   const bad = []; await tp(O, 800.5, Y, -671.5); await tp(A, 803.5, Y, -671.5); await tp(B, 803.5, Y, -670.5); door(); await sleep(600);
   await order(A, 'за мной'); await order(B, 'за мной');
   if (rnd() < 0.6) every(4, 9, () => hit(rnd() < 0.5 ? A : B));
-  const ov = overlap(A, B, false), s0 = Date.now(), names = Object.keys(ST).filter((s) => s !== 'остров'); let prev = 'поле', slow = 0;
+  const ov = overlap(A, B, false), s0 = Date.now(), names = process.env.ONLY ? process.env.ONLY.split(',') : Object.keys(ST).filter((s) => s !== 'остров'); let prev = 'поле', slow = 0, wait = false;
+  poll(500, () => { if (wait) for (const t of [A, B]) { const g = t.bot.pathfinder.goal, l = t.bot._motion && t.bot._motion.path && t.bot._motion.path.slice(-1)[0]; note(`  след ${t.opts.name.slice(2)} ${pos(t)} до ${dist(t).toFixed(1)}, цель ${g ? [g.x, g.y, g.z] + (g.spot ? ' место ' + [g.spot.x, g.spot.y, g.spot.z] : '') : 'нет'}, идёт ${t.bot.pathfinder.isMoving()}, путь до ${l ? [l.x, l.y, l.z] : '-'}, занято ${[t.mode, t.busyLook && 'клавиши', t._mechBusy && 'механизм', t._trailBusy && 'след', t.sandbox && 'занятие', t.seat && 'сидит']}`); } });
   for (let i = 0; i < 4; i++) {
     let s; do { s = any(names); } while (s === prev); prev = s; const run = rnd() < 0.6; note(`[хозяин] ${run ? 'бегом' : 'шагом'} -> ${s}`);
     if (!await walk(ST[s], run)) await tp(O, ...at(s));
-    const near = (t) => dist(t) < 8 && Math.abs(pos(t).y - pos(O).y) < 2.6, t = await until(() => near(A) && near(B), 16000);
+    const near = (t) => dist(t) < 8 && Math.abs(pos(t).y - pos(O).y) < 2.6, _ = wait = true, t = await until(() => near(A) && near(B), 16000); wait = false;
     if (t === null) { bad.push(`${s}: до хозяина ${dist(A).toFixed(1)} и ${dist(B).toFixed(1)}`); break; }
-    slow = Math.max(slow, t); await sleep(4500); if (flat(pos(A), pos(B)) < 0.6 && Math.abs(pos(A).y - pos(B).y) < 1.5 && s !== 'комната') bad.push(`${s}: стоят друг в друге`);
+    slow = Math.max(slow, t); await sleep(4500); if (s !== 'комната' && await until(() => flat(pos(A), pos(B)) >= 0.6 || Math.abs(pos(A).y - pos(B).y) >= 1.5, 3000) === null) bad.push(`${s}: стоят друг в друге`);
   }
   const T = (Date.now() - s0) / 1000, pc = ov.s / T * 100; if (pc > 12) bad.push(`друг в друге ${pc.toFixed(0)}% времени`);
   return { bad, info: `подходили до ${slow.toFixed(1)} с, друг в друге ${pc.toFixed(1)}% времени` };

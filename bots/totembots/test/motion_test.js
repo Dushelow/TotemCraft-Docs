@@ -89,7 +89,9 @@ async function main() {
       const b5 = { entity: { position: new Vec3(0.5, 64, 0.5) }, pathfinder: { isMoving: () => true }, blockAt: (v) => (v.x === 0 ? L(v.y) : { name: v.y < 68 ? 'stone' : 'air', boundingBox: v.y < 68 ? 'block' : 'empty' }) };
       const o5 = { position: new Vec3(-1.5, 67, 0.5) }, g5 = new motion.GoalFollowCalm(o5, 3.2, b5); o5.position = new Vec3(-2.5, 68, 0.5);
       ok('путь не кончается посреди лестницы', !g5.isEnd(new Vec3(0, 65, 0)) && !g5.isEnd(new Vec3(0, 66, 0)) && g5.isEnd(new Vec3(-1, 68, 0)));
-      b5.pathfinder.isMoving = () => false; ok('встал внизу, хозяин наверху - цель обновлена', g5.hasChanged() && g5.y === 68 && !g5.hasChanged()); }
+      b5.pathfinder.isMoving = () => false; ok('встал внизу, хозяин наверху - цель обновлена', g5.hasChanged() && g5.y === 68 && !g5.hasChanged());
+      const now0 = Date.now; let T = now0(); Date.now = () => T; const at = []; for (let i = 0; i < 600; i++) { T += 100; if (g5.hasChanged()) at.push(i / 10); } Date.now = now0;
+      ok('путь оборвался - ищет снова, всё реже: ' + at.map((x) => x.toFixed(0)), at.length >= 3 && at.length <= 6 && at[0] < 3); }
     { const o6 = { position: new Vec3(2, 64, 0) }, g6 = new motion.GoalFollowCalm(o6, 3, b); g6.stay(new Vec3(0, 64, 0), -1); ok('уступил - держит место', !!g6.spotNow()); o6.position = new Vec3(1, 68, 0); ok('хозяин ушёл наверх - место отпущено', !g6.spotNow()); }
     { const o4 = { position: new Vec3(3, 68, 0) }, g4 = new motion.GoalFollowCalm(o4, 3, b); ok('хозяин этажом выше - не «рядом»', !g4.isEnd(new Vec3(0, 64, 0))); o4.position = new Vec3(4, 66, 0); ok('на пару ступеней выше - рядом', g4.isEnd(new Vec3(0, 64, 0))); }
     owner.position = new Vec3(7, 64, 0); const g2 = new motion.GoalFollowCalm(owner, 3, b);

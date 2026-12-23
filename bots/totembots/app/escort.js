@@ -159,7 +159,7 @@ class Escort {
     if (!crowd && !narrow) return;
     if (this._settleBad && this._settleBad.k === `${x0},${z0}` && now - this._settleBad.at < 20000 && !crowd) return;   // лучше места нет - стоять
     this._settleAt = now;
-    const s = this.standSearch((x, y, z) => !this.narrowAt(x, y, z) && Math.hypot(x + 0.5 - owner.position.x, z + 0.5 - owner.position.z) <= far && folk.every((o) => Math.hypot(x + 0.5 - o.position.x, z + 0.5 - o.position.z) >= 1.5),
+    const s = this.standSearch((x, y, z) => !this.narrowAt(x, y, z) && Math.abs(y - owner.position.y) < 2.5 && Math.hypot(x + 0.5 - owner.position.x, z + 0.5 - owner.position.z) <= far && folk.every((o) => Math.hypot(x + 0.5 - o.position.x, z + 0.5 - o.position.z) >= 1.5),
       (x, y, z, n) => n + ([-1, 0, 1].some((i) => [-1, 0, 1].some((j) => this.narrowAt(x + i, y, z + j))) ? 2.5 : 0), 7,
       (x, y, z) => Math.hypot(x + 0.5 - owner.position.x, z + 0.5 - owner.position.z) < 0.8);
     if (!s) { this._settleBad = { k: `${x0},${z0}`, at: now }; return; }

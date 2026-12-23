@@ -504,7 +504,16 @@ class GoalFollowCalm extends goals.GoalFollow {
     if (this.renew) { this.renew = false; this.x = p.x; this.y = p.y; this.z = p.z; return true; }
     const dx = this.x - p.x, dy = this.y - p.y, dz = this.z - p.z;
     // хозяин встал, бот тоже стоит, но не рядом, а точка цели старая - обновить: иначе путь «пройден» и нового не будет
-    if ((dx || dy || dz) && e && !this.bot.pathfinder.isMoving() && !this.ownerWalking() && !this.isEnd(e.position.floored())) { this.x = p.x; this.y = p.y; this.z = p.z; return true; }
+    // Цель та же, но путь оборвался (съехал с лестницы, толкнули, уступил) - искать снова через 1,5 с; с места так и не
+    // сдвинулся (к хозяину не пройти) - всё реже, до раза в 30 с, чтобы не топтаться
+    if (e && !this.bot.pathfinder.isMoving() && !this.ownerWalking() && !this.isEnd(e.position.floored())) {
+      const t = Date.now(), R = (this.retry = this.retry || { at: t, wait: 1500, pos: e.position.clone() });
+      if (dx || dy || dz || t - R.at > R.wait) {
+        const moved = e.position.distanceTo(R.pos) > 1.5;
+        R.wait = dx || dy || dz || moved ? 1500 : Math.min(30000, R.wait * 2); R.at = t; R.pos = e.position.clone();
+        this.x = p.x; this.y = p.y; this.z = p.z; return true;
+      }
+    } else if (this.retry) this.retry = null;
     // вёл вперёд хозяина, а он встал - сразу к нему, не пробегать мимо
     if (wasLead && !this.lead && (dx || dy || dz)) { this.x = p.x; this.y = p.y; this.z = p.z; return true; }
     // стою, а хозяин пошёл - трогаться с первого его блока, не с третьего: бот стартовал на секунду позже, и за бегущим
