@@ -33,7 +33,7 @@ function TMap(box, opt) {
   svg.setAttribute('class', 'ln'); L.appendChild(base);
   function url(z, x, y) { var u = ''; for (var n = z - 1; n >= 0; n--) u += '/' + ((x >> n & 1) + 2 * (y >> n & 1)); return opt.tiles + u + opt.ext; }
   /* Подложка: весь мир крупными кусками, всегда под картой. Пока грузится чёткое, видно её, а не пустоту */
-  for (var bx = 1; bx <= 6; bx++) for (var by = 2; by <= 5; by++) base.appendChild(el('img', { alt: '', src: url(3, bx, by), style: 'left:' + bx * 12.5 + '%;top:' + by * 12.5 + '%' })); [L, T, svg].forEach(function (e) { box.appendChild(e); });
+  for (var bx = 1; bx <= 6; bx++) for (var by = 2; by <= 5; by++) base.appendChild(el('img', { alt: '', style: 'opacity:0;left:' + bx * 12.5 + '%;top:' + by * 12.5 + '%', on: { load: function () { this.style.opacity = 1; }, error: function () { this.remove(); } } })).src = url(3, bx, by); /* за краем мира картинок нет: оставляем пусто */ [L, T, svg].forEach(function (e) { box.appendChild(e); });
   me.c = opt.c || [393216, 396198]; me.z = opt.z === undefined ? 2.4 : opt.z; var MIN = 1.6, MAX = 10;
   function k() { return Math.pow(2, me.z - 11); }
   me.screen = function (p) { return [(p[0] - me.c[0]) * k() + box.clientWidth / 2, (p[1] - me.c[1]) * k() + box.clientHeight / 2]; };
