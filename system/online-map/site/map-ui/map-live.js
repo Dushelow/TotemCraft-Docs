@@ -40,17 +40,19 @@
 		if (calm.matches || !panel.animate) return null; var shut = 'inset(' + Math.max(0, panel.offsetHeight - low) + 'px -1px -1px -1px round 6px)', wide = 'inset(-24px -24px -24px -24px round 6px)', k = [{ clipPath: shut }, { clipPath: wide }], o = { duration: up ? 280 : 220, easing: 'cubic-bezier(.22,.8,.3,1)', fill: up ? 'none' : 'forwards' };
 		var run = [panel.animate(up ? k : k.reverse(), o)].concat([head, faces, log].map(function (e) { var f = [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }]; return e.animate(up ? f : f.reverse(), { duration: o.duration, easing: 'ease-out', fill: o.fill }); }));
 		if (up) return true; /* доехали: снимаем обрезку вместе с раскрытым видом, иначе она спрячет и поле */
-		fold = { end: function () { fold = null; run.forEach(function (x) { x.onfinish = null; x.cancel(); }); } }; run[0].onfinish = function () { box.classList.remove('on'); fold.end(); recall(); }; return true;
+		fold = { end: function () { fold = null; run.forEach(function (x) { x.onfinish = null; x.cancel(); }); } }; run[0].onfinish = function () { box.classList.remove('on'); fold.end(); }; return true;
 	}
 	function toggle(yes, typing) {
 		if (open === yes) return; open = yes; var low = bar.offsetHeight + 4; if (fold) { fold.end(); } ROOT.classList.toggle('ch-open', yes);
-		if (yes) { box.classList.add('on'); slide(low, true); } else { if (!slide(low, false)) { box.classList.remove('on'); recall(); } } call.setAttribute('aria-expanded', yes); fresh.textContent = '';
+		if (yes) { box.classList.add('on'); slide(low, true); } else { if (!slide(low, false)) box.classList.remove('on'); } call.setAttribute('aria-expanded', yes);
 		if (yes) { log.scrollTop = log.scrollHeight; if (!typing) close.focus({ preventScroll: true }); } else { input.blur(); if (box.contains(document.activeElement)) call.focus({ preventScroll: true }); note(''); }
 		ask();
 	}
 	/* Нажали мимо или ушли с чата клавишей: сворачиваем, набранное остаётся в поле. Кнопки карты слева и окно входа сами знают, что делать с чатом */
 	function aside(t) { return open && t && t.closest && !box.contains(t) && !t.closest('.tc-login, dialog, .m3-n'); }
-	document.addEventListener('pointerdown', function (e) { if (aside(e.target)) { ROOT.tcShut = Date.now(); toggle(false); } }, true);
+	/* Нажали мимо окна входа: закрывается и оно, и чат под ним */
+	function beyond(e) { var t = e.target, q; if (!open || !t.matches || !t.matches('dialog.tc-login')) return false; q = t.getBoundingClientRect(); return e.clientX < q.left || e.clientX > q.right || e.clientY < q.top || e.clientY > q.bottom; }
+	document.addEventListener('pointerdown', function (e) { if (aside(e.target) || beyond(e)) { ROOT.tcShut = Date.now(); toggle(false); } }, true);
 	box.addEventListener('focusout', function (e) { if (aside(e.relatedTarget)) toggle(false); });
 	call.addEventListener('click', function () { toggle(!open); }); close.addEventListener('click', function () { toggle(false); });
 	box.addEventListener('keydown', function (e) { if (e.key === 'Escape' && open) { e.stopPropagation(); toggle(false); } });
@@ -112,26 +114,23 @@
 		if (!chat.length && !log.children.length) log.appendChild(el('p', 'ch-no', 'Сегодня в общем чате пока тихо.'));
 		else { var no = log.querySelector('.ch-no'); if (no && chat.length) no.remove(); }
 		tidy(); log.scrollTop = end || first ? log.scrollHeight : top;
-		if (!open) { if (first) { if (!phone.matches) peek(); } else { var now2 = news.filter(function (m) { return now - m[1] < 300; }).slice(-SHOWN); if (now2.length) put(now2); } if (first || news.length) quiet(FADE); }
+		var pop = first ? open || phone.matches ? [] : chat : news.filter(function (m) { return now - m[1] < 300; }); if (pop.length) put(pop.slice(-SHOWN));
 		seen = last; first = false;
 	}
-	/* Свёрнутый чат. Новая строка мягко встаёт снизу, прежние плавно поднимаются. Стало тихо: строки гаснут сверху вниз, карта чистая. */
-	var EASE = 'cubic-bezier(.22,.8,.3,1)', hush = 0;
+	/* Строки над свёрнутым чатом. Появляются только с новым сообщением и при открытии страницы, каждая живёт FADE и плавно гаснет.
+	   Раскрыли и закрыли чат: ничего не проигрывается заново, кто не дожил своё, просто остаётся на месте */
+	var EASE = 'cubic-bezier(.22,.8,.3,1)';
 	function move(e, frames, ms, wait) { return calm.matches || !e.animate ? null : e.animate(frames, { duration: ms, delay: wait || 0, easing: EASE, fill: 'backwards' }); }
 	function put(list) {
 		var kids = Array.prototype.slice.call(fresh.children), was = kids.map(function (p) { return p.getBoundingClientRect().top; });
-		list.forEach(function (m, i) { var p = line(m); p.dataset.i = m[0]; fresh.appendChild(p); move(p, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], 420, i * 110); });
+		list.forEach(function (m, i) { var p = line(m); p.dataset.i = m[0]; fresh.appendChild(p); setTimeout(function () { leave(p, 0); }, FADE + i * 180); move(p, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], 420, i * 110); });
 		kids.forEach(function (p, i) { var d = was[i] - p.getBoundingClientRect().top; if (d) move(p, [{ transform: 'translateY(' + d + 'px)' }, { transform: 'none' }], 420); });
 		var live = Array.prototype.filter.call(fresh.children, function (p) { return !p.gone; }); live.slice(0, Math.max(0, live.length - SHOWN)).forEach(function (p) { leave(p, 0); });
 	}
 	function leave(p, wait) {
-		if (p.gone) return; p.gone = true; var a = move(p, [{ opacity: 1 }, { opacity: 0 }], 900, wait); if (!a) { p.remove(); return; }
+		if (p.gone) return; p.gone = true; var a = open ? null : move(p, [{ opacity: 1 }, { opacity: 0 }], 900, wait); if (!a) { p.remove(); return; }
 		a.effect.updateTiming({ fill: 'both', easing: 'ease-in-out' }); a.onfinish = function () { p.remove(); };
 	}
-	function quiet(ms) { clearTimeout(hush); hush = setTimeout(function () { if (open) return; Array.prototype.filter.call(fresh.children, function (p) { return !p.gone; }).forEach(function (p, i) { leave(p, i * 180); }); }, ms); }
-	/* Чат закрыли: последние строки остаются на виду, как после новой */
-	function recall() { if (open) return; peek(); quiet(FADE); }
-	function peek() { if (open) return; var live = Array.prototype.filter.call(fresh.children, function (p) { return !p.gone; }); if (live.length) return; fresh.textContent = ''; put(all.slice(-SHOWN)); }
 	var misses = 0;
 	function ask() {
 		clearTimeout(timer); if (document.hidden) return;

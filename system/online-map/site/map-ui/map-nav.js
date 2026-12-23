@@ -175,11 +175,13 @@ function mapPage(root) {
   var folk = {}, RANK = { me: 0, clan: 1, ally: 2, near: 3, all: 3 }, follow = false, live = null; // люди на карте, раздел «Где я»
   var held = false, map = new TMap(mb, { z: 3.4, tiles: CFG.tiles, ext: CFG.ext, after: function () { crowd(); later(); }, dbl: true, moved: function () { free(); }, now: function (p, by) {
     /* Метка встаёт сразу, не дожидаясь, будет ли второе нажатие. Было двойное: возвращаем как было и приближаем */
-    if (Date.now() - (wrap.tcShut || 0) < 600 || held || !menu.hidden || by === 'touch' || !(view === 'idle' || view === 'route' && !field)) return null;
+    if (Date.now() - (wrap.tcShut || 0) < 600 || held || !menu.hidden) return null;
+    if (view === 'list' || view === 'place') { aside(); return function () {}; } /* окошко закрываем сразу, двойное нажатие ещё и приблизит */
+    if (by === 'touch' || !(view === 'idle' || view === 'route' && !field)) return null;
     var w = world(p), o = point(w[0], w[1]), was = noted && noted.o; if (outside(o)) return null; note(o); return function () { if (was) note(was); else unnote(); };
   }, click: function (p, by) {
     if (Date.now() - (wrap.tcShut || 0) < 600) return; /* этим нажатием закрыли чат */ if (held) { held = false; return; } if (!menu.hidden) { shut(); return; } var w = world(p), o = point(w[0], w[1]); if (outside(o)) return;
-    if (view === 'add' || view === 'route' && field) choose(o, true); else if (view === 'idle' || view === 'route') { if (by !== 'touch') note(o); } else talk() ? hush() : step(); // левая кнопка ставит только меточку, ничего не открывая; меню и карточка по правой (владелец 23.12), пальцем долгое нажатие
+    if (view === 'add' || view === 'route' && field) choose(o, true); else if (view === 'idle' || view === 'route') { if (by !== 'touch') note(o); } else talk() ? hush() : aside(); // левая кнопка ставит только меточку, ничего не открывая; меню и карточка по правой (владелец 23.12), пальцем долгое нажатие
   } });
   function show(p) { var n = map.pin(px(p.x, p.y, p.z), '', 'ic', function () { if (n.more && map.z < 9.5 && !(cur && view === 'place' && cur.id === p.id)) spread(n); else choose(place(p), 'pin'); }, 0); n.e.appendChild(ico(p.icon, 26)); n.e.appendChild(el('span', { className: 'ic-n' }, p.name)); if (p.wait) n.e.classList.add('wt'); pins[p.id] = n; } PL.forEach(show);
   function drawMine() { mine.forEach(map.drop); mine = my.map(function (m) { var n = map.pin(px(m[1], 64, m[2]), '', 'ic my2', function () { choose(mark(m), 'pin'); }); n.e.appendChild(ico('star', 22)); n.e.appendChild(el('span', { className: 'ic-n' }, m[0])); return n; }); } drawMine();
@@ -219,6 +221,8 @@ function mapPage(root) {
     if (!menu.hidden) shut(); else if (view === 'route' && full) { full = false; route(); } else if (view === 'route' && field && way.a && way.b) { field = kind = null; route(); }
     else if (view === 'place' && back === 'route') { view = 'route'; cur = back = null; route(); } else if (view === 'place' && back === 'list') { view = 'list'; cur = back = null; render(); } else close();
   }
+  /* Нажали мимо окошка: оно закрывается целиком. Карточка точки маршрута возвращает к маршруту, чтобы его не потерять */
+  function aside() { if (view === 'place' && back === 'route') step(); else close(); }
   function esc(e) { if (e.key === '/' && !/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) { e.preventDefault(); if (view !== 'list') rail.querySelector('[data-v=list]').click(); } if (e.key !== 'Escape') return; if (talk()) hush(); else if (view !== 'idle' || !menu.hidden) step(); else unnote(); } document.addEventListener('keydown', esc);
   rail.appendChild(el('div', { className: 'm3-g' }, [rb('search', 'Поиск', 'list', function () { cur = way = field = kind = back = null; view = 'list'; render(); }), rb('add', 'Добавить место', 'add', function () { addHere(view === 'place' && cur.free ? cur : null); })]));
   rail.appendChild(rb('way', 'Проложить маршрут', 'route', function () { var to = view === 'place' && cur.id !== 'spawn' ? cur : null; start(base(), to); }, 'm3-w'));
@@ -227,9 +231,10 @@ function mapPage(root) {
 
   /* Правая кнопка мыши (на телефоне долгое нажатие): маршрут отсюда и сюда без панели */
   wrap.appendChild(menu); function shut() { menu.hidden = true; }
-  function away(e) { if (!menu.hidden && !menu.contains(e.target) && !mb.contains(e.target)) shut(); } document.addEventListener('pointerdown', away);
+  /* Нажали мимо меню: закрываем в тот же миг. Нажатие по карте на это и ушло, метку оно не ставит */
+  function away(e) { if (menu.hidden || menu.contains(e.target)) return; shut(); if (!e.button && mb.contains(e.target)) wrap.tcShut = Date.now(); } document.addEventListener('pointerdown', away);
   /* Нажали вне карты (шапка сайта): поиск и карточка закрываются, как от нажатия по карте. Маршрут и новое место остаются, их и карта не сбрасывает */
-  function outer(e) { if (wrap.contains(e.target) || !e.target.closest || e.target.closest('.tc-login, dialog') || Date.now() - (wrap.tcShut || 0) < 600) return; if (view === 'place' && back === 'route') step(); else if (view === 'list' || view === 'place') close(); } document.addEventListener('pointerdown', outer);
+  function outer(e) { if (view === 'list' && Date.now() - (wrap.tcShut || 0) < 50) { close(); return; } /* закрыли чат, а под ним был поиск: не возвращаем */ if (wrap.contains(e.target) || !e.target.closest || e.target.closest('.tc-login, dialog') || Date.now() - (wrap.tcShut || 0) < 600) return; if (view === 'list' || view === 'place') aside(); } document.addEventListener('pointerdown', outer);
   mb.addEventListener('wheel', shut, { passive: true });
   mb.addEventListener('contextmenu', function (e) {
     e.preventDefault(); if (e.target.closest('.mp-z')) return; held = e.pointerType === 'touch' || e.long; if (held && !menu.hidden) return; var r = mb.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, w = world(map.at(x, y)), hit = PL.filter(function (p) { return pins[p.id].e.contains(e.target); })[0], my3 = !!noted && noted.e.contains(e.target), o = hit ? place(hit) : my3 ? noted.o : point(w[0], w[1]);
