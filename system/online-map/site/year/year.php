@@ -31,9 +31,9 @@ $data = $d ? ['year' => $y, 'years' => $years, 'titles' => $d['titles'] ?? [], '
 <script src="<?php echo $v('js/year.js'); ?>" defer data-cfasync="false"></script>
 <?php echo tc_tree_tags(tc_site_live()['doc']); ?>
 </head>
-<body class="yr-page">
+<body class="yr-page<?php echo $d ? '' : ' ys-page'; ?>">
 <?php include 'lib/module/sys-php.php';?>
-<main class="yr-w" id="tc-year"><h1>Год на TotemCraft</h1><noscript>Чтобы посмотреть итоги, включите JavaScript.</noscript></main>
+<main class="<?php echo $d ? 'yr-w' : 'ys'; ?>" id="tc-year"><h1>Год на TotemCraft</h1><noscript>Чтобы посмотреть итоги, включите JavaScript.</noscript></main>
 <script type="application/json" id="tc-year-d"><?php echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP); ?></script>
 </body>
 </html>

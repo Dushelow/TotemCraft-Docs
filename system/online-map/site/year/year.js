@@ -127,40 +127,31 @@
 		function tick() { var s = Math.max(0, Math.floor(to - Date.now() / 1000)), v = [[Math.floor(s / 86400), 'день', 'дня', 'дней'], [Math.floor(s / 3600) % 24, 'час', 'часа', 'часов'], [Math.floor(s / 60) % 60, 'минута', 'минуты', 'минут']]; box.textContent = ''; if (!s) { clearInterval(id); if (done) setTimeout(done, 60000 + Math.random() * 60000); return; } v.forEach(function (x) { var e = el('div'); e.appendChild(el('b', '', x[0])); e.appendChild(el('span', '', word(x[0], x[1], x[2], x[3]))); box.appendChild(e); }); }
 		var id = setInterval(tick, 20000); tick(); return function () { clearInterval(id); };
 	};
-	/* Итогов ещё нет: те же кадры, числа закрыты. По нику видно то, что уже посчитано в рекордах, ник запоминаем до дня итогов */
+	/* Итогов ещё нет: своя страница, один экран. Огромное число дня итогов, отсчёт и поле для ника. По нику видно то, что уже посчитано в рекордах, ник запоминаем до дня итогов */
 	window.tcYearSoon = function (root, D, o) {
-		var who = null, at = 0, timer = 0, st = el('div', 'st soon'), bg = el('div', 'st-bg'), bars = el('div', 'st-t'), body = el('div', 'st-c'), day = D.soon ? new Date(D.soon * 1000).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' }) : '';
-		function hid(cap, big, text) { return function () { var b = el('div', 'big'), s = el('span', 'hid', big); s.setAttribute('aria-hidden', 'true'); b.appendChild(s); return [el('div', 'cap', cap), b, el('p', '', text)]; }; }
-		var S = [function () {
-			var out = [], file = who && who.skin && /^[\w-]+\.png$/.test(who.skin[0]) ? who.skin : null;
-			if (file) { var c = el('canvas', 'fig'); c.width = 18; c.height = 34; c.setAttribute('aria-hidden', 'true'); image(o.skin(file[0])).then(function (im) { draw(c.getContext('2d'), im, file[1], 1, 1, 1); }, function () { c.remove(); }); out.push(c); }
-			out.push(el('div', 'cap', 'Год на TotemCraft'), el('div', who ? 'big nm' : 'big', who ? who.nick : day ? 'Скоро' : 'Считаем'), el('p', '', day ? (who ? 'Ваши итоги' : 'Итоги каждого игрока') + ' откроются ' + day + ', в день рождения сервера.' : 'Итоги уже считаются. Загляните сюда чуть позже.')); return out;
-		}, hid('Время в игре', '888 часов', 'Сколько вы наиграли и какое это место на сервере.'), hid('Пройдено', '1 888 км', 'Пешком, на лодке, на элитрах и на всём остальном.'), hid('Добыто блоков', '88 888', 'И каких больше всего.'), hid('Убито мобов', '8 888', 'Кого чаще всего и кто чаще убивал вас.'), hid('Самое редкое достижение', 'Название', 'И у скольких ещё игроков оно есть.'), hid('Титул', 'Ваш титул', 'По тому, чем вы занимались больше других.')];
-		S.forEach(function () { bars.appendChild(el('i')); });
-		function show(i) {
-			clearTimeout(timer); at = (i + S.length) % S.length; bg.style.backgroundImage = 'url("' + o.bg(at % BG + 1) + '")'; new Image().src = o.bg((at + 1) % S.length % BG + 1);
-			[].forEach.call(bars.children, function (b, j) { b.className = j < at ? 'done' : ''; if (j === at) { void b.offsetWidth; b.className = 'go'; } }); body.textContent = ''; S[at]().forEach(function (e) { body.appendChild(e); }); if (!calm && !document.hidden) timer = setTimeout(function () { show(at + 1); }, STEP);
-		}
-		document.addEventListener('visibilitychange', function () { if (!document.hidden) show(at); else clearTimeout(timer); });
-		[bg, bars, body, btn('st-prev', '', function () { show(at - 1); }), btn('st-next', '', function () { show(at + 1); })].forEach(function (e) { st.appendChild(e); }); st.querySelector('.st-prev').setAttribute('aria-label', 'Назад'); st.querySelector('.st-next').setAttribute('aria-label', 'Дальше');
-		var g = el('div', 'yr-g'), r = el('div', 'yr-o'), left = el('div'), f = el('div', 'yr-find'), form = el('form', 'yr-q'), inp = el('input'), go = el('button', 'yr-b', 'Показать'), msg = el('p', 'yr-m', 'Запомним ник и откроем ваши итоги сразу.'), have = el('div', 'yr-s'), turn = 0;
-		if (day) { var cd = el('div', 'yr-cd'); left.appendChild(el('h2', '', 'До итогов')); left.appendChild(cd); window.tcCount(cd, D.soon, function () { location.reload(); }); }
+		var when = D.soon ? new Date(D.soon * 1000) : null, zone = 'Europe/Moscow', day = when ? when.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: zone }) : '', h1 = root.querySelector('h1'), name = h1.textContent, fig = null;
+		var text = el('div', 'ys-c'), form = el('form', 'yr-q'), inp = el('input'), go = el('button', 'yr-b', 'Показать'), msg = el('p', 'yr-m', 'Запомним ник и откроем ваши итоги сразу.'), have = el('div', 'yr-s'), turn = 0;
+		h1.textContent = ''; h1.appendChild(el('em', '', day || 'Считаем итоги')); h1.appendChild(el('span', '', name)); text.appendChild(h1);
+		text.appendChild(el('p', '', day ? 'Сколько вы наиграли, прошли и добыли за год, самое редкое достижение и ваш титул.' : 'Итоги года почти готовы. Загляните сюда чуть позже.'));
+		if (day) { var n = el('div', 'ys-n', when.toLocaleDateString('en-US', { day: 'numeric', timeZone: zone })), cd = el('div', 'yr-cd'); n.setAttribute('aria-hidden', 'true'); root.appendChild(n); text.appendChild(cd); window.tcCount(cd, D.soon, function () { location.reload(); }); }
+		/* Игрок со своим скином встаёт рядом с числом */
+		function stand(skin) { if (fig) { fig.remove(); fig = null; } if (!skin || !/^[\w-]+\.png$/.test(skin[0])) return; var c = fig = el('canvas', 'ys-f'); c.width = 18; c.height = 34; c.setAttribute('aria-hidden', 'true'); image(o.skin(skin[0])).then(function (im) { if (fig !== c) return; draw(c.getContext('2d'), im, skin[1], 1, 1, 1); root.appendChild(c); }, function () {}); }
 		inp.placeholder = 'Ваш ник'; inp.setAttribute('aria-label', 'Ник игрока'); inp.autocomplete = 'off'; inp.spellcheck = false; inp.maxLength = 17; inp.setAttribute('autocapitalize', 'off'); go.type = 'submit'; msg.setAttribute('role', 'status'); form.appendChild(inp); form.appendChild(go);
-		f.appendChild(el('h2', '', 'А что уже есть')); f.appendChild(form); f.appendChild(msg); f.appendChild(have);
+		text.appendChild(form); text.appendChild(msg); root.appendChild(text); root.appendChild(have);
 		var KIND = { hours: ['часов в игре', 'час в игре', 'часа в игре'], mined: ['блоков добыто', 'блок добыт', 'блока добыто'], fly: ['км на элитрах', 'км на элитрах', 'км на элитрах'], fish: ['рыб поймано', 'рыба поймана', 'рыбы поймано'], mobs: ['мобов убито', 'моб убит', 'моба убито'], deaths: ['смертей', 'смерть', 'смерти'] };
 		function cell(n, text, note) { var e = el('div'); e.appendChild(el('b', '', n)); e.appendChild(el('span', '', text)); if (note) e.appendChild(el('small', '', note)); have.appendChild(e); }
-		function ask(q) {
+		function ask(q, byHand) {
 			q = q.trim(); if (!q) return inp.focus(); var id = ++turn; msg.textContent = 'Ищем…';
 			o.now(q).then(function (x) {
 				if (id !== turn) return;
 				if (!x.nick) { msg.textContent = x.near && x.near.length ? 'Ника «' + q + '» нет. Похожие: ' + x.near.join(', ') + '.' : 'Ника «' + q + '» нет. Проверьте, как он пишется в игре.'; return; }
-				who = x; inp.value = x.nick; keep(x.nick); msg.textContent = 'За всё время, по вчерашний день:'; have.textContent = '';
-				Object.keys(KIND).forEach(function (k) { var v = x.top[k], w = KIND[k]; if (v) cell(num(v[1]), word(v[1], w[1], w[2], w[0]), v[0] <= 100 ? v[0] + '-е место' : ''); }); show(0);
+				inp.value = x.nick; keep(x.nick); stand(x.skin); msg.textContent = 'Ник запомнили. ' + (Object.keys(x.top || {}).length ? 'А пока ваши числа за всё время.' : 'Чисел в рекордах у вас пока нет.'); have.textContent = '';
+				Object.keys(KIND).forEach(function (k) { var v = x.top[k], w = KIND[k]; if (v) cell(num(v[1]), word(v[1], w[1], w[2], w[0]), v[0] <= 100 ? v[0] + '-е место' : ''); }); if (byHand && have.getBoundingClientRect().top > innerHeight - 80) have.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
 			}, function () { if (id === turn) msg.textContent = 'Не получилось загрузить. Попробуйте ещё раз.'; });
 		}
-		form.addEventListener('submit', function (e) { e.preventDefault(); inp.blur(); ask(inp.value); });
+		form.addEventListener('submit', function (e) { e.preventDefault(); inp.blur(); ask(inp.value, true); });
 		var T = D.total || {}; [[T.hours, 'час наигран', 'часа наиграно', 'часов наиграно'], [T.mined, 'блок добыт', 'блока добыто', 'блоков добыто'], [T.km, 'км пройден', 'км пройдено', 'км пройдено'], [T.mobs, 'моб убит', 'моба убито', 'мобов убито']].forEach(function (v) { if (v[0] > 0) cell(num(v[0]), word(v[0], v[1], v[2], v[3]) + ' всеми'); });
-		left.className = 'yr-left'; r.appendChild(left); r.appendChild(f); g.appendChild(st); g.appendChild(r); root.appendChild(g); show(0); var q = D.asked || known(); if (q) ask(q);
+		var q = D.asked || known(); if (q) ask(q);
 	};
 	/* Ник, под которым вошли на сайт или который набирали здесь раньше */
 	function known() { var me = window.tcWho && window.tcWho.me(); if (me && me.game) return me.nick; try { return localStorage.getItem('tc-year-nick') || ''; } catch (e) { return ''; } }
