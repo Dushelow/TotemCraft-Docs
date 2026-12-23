@@ -458,7 +458,8 @@ class GoalFollowCalm extends goals.GoalFollow {
     // уже прошёл мимо и уходит - не достаивать: уступал 2,5 с и отстал от бегущего на 13 бл. (стенд 22.12)
     const v = this.entity && this.entity._tbSpd, past = o && v && v.dx !== undefined && speedOf(this.entity) > 1 && gone > 2.5 && far * far > this.rangeSq && v.dx * (o.x - s.x - 0.5) + v.dz * (o.z - s.z - 0.5) > 0;
     if (past) { this.spot = null; this.renew = true; return null; }
-    if (Date.now() > s.until && (gone > 2.5 || far * far > this.calmSq)) { this.spot = null; this.renew = true; return null; }
+    // ушёл наверх или вниз - тоже ушёл: бот уступил дорогу у вышки и ждал внизу (стенд 23.12)
+    if (Date.now() > s.until && (gone > 2.5 || far * far > this.calmSq || (o && Math.abs(o.y - s.y) >= 2.9))) { this.spot = null; this.renew = true; return null; }
     return s;
   }
   heuristic(node) { const s = this.spot; if (!s) return super.heuristic(node); return Math.hypot(s.x - node.x, s.z - node.z) + Math.abs(s.y - node.y); }
