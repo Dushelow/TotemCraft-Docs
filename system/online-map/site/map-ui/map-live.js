@@ -136,7 +136,7 @@
 	var misses = 0;
 	function ask() {
 		clearTimeout(timer); if (document.hidden) return;
-		fetch('/live').then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (d) { misses = 0; show(d); }, function () { if (++misses === 3) show({ online: null, chat: [] }); })
+		fetch('/live').then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (d) { misses = 0; window.tcDay = d.day; /* игровое время для map-air.js */ show(d); }, function () { if (++misses === 3) show({ online: null, chat: [] }); })
 			.then(function () { clearTimeout(timer); timer = setTimeout(ask, misses ? Math.min(60000, 5000 * misses * 2) : open ? 4000 : 6000); });
 	}
 	document.addEventListener('visibilitychange', ask); ask();

@@ -193,7 +193,25 @@ class Who:
         self.auth, self.clan = Base("plugins/AuthMe/authme.db"), Base("plugins/SimpleClans/SimpleClans.db")
         self.fails, self.hash, self.look, self.side = collections.defaultdict(list), threading.Lock(), threading.Lock(), threading.Lock()
         self.now, self.at, self.tags, self.tags_at, self.allies, self.saw = [], 0, {}, 0, {}, {}
+        self.clock, self.sun, self.day_at = Rcon(), None, 0
         self.boot, self.said, self.told = os.urandom(6).hex(), collections.deque(maxlen=50), collections.defaultdict(list)
+
+    # ---------- игровое время ----------
+    def day(self):
+        """[тик суток, когда спросили, идёт ли время]. Спрашивает игру раз в 20 секунд в стороне, чтобы чат не ждал ответа"""
+        if time.time() - self.day_at > 20:
+            self.day_at = time.time()
+            threading.Thread(target=self._day, daemon=True).start()
+        return self.sun if self.sun and time.time() - self.sun[1] < 60 else None
+
+    def _day(self):
+        try:
+            m = re.search(r" is at (\d+) tick", self.clock.ask("minecraft:time query day"))
+        except (OSError, struct.error):
+            return
+        if m:
+            t, was = int(m[1]) % 24000, self.sun
+            self.sun = [t, int(time.time()), not was or was[0] != t]
 
     # ---------- кто это ----------
     def account(self, nick):
@@ -451,7 +469,7 @@ class Door(BaseHTTPRequestHandler):
         if self.path != "/said":
             return self.send_error(404)
         with self.who.side:
-            body = json.dumps({"boot": self.who.boot, "items": list(self.who.said)}, ensure_ascii=False).encode()
+            body = json.dumps({"boot": self.who.boot, "items": list(self.who.said), "day": self.who.day()}, ensure_ascii=False).encode()
         self.reply(body, "application/json")
 
     def do_POST(self):

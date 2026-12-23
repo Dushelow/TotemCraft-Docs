@@ -19,7 +19,7 @@ PHP
 echo '[{"id":"spawn","name":"Спавн","kind":"start","icon":"ship","x":0,"y":64,"z":0,"radius":500}]' > "$TC_MAP_DIR/places.json"
 # вместо игрового сервера: файлы рядом. Несколько работников, потому что страница спрашивает этот же сервер
 export TC_FEED=$B/feed/ TC_WHO=$B/fakewho PHP_CLI_SERVER_WORKERS=4; mkdir -p "$W/feed"; NOW=$(date +%s)
-echo '{"at":'$NOW',"online":2,"max":50,"players":[["Ann","a.png",false],["Bad_1","b.png",true]],"chat":[[1,'$NOW',"Ann","","привет",0],[2,'$NOW',"Bad_1","","скрытое",0],[3,'$NOW',"Zed","","пал от руки Bad_1",2],[4,'$NOW',"Zed","","поймал рыбу: треска, 0,8 кг",3],[5,'$NOW',"Гость Д","","Bad_1 где ты",4],[6,'$NOW',"Bad_1","","из дискорда",4]]}' > "$W/feed/live.json"
+echo '{"at":'$NOW',"day":[23990,'$NOW',true],"online":2,"max":50,"players":[["Ann","a.png",false],["Bad_1","b.png",true]],"chat":[[1,'$NOW',"Ann","","привет",0],[2,'$NOW',"Bad_1","","скрытое",0],[3,'$NOW',"Zed","","пал от руки Bad_1",2],[4,'$NOW',"Zed","","поймал рыбу: треска, 0,8 кг",3],[5,'$NOW',"Гость Д","","Bad_1 где ты",4],[6,'$NOW',"Bad_1","","из дискорда",4]]}' > "$W/feed/live.json"
 echo '{"at":'$NOW',"total":{"hours":1000},"top":{"hours":[["Bad_1",9,"b.png",true],["<b>x",8,"c.png",false],["Ann",7,"a.png",false]],"fish":[]}}' > "$W/feed/records.json"
 # и вместо службы входа tc_who.py: тот же шифр, три игрока, поведение меняют файлы gone и silent
 cat > "$W/fakewho.php" <<'PHP'
@@ -120,7 +120,7 @@ ok "объявление на сайте" 200 'Проверка &lt;i&gt;' "$B/m
 # главная: содержимое, рекорды, черновик, публикация, история
 ok "рекорды на главной" 200 'class="rc-d"' "$B/"; yes "из рекордов видны игроки" 'grep -q "\"Ann\",7" "$T/r"'; yes "странный ник пропущен" '! grep -qF "<b>x" "$T/r"'; yes "пустая категория без вкладки" '! grep -q "Рыбалка</button>" "$T/r"'
 yes "построек без фото нет" '! grep -q "class=.bl." "$T/r"'
-ok "онлайн и чат" 200 '"online":2' "$B/live"; yes "чат отдан" 'grep -q "привет" "$T/r"'
+ok "онлайн и чат" 200 '"online":2' "$B/live"; yes "игровое время отдано" 'grep -qE "\"day\":\{\"t\":[0-9]+,\"run\":true" "$T/r"'; yes "чат отдан" 'grep -q "привет" "$T/r"'
 cab "раздел «Сайт»" 200 '"rev":0' '{"do":"site"}'; php -r '$s=json_decode(file_get_contents($argv[1]),true);$d=$s["doc"];foreach($d["blocks"] as &$b){if($b["id"]==="idea"){$b["h"]="Новая идея";$b["t"]="**Жир** [вики](https://wiki.totemcraft.net) [зло](javascript:alert(1)) <script>y</script>";}if($b["type"]==="records")$b["hide"]=["bad_1"];if($b["id"]==="clans")$b["show"]=false;}$d["blocks"][]=["id"=>"evil","type"=>"iframe"];echo json_encode(["do"=>"site-save","rev"=>0,"doc"=>$d]);' "$T/r" > "$T/doc"
 ok "черновик без входа" 401 error "${J[@]}" -d @"$T/doc" "$B/admin"; ok "черновик сохранён" 200 '"rev":1,"changed":true' "${J[@]}" -H "Cookie: $CK" -d @"$T/doc" "$B/admin"; ok "правка из другой вкладки не затирает" 409 error "${J[@]}" -H "Cookie: $CK" -d @"$T/doc" "$B/admin"
 ok "черновика на сайте нет" 200 'Идея и геймплей' "$B/"; ok "чужому черновик не показан" 200 'Идея и геймплей' "$B/?preview"; ok "вошедшему показан" 200 'Новая идея' -H "Cookie: $CK" "$B/?preview"

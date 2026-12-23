@@ -290,6 +290,7 @@ class Chat:
         s = read_json(self.state()) or {}
         self.items, self.last = list({(i[1], i[2], i[4]): i for i in s.get("items", [])}.values()), s.get("last", 0)
         self.start = (s.get("ino"), s.get("pos", 0))
+        self.day = None                                      # игровое время, отдаёт tc_who.py
         self.took, self.alive = s.get("took", []), False     # что уже взяли у бота Core; работает ли он сейчас
         self.before = s.get("event", 0)                       # до 23.12.2026 помнили только последний номер
         self.hold, self.died = [], {}
@@ -367,6 +368,7 @@ class Chat:
         except (OSError, ValueError):
             self.quiet = time.time() + 10       # служба входа перезапускается
             return False
+        self.day = d.get("day")
         if d["boot"] != self.boot:
             self.boot, self.heard = d["boot"], 0
         new = False
@@ -455,7 +457,7 @@ def live(once=False):
                     misses += 1
                     if misses > 1 or once:      # один пропуск ещё не повод: сервер мог задуматься
                         now = {"online": None, "max": None, "players": []}
-            data = dict(now, chat=chat.show(bans.set()))
+            data = dict(now, chat=chat.show(bans.set()), day=chat.day)
             if data != written or asked > time.time() - 2:
                 write(pub("live.json"), dict(data, at=int(time.time())))
                 written = data

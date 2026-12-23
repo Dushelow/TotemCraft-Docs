@@ -99,7 +99,7 @@ window.TC_MAP = { places: <?php echo json_encode($tcPlaces, $tcFlags); ?>, site:
 	document.getElementById('tc-map-retry').addEventListener('click', function () { location.reload(); });
 })();
 </script>
-<?php foreach (['/livemap/overviewerConfig.js', $tcV('js/map-icons.js'), $tcV('js/map-nav.js'), $tcV('js/map-live.js')] as $tcJs): ?>
+<?php foreach (['/livemap/overviewerConfig.js', $tcV('js/map-icons.js'), $tcV('js/map-nav.js'), $tcV('js/map-live.js'), $tcV('js/map-air.js')] as $tcJs): ?>
 <script src="<?php echo $tcJs; ?>" defer data-cfasync="false"></script>
 <?php endforeach; else: ?>
 <script data-cfasync="false">

@@ -166,6 +166,11 @@ class Case(Base):
         self.put("plugins/AdvancedBanX/data/storage.log", f % ("Ann", "ann", "TEMP_MUTE", 5) + " "); self.assertIn("ok", self.talk())
         self.put("plugins/AdvancedBanX/data/storage.log", f % ("Ann", "ann", "BAN", -1) + "  "); self.assertEqual(self.talk(text="ещё"), {"gone": True})
     def test_say_without_rules(self): old = w.clean; w.clean = lambda x: None; self.addCleanup(setattr, w, "clean", old); self.assertEqual(self.talk(), {"error": "bad"}); self.assertEqual(self.g.heard, [])
+    def test_day(self):
+        self.w.clock.ask = lambda c: "Timeline minecraft:day is at 16685 tick(s)"; self.w.day_at = time.time(); self.w._day(); self.assertEqual(self.w.day()[::2], [16685, True])
+        self.w._day(); self.assertFalse(self.w.sun[2])      # тик не сдвинулся: на сервере пусто, время стоит
+        self.w.clock.ask = lambda c: "Can't find element"; self.w._day(); self.assertEqual(self.w.sun[0], 16685)
+        self.w.sun[1] -= 100; self.assertIsNone(self.w.day())
     def test_say_game_down(self): self.rules(); self.g.stop(); self.assertRaises(OSError, self.talk); self.assertFalse(self.w.said)
 
     def test_through_the_door(self):

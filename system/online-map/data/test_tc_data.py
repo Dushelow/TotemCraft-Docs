@@ -106,6 +106,8 @@ class ChatTest(Base):
     def test_said(self):
         c = t.Chat(lambda x: x); f = self.d + "/said"; t.CONF["said"] = "file:" + ("" if f[0] == "/" else "///") + f; now = int(time.time()); say = lambda boot, *i: t.write(f, {"boot": boot, "items": list(i)})
         self.assertFalse(c._said()); c.quiet = 0; say("a", [1, now, "Ann", "RED", "с карты"]); self.assertTrue(c._said()); self.assertFalse(c._said()); say("b", [1, now, "Bob", "", "снова"]); self.assertTrue(c._said()); self.assertEqual([i[2:] for i in c.items], [["Ann", "RED", "с карты", 0], ["Bob", "", "снова", 0]])
+    def test_day(self):
+        c = t.Chat(lambda x: x); f = self.d + "/said"; t.CONF["said"] = "file:" + ("" if f[0] == "/" else "///") + f; t.write(f, {"boot": "a", "items": [], "day": [5, 6, True]}); c._said(); self.assertEqual(c.day, [5, 6, True])
     def test_yesterday(self):
         late = time.strftime("%H:%M:%S", time.gmtime(time.time() + 3 * 3600 + 1800))
         c = t.Chat(lambda x: x); self.put("logs/latest.log", self.line("<Ann> вчера", h=late)); c.poll(); c.log.close()

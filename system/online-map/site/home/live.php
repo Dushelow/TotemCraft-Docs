@@ -9,4 +9,6 @@ $all = $d['players'] ?? []; $players = array_values(array_filter($all, fn($p) =>
 $ok = isset($d['online']) && time() - ($d['at'] ?? 0) < 90;
 $out = ['online' => $ok ? max(0, $d['online'] - count($all) + count($players)) : null, 'max' => $ok ? $d['max'] : null];
 if (!isset($_GET['n'])) $out += ['players' => $ok ? $players : [], 'chat' => array_values(array_filter($d['chat'] ?? [], fn($c) => $seen($c[2] ?? null) && $c[1] > time() - 86400 && (!in_array($c[5] ?? 0, [1, 2, 3], true) || !array_filter(preg_split('/[^\w.]+/', (string) $c[4]), fn($w) => !$seen($w)))))];
+/* Игровое время: сколько тиков суток сейчас (0 = 6:00) и идёт ли оно */
+if (!isset($_GET['n']) && is_array($t = $d['day'] ?? null) && time() - $t[1] < 90) $out['day'] = ['t' => ((int) $t[0] + ($t[2] ? max(0, time() - (int) $t[1]) * 20 : 0)) % 24000, 'run' => (bool) $t[2]];
 tc_out(200, $out);
