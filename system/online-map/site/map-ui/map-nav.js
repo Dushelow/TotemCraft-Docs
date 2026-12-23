@@ -42,11 +42,16 @@ function TMap(box, opt) {
     raf = 0; var w = box.clientWidth, h = box.clientHeight, q = k(); if (!w) return;
     me.c[0] = Math.max(153216, Math.min(633216, me.c[0])); me.c[1] = Math.max(274598, Math.min(517798, me.c[1]));
     var o = me.screen([0, 0]); base.style.cssText = 'left:' + o[0] + 'px;top:' + o[1] + 'px;width:' + 786432 * q + 'px;height:' + 786432 * q + 'px';
-    var tz = Math.max(0, Math.min(11, Math.ceil(me.z - .35))), seen = {}, a = me.at(0, 0), b = me.at(w, h), S = 384 * Math.pow(2, 11 - tz), s = S * q;
-    if (tz > 3) for (var x = Math.floor(a[0] / S); x <= b[0] / S; x++) for (var y = Math.floor(a[1] / S); y <= b[1] / S; y++) {
-      var id = tz + '_' + x + '_' + y, t = tiles[id]; seen[id] = 1;
-      if (!t) { t = tiles[id] = el('img', { alt: '', style: 'opacity:0', on: { load: function () { this.dataset.ok = 1; this.style.opacity = 1; clearTimeout(clean); clean = setTimeout(sweep, 250); }, error: function () { this.dataset.ok = 1; } } }); t.src = url(tz, x, y); t.style.zIndex = tz; T.appendChild(t); }
-    }
+    var tz = Math.max(0, Math.min(11, Math.ceil(me.z - .35))), seen = {}, a = me.at(0, 0), b = me.at(w, h);
+    /* Сначала вид в четыре раза крупнее: его картинок две-четыре, приходят сразу и видно, что где. Поверх ложится чёткий */
+    [tz - 2, tz].forEach(function (lv) {
+      var S = 384 * Math.pow(2, 11 - lv); if (lv > 3) for (var x = Math.floor(a[0] / S); x <= b[0] / S; x++) for (var y = Math.floor(a[1] / S); y <= b[1] / S; y++) {
+        var id = lv + '_' + x + '_' + y, t = tiles[id]; seen[id] = 1;
+        if (!t) { t = tiles[id] = el('img', { alt: '', style: 'opacity:0', on: { load: function () { this.dataset.ok = 1; this.style.opacity = 1; clearTimeout(clean); clean = setTimeout(sweep, 250); }, error: function () { this.dataset.ok = 1; } } }); if (lv < tz) t.fetchPriority = 'high'; t.src = url(lv, x, y); t.style.zIndex = lv; T.appendChild(t); }
+      }
+    });
+    /* Проскочили масштаб или место, а картинка ещё в пути: отменяем, чтобы не задерживала нужные */
+    Object.keys(tiles).forEach(function (id) { var t = tiles[id]; if (!seen[id] && !t.dataset.ok) { t.src = 'data:,'; t.remove(); delete tiles[id]; } });
     Object.keys(tiles).forEach(function (id) { var g = id.split('_').map(Number), S2 = 384 * Math.pow(2, 11 - g[0]), p = me.screen([g[1] * S2, g[2] * S2]), t = tiles[id]; t.dataset.on = seen[id] ? 1 : ''; t.style.left = p[0] + 'px'; t.style.top = p[1] + 'px'; t.style.width = t.style.height = S2 * q + .6 + 'px'; });
     clearTimeout(clean); clean = setTimeout(sweep, 400);
     pins.forEach(function (n) { var p = me.screen(n.p); n.e.style.left = p[0] + 'px'; n.e.style.top = p[1] - 5 + 'px'; n.e.style.display = p[0] < -90 || p[1] < -10 || p[0] > w + 90 || p[1] > h + 40 || (n.min && me.z < n.min) ? 'none' : ''; });

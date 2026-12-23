@@ -16,3 +16,19 @@
          with FileReplacer(imgpath, capabilities=self.fs_caps) as tmppath:
              if self.imgextension == 'jpg':
                  tileimg.convert('RGB').save(tmppath, "jpeg", quality=self.options['imgquality'],
+--- a/overviewer_core/assetmanager.py
++++ b/overviewer_core/assetmanager.py
+@@ -126,7 +126,12 @@
+         dump['worlds'] = worlds
+         dump['map'] = dict()
+         dump['map']['debug'] = False
+-        dump['map']['cacheTag'] = str(int(time.time()))
++        # TotemCraft: a permanent tag, otherwise every render drops all cached tiles
++        try:
++            with open("/home/mapper/cache-tag") as tag:
++                dump['map']['cacheTag'] = str(int(tag.read()))
++        except (OSError, ValueError):
++            dump['map']['cacheTag'] = str(int(time.time()))
+         dump['map']['north_direction'] = 'lower-left'   # only temporary
+         dump['map']['controls'] = {
+             'pan': True,
