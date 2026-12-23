@@ -374,6 +374,8 @@ F.work = async () => {
       LOG.length = 0; t0 = Date.now(); v0 = vn();
       if (ms) every(1.5, 4, () => { const s = Date.now(); while (Date.now() - s < ms) {} });
       try { r = await F[FN](); } catch (e) { r = { bad: ['упал: ' + e.message.slice(0, 160)], info: '' }; }
+      // связь оборвал компьютер, а не сервер и не бот (кик сервера - это провал)
+      if (r.bad.length && LOG.some((l) => /ECONNABORTED|ECONNRESET/.test(l))) { r.skip = true; r.bad.unshift('обрыв сети на этом компьютере'); }
       for (const t of timers) t.stop ? t.stop() : clearTimeout(t); timers = [];
       if (!r.skip) break; console.log('   заход заново: ' + r.bad[0]);
     }

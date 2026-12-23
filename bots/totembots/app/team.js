@@ -51,10 +51,20 @@ class Team {
     let P = pools.get(k);
     if (!P || !P.live.size || now - P.at > 20000) { P = { at: now, got: new Map(), live: new Set() }; pools.set(k, P); }
     P.live.add(this);
-    const sum = () => [...P.got.values()].reduce((s, n) => s + n, 0);
-    // soon - вместе с тем, что уже сломано и лежит на земле или ломается: иначе двое добирали лишнее, пока вещи летят (стенд 20.12: 14 из 11)
-    P.soon = P.soon || new Map();
-    return { add: (n, soon = n) => { P.got.set(this, n); P.soon.set(this, Math.max(n, soon)); }, soon: () => want - [...P.soon.values()].reduce((s, n) => s + n, 0), left: () => want - sum(), mates: () => P.got.size > 1 || P.live.size > 1, total: sum, end: () => { P.live.delete(this); if (!P.live.size) pools.delete(k); } };
+    // Счёт по факту на этот миг: у каждого в руках + лежит на земле + ломается сейчас. Раньше каждый сообщал своё число в начале
+    // своего круга: сосед подобрал чужое, а в счёте этого ещё нет - и копали лишнее (стенд 23.12: 16 из 12)
+    P.now = P.now || new Map();
+    const num = (f) => { try { return Math.max(0, f()) || 0; } catch { return 0; } };
+    const sum = () => { for (const [t, w] of P.now) if (P.live.has(t)) P.got.set(t, num(w.gain)); return [...P.got.values()].reduce((s, n) => s + n, 0); };
+    const flying = () => [...P.now].filter(([t]) => P.live.has(t)).reduce((s, [, w]) => ({ dig: s.dig + (w.dig ? 1 : 0), ground: Math.max(s.ground, w.lost ? 0 : num(w.ground)) }), { dig: 0, ground: 0 });
+    return {
+      watch: (gain, ground) => P.now.set(this, { gain, ground, dig: false, lost: false }),
+      digging: (on) => { const w = P.now.get(this); if (w) w.dig = on; },
+      lost: () => { for (const w of P.now.values()) w.lost = true; },   // лежит, но не достать - больше не считать
+      add: (n) => { P.got.set(this, n); }, left: () => want - sum(), soon: () => { const f = flying(); return want - sum() - f.dig - f.ground; },
+      mates: () => P.got.size > 1 || P.live.size > 1, total: sum,
+      end: () => { sum(); P.live.delete(this); if (!P.live.size) pools.delete(k); },
+    };
   }
 
   /** Дело, которое вдвоём не делают, уже делает другой бот: вернёт его имя. */
