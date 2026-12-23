@@ -30,9 +30,11 @@
 		var f = el('span', 'ch-face'), u = 'url(' + SKINS + encodeURIComponent(p[1]) + ')', a = el('i'), b = el('i'); a.style.backgroundImage = u + ',url(' + SKINS + 'def-wide-steve.png)'; b.style.backgroundImage = u;
 		f.title = p[0]; f.setAttribute('role', 'img'); f.setAttribute('aria-label', p[0]); f.appendChild(a); f.appendChild(b); return f;
 	}
+	/* Кого видно, но в Энде: на карте метки нет, говорим об этом в списке */
+	function name(p) { var w = Who && Who.seen && Who.seen().filter(function (x) { return x.nick === p[0]; })[0], s = el('span', '', p[0]); if (w && w.on && w.where === 'end') s.appendChild(el('em', 'ch-end', ' в Энде')); return s; }
 	function online(on, d) {
 		top2.hidden = !on; top2.classList.toggle('zero', !d.online); if (!on) return; chipText.textContent = people(d.online); chip.disabled = !d.players.length; if (chip.disabled) list(false);
-		var at = who.scrollTop; who.textContent = ''; d.players.forEach(function (p) { var r = el('div', 'ol-r'), f = face(p); f.setAttribute('aria-hidden', 'true'); r.dataset.nick = p[0]; r.appendChild(f); r.appendChild(el('span', '', p[0])); who.appendChild(r); });
+		var at = who.scrollTop; who.textContent = ''; d.players.forEach(function (p) { var r = el('div', 'ol-r'), f = face(p); f.setAttribute('aria-hidden', 'true'); r.dataset.nick = p[0]; r.appendChild(f); r.appendChild(name(p)); who.appendChild(r); });
 		if (d.online > d.players.length && d.players.length) who.appendChild(el('small', '', 'и ещё ' + (d.online - d.players.length))); who.scrollTop = at;
 	}
 	/* Раскрытие и сворачивание: край чата плавно едет вверх или вниз, поле внизу не шевелится */
@@ -99,7 +101,7 @@
 		box.classList.toggle('off', !on);
 		count.textContent = ''; count.appendChild(el('b', '', on ? people(d.online) : 'Открыть чат')); if (on && d.online) count.appendChild(document.createTextNode(' из ' + d.max));
 		var fat = faces.scrollTop; faces.textContent = ''; faces.hidden = !on || !d.players.length;
-		if (on) d.players.forEach(function (p) { var f = face(p), n = el('span', 'ch-n'); f.removeAttribute('role'); f.removeAttribute('aria-label'); n.dataset.nick = n.title = p[0]; n.appendChild(f); n.appendChild(el('span', '', p[0])); faces.appendChild(n); });
+		if (on) d.players.forEach(function (p) { var f = face(p), n = el('span', 'ch-n'); f.removeAttribute('role'); f.removeAttribute('aria-label'); n.dataset.nick = n.title = p[0]; n.appendChild(f); n.appendChild(name(p)); faces.appendChild(n); });
 		if (on && d.online > d.players.length && d.players.length) faces.appendChild(el('small', '', 'и ещё ' + (d.online - d.players.length))); faces.scrollTop = fat;
 		/* Строка пропала (игрока скрыли, событие устарело) или пришла с опозданием: рисуем заново, но место чтения не сдвигаем. Номера начались заново: чат с нуля */
 		var ids = chat.map(function (m) { return m[0]; }), last = Math.max.apply(null, ids.concat(0)), top = log.scrollTop, end = log.scrollHeight - top - log.clientHeight < 40, now = Date.now() / 1000;
