@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily statistics copy after restart (04:30) and records (05:20)
+
+[Timer]
+OnCalendar=*-*-* 05:25:00 Europe/Moscow
+Persistent=true
+
+[Install]
+WantedBy=timers.target

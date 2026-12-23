@@ -4,7 +4,8 @@
 Каждые 10 минут забирает с сайта копию (места, заявки, объявление, журнал) и:
   - раз в день кладёт её в /var/lib/totemcraft-map-watch/copies/ГГГГ-ММ-ДД.json (хранит 60 дней);
   - пишет в админ-чат Discord, если появились новые заявки или сайт не отвечает 30 минут (и когда снова ответил),
-    или копия сайта и вики (site-backup) не делалась двое суток, или копии заняли больше 1 ГБ.
+    или копия сайта и вики (site-backup) не делалась двое суток, или копии заняли больше 1 ГБ,
+    или двое суток нет нового снимка статистики игроков (tc-days, из него считаются рекорды месяца и итоги года).
 Проверить без отправки и без записи: map_watch.py --dry-run
 """
 import datetime
@@ -22,6 +23,7 @@ ADMIN_CHAT = '1454170538095153252'
 HOME = '/var/lib/totemcraft-map-watch'
 COPY = re.compile(r'^\d{4}-\d\d-\d\d\.json$')
 BACKUP = '/var/lib/totemcraft-site-backup/ok.json'
+DAYS = '/var/lib/tc-site/days'
 KEEP, FAILS = 60, 3
 OLD_HOURS, MAX_MB = 48, 1024
 
@@ -59,6 +61,27 @@ def backup(state, info, now):
         say.append(f"⚠️ Копии сайта и вики заняли {info['mb']} МБ, обычно меньше {MAX_MB}.")
     state.update(backup_old=old, backup_big=big)
     return state, say
+
+
+def days(state, last, now):
+    """Снимки статистики. last: дата последнего файла или None, если папки нет (сбор ещё не ставили)"""
+    state, say = dict(state), []
+    if last is None:
+        return state, say
+    old = now - last > OLD_HOURS * 3600
+    if old and not state.get('days_old'):
+        say.append('⚠️ Статистика игроков для рекордов и итогов года не сохраняется больше двух суток. Причина: `journalctl -u tc-days` на игровом сервере.')
+    if state.get('days_old') and not old:
+        say.append('Статистика игроков снова сохраняется.')
+    state['days_old'] = old
+    return state, say
+
+
+def last_day():
+    try:
+        return max((os.stat(f'{DAYS}/{f}').st_mtime for f in os.listdir(DAYS) if f.endswith('.json.gz')), default=0)
+    except OSError:
+        return None
 
 
 def good(data):
@@ -109,6 +132,8 @@ def main():
     except (OSError, ValueError):
         info = {}
     state, more = backup(state, info, time.time())
+    say += more
+    state, more = days(state, last_day(), time.time())
     say += more
     if dry:
         print('мест:', len(data['places']) if data else '-', '| отправили бы:', say)

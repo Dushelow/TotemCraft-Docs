@@ -1,0 +1,24 @@
+[Unit]
+Description=TotemCraft: daily copy of player statistics
+After=tc-records.service
+StartLimitIntervalSec=2h
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+User=mapper
+ExecStart=/usr/bin/python3 /opt/tc-data/tc_days.py save
+StateDirectory=tc-site
+StateDirectoryMode=0755
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=50%
+MemoryMax=700M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+Environment=PYTHONDONTWRITEBYTECODE=1
+# не вышло (диск занят, игра ещё сохраняет): ещё три попытки за час
+Restart=on-failure
+RestartSec=15min
