@@ -2,8 +2,8 @@
    Вошедший игрок пишет отсюда в общий чат (/me, do: say). Данные: /live. Не загрузилось или сервер молчит: карта работает как раньше, просто без чата. */
 (function () {
 	'use strict';
-	var SKINS = '/livemap/tc/skins/', FADE = 11000, KEEP = 180, Who = window.tcWho || null, ROOT = window.tcMapRoot || document.body; // новая карта: её окно, прежняя (?old=1): вся страница
-	var open = false, seen = 0, first = true, timer = 0, all = [], phone = matchMedia('(max-width: 860px)');
+	var SKINS = '/livemap/tc/skins/', FADE = 11000, KEEP = 180, SHOWN = 3, Who = window.tcWho || null, ROOT = window.tcMapRoot || document.body; // новая карта: её окно, прежняя (?old=1): вся страница
+	var open = false, seen = 0, first = true, timer = 0, all = [], phone = matchMedia('(max-width: 860px)'), calm = matchMedia('(prefers-reduced-motion: reduce)'), fold = null;
 	function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
 	function svg(size, path) { return '<svg viewBox="0 0 24 24" width="' + size + '" height="' + size + '" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true">' + path + '</svg>'; }
 	var DS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></svg>';
@@ -35,9 +35,17 @@
 		var at = who.scrollTop; who.textContent = ''; d.players.forEach(function (p) { var r = el('div', 'ol-r'), f = face(p); f.setAttribute('aria-hidden', 'true'); r.dataset.nick = p[0]; r.appendChild(f); r.appendChild(el('span', '', p[0])); who.appendChild(r); });
 		if (d.online > d.players.length && d.players.length) who.appendChild(el('small', '', 'и ещё ' + (d.online - d.players.length))); who.scrollTop = at;
 	}
+	/* Раскрытие и сворачивание: край чата плавно едет вверх или вниз, поле внизу не шевелится */
+	function slide(low, up) {
+		if (calm.matches || !panel.animate) return null; var shut = 'inset(' + Math.max(0, panel.offsetHeight - low) + 'px -1px -1px -1px round 6px)', wide = 'inset(-24px -24px -24px -24px round 6px)', k = [{ clipPath: shut }, { clipPath: wide }], o = { duration: up ? 280 : 220, easing: 'cubic-bezier(.22,.8,.3,1)', fill: up ? 'none' : 'forwards' };
+		var run = [panel.animate(up ? k : k.reverse(), o)].concat([head, faces, log].map(function (e) { var f = [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }]; return e.animate(up ? f : f.reverse(), { duration: o.duration, easing: 'ease-out', fill: o.fill }); }));
+		if (up) return true; /* доехали: снимаем обрезку вместе с раскрытым видом, иначе она спрячет и поле */
+		fold = { end: function () { fold = null; run.forEach(function (x) { x.onfinish = null; x.cancel(); }); } }; run[0].onfinish = function () { box.classList.remove('on'); fold.end(); }; return true;
+	}
 	function toggle(yes, typing) {
-		if (open === yes) return; open = yes; box.classList.toggle('on', yes); ROOT.classList.toggle('ch-open', yes); call.setAttribute('aria-expanded', yes); fresh.textContent = '';
-		if (yes) { log.scrollTop = log.scrollHeight; if (!typing) close.focus({ preventScroll: true }); } else { input.blur(); if (box.contains(document.activeElement)) call.focus({ preventScroll: true }); note(''); rest(); }
+		if (open === yes) return; open = yes; var low = bar.offsetHeight + 4; if (fold) { fold.end(); } ROOT.classList.toggle('ch-open', yes);
+		if (yes) { box.classList.add('on'); slide(low, true); } else { if (!slide(low, false)) box.classList.remove('on'); } call.setAttribute('aria-expanded', yes); fresh.textContent = '';
+		if (yes) { log.scrollTop = log.scrollHeight; if (!typing) close.focus({ preventScroll: true }); } else { input.blur(); if (box.contains(document.activeElement)) call.focus({ preventScroll: true }); note(''); }
 		ask();
 	}
 	/* Нажали мимо или ушли с чата клавишей: сворачиваем, набранное остаётся в поле. Кнопки карты слева и окно входа сами знают, что делать с чатом */
@@ -104,17 +112,27 @@
 		if (!chat.length && !log.children.length) log.appendChild(el('p', 'ch-no', 'Сегодня в общем чате пока тихо.'));
 		else { var no = log.querySelector('.ch-no'); if (no && chat.length) no.remove(); }
 		tidy(); log.scrollTop = end || first ? log.scrollHeight : top;
-		if (!open && !first) news.filter(function (m) { return now - m[1] < 300; }).slice(-4).forEach(function (m) {
-			var p = line(m); p.dataset.i = m[0]; p.classList.add('nu'); fresh.appendChild(p); while (fresh.children.length > 4) fresh.firstChild.remove();
-			setTimeout(function () { p.classList.add('off'); setTimeout(rest, 600); }, FADE);
-		});
-		seen = last; first = false; rest();
+		if (!open) { if (first) peek(); else { var now2 = news.filter(function (m) { return now - m[1] < 300; }).slice(-SHOWN); if (now2.length) put(now2); } if (first || news.length) quiet(FADE); }
+		seen = last; first = false;
 	}
-	/* Новые строки яркие. Прочитанные бледнеют, на компьютере две последние остаются над полем, на телефоне места мало, там они пропадают */
-	function rest() {
-		if (open) return; var stay = phone.matches ? 0 : 2; if (stay && fresh.children.length < stay) { fresh.textContent = ''; all.slice(-stay).forEach(function (m) { var p = line(m); p.dataset.i = m[0]; p.className += ' off'; fresh.appendChild(p); }); }
-		Array.prototype.slice.call(fresh.children, 0, stay ? -stay : undefined).forEach(function (p) { if (p.classList.contains('off')) p.remove(); });
+	/* Свёрнутый чат. Новая строка мягко встаёт снизу, прежние плавно поднимаются. Стало тихо: строки гаснут сверху вниз, карта чистая.
+	   Навели на поле: последние строки возвращаются и ждут, пока не уйдут с него */
+	var EASE = 'cubic-bezier(.22,.8,.3,1)', hush = 0, over = false;
+	function move(e, frames, ms, wait) { return calm.matches || !e.animate ? null : e.animate(frames, { duration: ms, delay: wait || 0, easing: EASE, fill: 'backwards' }); }
+	function put(list) {
+		var kids = Array.prototype.slice.call(fresh.children), was = kids.map(function (p) { return p.getBoundingClientRect().top; });
+		list.forEach(function (m, i) { var p = line(m); p.dataset.i = m[0]; fresh.appendChild(p); move(p, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], 420, i * 110); });
+		kids.forEach(function (p, i) { var d = was[i] - p.getBoundingClientRect().top; if (d) move(p, [{ transform: 'translateY(' + d + 'px)' }, { transform: 'none' }], 420); });
+		var live = Array.prototype.filter.call(fresh.children, function (p) { return !p.gone; }); live.slice(0, Math.max(0, live.length - SHOWN)).forEach(function (p) { leave(p, 0); });
 	}
+	function leave(p, wait) {
+		if (p.gone) return; p.gone = true; var a = move(p, [{ opacity: 1 }, { opacity: 0 }], 900, wait); if (!a) { p.remove(); return; }
+		a.effect.updateTiming({ fill: 'both', easing: 'ease-in-out' }); a.onfinish = function () { p.remove(); };
+	}
+	function quiet(ms) { clearTimeout(hush); hush = setTimeout(function () { if (over || open) return; Array.prototype.filter.call(fresh.children, function (p) { return !p.gone; }).forEach(function (p, i) { leave(p, i * 180); }); }, ms); }
+	function peek() { if (open || phone.matches) return; var live = Array.prototype.filter.call(fresh.children, function (p) { return !p.gone; }); if (live.length) return; fresh.textContent = ''; put(all.slice(-SHOWN)); }
+	box.addEventListener('pointerenter', function (e) { if (e.pointerType !== 'mouse') return; over = true; clearTimeout(hush); peek(); });
+	box.addEventListener('pointerleave', function () { over = false; quiet(2500); });
 	var misses = 0;
 	function ask() {
 		clearTimeout(timer); if (document.hidden) return;
