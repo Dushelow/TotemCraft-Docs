@@ -3,7 +3,7 @@
    Ни одного года в коде нет: 28 декабря каждый год проходит по одним правилам. */
 require_once __DIR__ . '/home-store.php';
 const TC_YEAR_DAY = '12-28', TC_YEAR_HOUR = 6; // день рождения сервера; к шести утра по Москве год уже посчитан
-const TC_YEAR_BEFORE = 14, TC_YEAR_AFTER = 14; // сколько дней до и после висит полоса на главной
+const TC_YEAR_BEFORE = 14, TC_YEAR_AFTER = 14; // сколько дней до и после висит карточка на главной; столько же до итогов /year показывает обложку нового года
 
 function tc_year_now(): int { return (int) (getenv('TC_NOW') ?: time()); }
 function tc_years(): array {
@@ -11,12 +11,12 @@ function tc_years(): array {
 	$y = array_values(array_filter(is_array($y) ? $y : [], fn($n) => is_int($n) && $n > 2000 && $n < 2200)); sort($y); return $y;
 }
 function tc_year_data(int $y): array { return in_array($y, tc_years(), true) ? tc_feed("year-$y.json", 3600, 400 * 86400) : []; }
-/* Что сейчас с праздником: ['soon', год, время итогов], ['ready', год] или [] */
+/* Что сейчас с праздником: ['soon', год, время итогов], ['ready', год] или []. Итоги появились раньше срока: открываем сразу */
 function tc_year_state(): array {
 	$now = tc_year_now(); $tz = new DateTimeZone('Europe/Moscow'); $y = (int) (new DateTime("@$now"))->setTimezone($tz)->format('Y');
 	foreach ([$y, $y - 1] as $n) {
 		$at = (new DateTime("$n-" . TC_YEAR_DAY . sprintf(' %02d:00', TC_YEAR_HOUR), $tz))->getTimestamp();
-		if ($now < $at && $at - $now <= TC_YEAR_BEFORE * 86400) return ['soon', $n, $at];
+		if ($now < $at && $at - $now <= TC_YEAR_BEFORE * 86400) return in_array($n, tc_years(), true) ? ['ready', $n] : ['soon', $n, $at];
 		if ($now >= $at && $now - $at <= TC_YEAR_AFTER * 86400) return in_array($n, tc_years(), true) ? ['ready', $n] : []; // не посчиталось: молчим, а не обещаем
 	}
 	return [];
@@ -28,15 +28,13 @@ function tc_year_next(): int {
 	foreach ([$y - 1, $y] as $n) if ($now >= $at($n) && $now - $at($n) <= TC_YEAR_AFTER * 86400 && !in_array($n, tc_years(), true)) return 0;
 	return $now < $at($y) ? $at($y) : $at($y + 1);
 }
+/* Год на обложке, пока его итогов нет */
+function tc_year_cover(): int { $n = tc_year_next(); $d = (new DateTime('@' . ($n ?: tc_year_now())))->setTimezone(new DateTimeZone('Europe/Moscow')); return (int) $d->format('Y') - ($n === 0 && $d->format('m') === '01' ? 1 : 0); }
 /* Сколько лет серверу 28 декабря года $y: открылся в 2025 */
 function tc_year_age(int $y): string { $n = $y - 2025; $a = $n % 100; $b = $n % 10; return $n === 1 ? 'год' : "$n " . ($a > 10 && $a < 20 || $b === 0 || $b > 4 ? 'лет' : ($b === 1 ? 'год' : 'года')); }
 /* Карточка на главной: листок календаря и одна строка. На компьютере лежит поверх картинки и ничего не сдвигает, на телефоне строка под шапкой */
 function tc_year_banner(): string {
-	$s = tc_year_state(); if (!$s) return ''; $age = tc_year_age($s[1]); $sub = 'Посмотрите свою статистику за год';
-	if ($s[0] === 'soon') {
-		$tz = new DateTimeZone('Europe/Moscow'); $day = fn(int $at) => new DateTime((new DateTime("@$at"))->setTimezone($tz)->format('Y-m-d')); $n = $day(tc_year_now())->diff($day($s[2]))->days; $a = $n % 100; $b = $n % 10;
-		$sub = 'Статистика каждого игрока ' . ($n === 0 ? 'сегодня' : ($n === 1 ? 'завтра' : "через\u{a0}$n\u{a0}" . ($a > 10 && $a < 20 || $b === 0 || $b > 4 ? 'дней' : ($b === 1 ? 'день' : 'дня'))));
-	}
+	$s = tc_year_state(); if (!$s) return ''; $age = tc_year_age($s[1]); $sub = $s[0] === 'soon' ? 'Скоро покажем итоги года каждого игрока' : "Итоги $s[1] готовы, посмотрите свои";
 	return "<a class='yb' href='/year'><span class='yb-d' aria-label='28 декабря'><b>28</b><small>декабря</small></span><span class='yb-x'><b>Серверу $age</b><span>$sub</span></span>"
 		. "<svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M9 5l7 7-7 7'/></svg></a>";
 }

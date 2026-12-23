@@ -119,33 +119,30 @@
 		if (D.soon) { var nx = el('p', 'yr-nx', 'Новые итоги откроются ' + new Date(D.soon * 1000).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' }) + '. Пока здесь прошлые.'); f.insertBefore(nx, f.firstChild); }
 		r.appendChild(f); r.appendChild(w); g.appendChild(st); g.appendChild(r); root.appendChild(g);
 		if (D.me && (D.me.p || D.asked)) take(D.me, D.asked); if (!S.length) empty('Введите свой ник');
-		if (!D.asked && known()) ask(known());
-		return function () { clearTimeout(timer); document.removeEventListener('keydown', keys); document.removeEventListener('visibilitychange', away); };
+		if (!D.asked && known() && !o.wait) ask(known());
+		return { take: take, stop: function () { clearTimeout(timer); document.removeEventListener('keydown', keys); document.removeEventListener('visibilitychange', away); } };
 	};
-	/* До итогов: сколько ждать. Дошло до нуля: перезагрузка покажет готовое */
-	window.tcCount = function (box, to, done) {
-		function tick() { var s = Math.max(0, Math.floor(to - Date.now() / 1000)), v = [[Math.floor(s / 86400), 'день', 'дня', 'дней'], [Math.floor(s / 3600) % 24, 'час', 'часа', 'часов'], [Math.floor(s / 60) % 60, 'минута', 'минуты', 'минут']]; box.textContent = ''; if (!s) { clearInterval(id); if (done) setTimeout(done, 60000 + Math.random() * 60000); return; } v.forEach(function (x) { var e = el('div'); e.appendChild(el('b', '', x[0])); e.appendChild(el('span', '', word(x[0], x[1], x[2], x[3]))); box.appendChild(e); }); }
-		var id = setInterval(tick, 20000); tick(); return function () { clearInterval(id); };
-	};
-	/* Итогов ещё нет: своя страница, один экран. Огромное число дня итогов, отсчёт и поле для ника. По нику видно то, что уже посчитано в рекордах, ник запоминаем до дня итогов */
-	window.tcYearSoon = function (root, D, o) {
-		var when = D.soon ? new Date(D.soon * 1000) : null, zone = 'Europe/Moscow', day = when ? when.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: zone }) : '', h1 = root.querySelector('h1'), name = h1.textContent, fig = null;
-		var text = el('div', 'ys-c'), form = el('form', 'yr-q'), inp = el('input'), go = el('button', 'yr-b', 'Показать'), msg = el('p', 'yr-m', 'Запомним ник и откроем ваши итоги сразу.'), have = el('div', 'yr-s'), turn = 0;
-		h1.textContent = ''; h1.appendChild(el('em', '', day || 'Считаем итоги')); h1.appendChild(el('span', '', name)); text.appendChild(h1);
-		text.appendChild(el('p', '', day ? 'Сколько вы наиграли, прошли и добыли за год, самое редкое достижение и ваш титул.' : 'Итоги года почти готовы. Загляните сюда чуть позже.'));
-		if (day) { var n = el('div', 'ys-n', when.toLocaleDateString('en-US', { day: 'numeric', timeZone: zone })), cd = el('div', 'yr-cd'); n.setAttribute('aria-hidden', 'true'); root.appendChild(n); text.appendChild(cd); window.tcCount(cd, D.soon, function () { location.reload(); }); }
-		/* Игрок со своим скином встаёт рядом с числом */
+	/* Обложка года, как у Spotify: огромные цифры и одна кнопка. Итогов ещё нет (D.year пуст): по нику видно то, что уже посчитано в рекордах, ник запоминаем.
+	   Итоги есть: кнопка сворачивает обложку в карточку с кадрами, open(данные игрока, ник, обложка) рисует саму страницу итогов */
+	window.tcYearCover = function (root, D, o, open) {
+		var ready = !!D.year, h1 = root.querySelector('h1'), name = h1.textContent, fig = null, digits = el('div', 'ys-n', String(D.cover).slice(-2));
+		var text = el('div', 'ys-c'), form = el('form', 'yr-q'), inp = el('input'), go = el('button', 'yr-b', ready ? 'Смотреть итоги' : 'Показать'), msg = el('p', 'yr-m', ready ? '' : 'Запомним ник и откроем ваши итоги сразу.'), have = el('div', 'yr-s'), turn = 0;
+		h1.textContent = ''; h1.appendChild(el('em', '', 'Итоги ' + D.cover)); h1.appendChild(el('span', '', name)); text.appendChild(h1); digits.setAttribute('aria-hidden', 'true'); root.appendChild(digits);
+		text.appendChild(el('p', '', ready ? 'Сколько вы наиграли, прошли и добыли за год, самое редкое достижение и ваш титул.' : D.soon ? 'Уже скоро: сколько вы наиграли, прошли и добыли за год, самое редкое достижение и ваш титул.' : 'Итоги уже считаются. Загляните сюда чуть позже.'));
+		/* Игрок со своим скином встаёт рядом с цифрами */
 		function stand(skin) { if (fig) { fig.remove(); fig = null; } if (!skin || !/^[\w-]+\.png$/.test(skin[0])) return; var c = fig = el('canvas', 'ys-f'); c.width = 18; c.height = 34; c.setAttribute('aria-hidden', 'true'); image(o.skin(skin[0])).then(function (im) { if (fig !== c) return; draw(c.getContext('2d'), im, skin[1], 1, 1, 1); root.appendChild(c); }, function () {}); }
 		inp.placeholder = 'Ваш ник'; inp.setAttribute('aria-label', 'Ник игрока'); inp.autocomplete = 'off'; inp.spellcheck = false; inp.maxLength = 17; inp.setAttribute('autocapitalize', 'off'); go.type = 'submit'; msg.setAttribute('role', 'status'); form.appendChild(inp); form.appendChild(go);
-		text.appendChild(form); text.appendChild(msg); root.appendChild(text); root.appendChild(have);
+		text.appendChild(form); text.appendChild(msg); if (!ready && D.last) { var a = el('a', 'ys-a', 'Итоги ' + D.last); a.href = '/year?y=' + D.last; text.appendChild(a); } root.appendChild(text); root.appendChild(have);
 		var KIND = { hours: ['часов в игре', 'час в игре', 'часа в игре'], mined: ['блоков добыто', 'блок добыт', 'блока добыто'], fly: ['км на элитрах', 'км на элитрах', 'км на элитрах'], fish: ['рыб поймано', 'рыба поймана', 'рыбы поймано'], mobs: ['мобов убито', 'моб убит', 'моба убито'], deaths: ['смертей', 'смерть', 'смерти'] };
 		function cell(n, text, note) { var e = el('div'); e.appendChild(el('b', '', n)); e.appendChild(el('span', '', text)); if (note) e.appendChild(el('small', '', note)); have.appendChild(e); }
+		function wrong(x, q) { return x.near && x.near.length ? 'Ника «' + q + '» нет. Похожие: ' + x.near.join(', ') + '.' : 'Ника «' + q + '» нет. Проверьте, как он пишется в игре.'; }
 		function ask(q, byHand) {
-			q = q.trim(); if (!q) return inp.focus(); var id = ++turn; msg.textContent = 'Ищем…';
-			o.now(q).then(function (x) {
-				if (id !== turn) return;
-				if (!x.nick) { msg.textContent = x.near && x.near.length ? 'Ника «' + q + '» нет. Похожие: ' + x.near.join(', ') + '.' : 'Ника «' + q + '» нет. Проверьте, как он пишется в игре.'; return; }
-				inp.value = x.nick; keep(x.nick); stand(x.skin); msg.textContent = 'Ник запомнили. ' + (Object.keys(x.top || {}).length ? 'А пока ваши числа за всё время.' : 'Чисел в рекордах у вас пока нет.'); have.textContent = '';
+			q = q.trim(); if (!q) return inp.focus(); var id = ++turn; if (byHand || !ready) msg.textContent = 'Ищем…';
+			(ready ? o.get(q) : o.now(q)).then(function (x) {
+				if (id !== turn) return; if (!x.nick) { msg.textContent = wrong(x, q); return; }
+				inp.value = x.nick; if (byHand) keep(x.nick);
+				if (ready) { msg.textContent = ''; if (byHand) open(x, q, root); else stand(x.p.s); return; }
+				stand(x.skin); msg.textContent = 'Ник запомнили. ' + (Object.keys(x.top || {}).length ? 'А пока ваши числа за всё время.' : 'Чисел в рекордах у вас пока нет.'); have.textContent = '';
 				Object.keys(KIND).forEach(function (k) { var v = x.top[k], w = KIND[k]; if (v) cell(num(v[1]), word(v[1], w[1], w[2], w[0]), v[0] <= 100 ? v[0] + '-е место' : ''); }); if (byHand && have.getBoundingClientRect().top > innerHeight - 80) have.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
 			}, function () { if (id === turn) msg.textContent = 'Не получилось загрузить. Попробуйте ещё раз.'; });
 		}
@@ -153,13 +150,28 @@
 		var T = D.total || {}; [[T.hours, 'час наигран', 'часа наиграно', 'часов наиграно'], [T.mined, 'блок добыт', 'блока добыто', 'блоков добыто'], [T.km, 'км пройден', 'км пройдено', 'км пройдено'], [T.mobs, 'моб убит', 'моба убито', 'мобов убито']].forEach(function (v) { if (v[0] > 0) cell(num(v[0]), word(v[0], v[1], v[2], v[3]) + ' всеми'); });
 		var q = D.asked || known(); if (q) ask(q);
 	};
+	/* Обложка сжимается в карточку: цифры уходят в её середину, вокруг открывается страница итогов, и карточка начинает первый кадр. done: можно начинать */
+	function fold(cover, page, done) {
+		document.body.classList.remove('ys-page'); var card = page.querySelector('.st'), was = cover.getBoundingClientRect();
+		if (calm || !cover.animate) { cover.remove(); window.scrollTo(0, 0); done(); return; }
+		cover.classList.add('go'); cover.style.top = was.top + 'px'; cover.style.height = was.height + 'px'; window.scrollTo(0, 0); var k = card.getBoundingClientRect(); if (k.top > innerHeight * .3) { window.scrollTo(0, k.top - 84); k = card.getBoundingClientRect(); }
+		var c = cover.getBoundingClientRect(), n = cover.querySelector('.ys-n'), r = n.getBoundingClientRect(), z = k.width * .8 / r.width, ease = 'cubic-bezier(.7, 0, .2, 1)', all = { duration: 950, easing: ease, fill: 'forwards' };
+		[].forEach.call(cover.children, function (e) { if (e !== n) e.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, fill: 'forwards' }); });
+		n.animate([{ transform: 'translate(-50%, -50%)', color: '#221d18' }, { color: '#f2c14e', offset: .55 }, { transform: 'translate(-50%, -50%) translate(' + (k.left + k.width / 2 - r.left - r.width / 2) + 'px, ' + (k.top + k.height / 2 - r.top - r.height / 2) + 'px) scale(' + z + ')', color: '#f2c14e' }], all);
+		cover.animate([{ clipPath: 'inset(0px 0px 0px 0px round 0px)' }, { clipPath: 'inset(' + (k.top - c.top) + 'px ' + (c.right - k.right) + 'px ' + (c.bottom - k.bottom) + 'px ' + (k.left - c.left) + 'px round 22px)' }], all).onfinish = function () { setTimeout(function () { done(); cover.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 420, fill: 'forwards' }).onfinish = function () { cover.remove(); }; }, 180); };
+	}
 	/* Ник, под которым вошли на сайт или который набирали здесь раньше */
 	function known() { var me = window.tcWho && window.tcWho.me(); if (me && me.game) return me.nick; try { return localStorage.getItem('tc-year-nick') || ''; } catch (e) { return ''; } }
 	function keep(n) { try { localStorage.setItem('tc-year-nick', n); } catch (e) {} }
 	var data = document.getElementById('tc-year-d'), root = document.getElementById('tc-year');
 	if (!data || !root) return; var D = JSON.parse(data.textContent); var O = { skin: function (f) { return '/livemap/tc/skins/' + f; }, bg: function (i) { return '/img/year/year-' + i + '.webp'; }, now: function (n) { return fetch('/records?json&nick=' + encodeURIComponent(n)).then(function (r) { if (!r.ok) throw 0; return r.json(); }); } };
-	if (!D.year) return window.tcYearSoon(root, D, O);
+	if (!D.year) return window.tcYearCover(root, D, O);
 	var last = D.years[D.years.length - 1], q = function (n) { return (D.year === last ? '' : 'y=' + D.year + '&') + 'nick=' + encodeURIComponent(n); };
-	window.tcYear(root, D, { skin: O.skin, bg: O.bg, link: function (n) { return location.origin + '/year?' + q(n); }, address: function (n) { history.replaceState(null, '', '/year?' + q(n)); },
-		get: function (n) { return fetch('/year?json&y=' + D.year + '&nick=' + encodeURIComponent(n)).then(function (r) { if (!r.ok) throw 0; return r.json(); }); } });
+	O.link = function (n) { return location.origin + '/year?' + q(n); }; O.address = function (n) { history.replaceState(null, '', '/year?' + q(n)); };
+	O.get = function (n) { return fetch('/year?json&y=' + D.year + '&nick=' + encodeURIComponent(n)).then(function (r) { if (!r.ok) throw 0; return r.json(); }); };
+	if (!D.cover) return window.tcYear(root, D, O);
+	window.tcYearCover(root, D, O, function (who, asked, cover) {
+		var page = el('main', 'yr-w'); page.appendChild(el('h1', '', 'Год на TotemCraft')); cover.parentNode.insertBefore(page, cover.nextSibling); O.wait = true;
+		var y = window.tcYear(page, D, O); fold(cover, page, function () { y.take(who, asked); });
+	});
 })();
