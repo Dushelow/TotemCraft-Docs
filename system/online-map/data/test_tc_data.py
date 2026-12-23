@@ -72,6 +72,24 @@ class ChatTest(Base):
         self.assertEqual([i[4] for i in c.items], ["раз", "два"], "после перезапуска службы без повторов")
         self.put("logs/latest.log", self.line("<Ann> 3")); c.poll()
         self.assertEqual([i[4] for i in c.items], ["раз", "два", "3"], "игра начала новый журнал"); self.assertEqual([i[0] for i in c.items], [1, 2, 3]); c.log.close()
+    def feed(self, *items, at=None): self.put("events.json", {"at": at or time.time(), "items": [list(i) for i in items]}); t.CONF["events"] = self.d + "/srv/events.json"
+    def test_chronicle(self):
+        now = int(time.time()); c = t.Chat(lambda x: x); c.quiet = now + 999; log = lambda x: self.line("System chat: " + x, "Server thread")
+        self.feed((1, now - 999, "Ann", "старое", "other"), (2, now, "Ann", "поймал рыбу: треска, 0,8 кг", "fish"), (3, now, "Boss", "отыскал элитры", "other"), (4, now, "Ann", "пал от руки Boss", "death")); self.assertTrue(c.more())
+        self.assertEqual([i[2:] for i in c.items], [["Ann", "", "поймал рыбу: треска, 0,8 кг", 3]]); self.assertFalse(c.more())
+        self.put("logs/latest.log", log("Bob has made the advancement [Stone Age]") + log("Bob was slain by Zombie") + log("Cat was slain by Zombie")); c.poll(); self.assertEqual((len(c.items), len(c.hold)), (1, 2))
+        self.feed((5, now, "Bob", "пал от руки Cat", "death")); c.more(); self.assertEqual(([i[2:] for i in c.items[1:]], [h[2] for h in c.hold]), ([["Bob", "", "пал от руки Cat", 2]], ["Cat"]))
+        c.hold[0] = (0,) + c.hold[0][1:]; self.assertTrue(c.more()); self.assertEqual(c.items[-1][2:], ["Cat", "", "был убит Зомби", 1]); self.assertEqual([i[2] for i in c.show({"cat"})], ["Ann"]); c.log.close()
+        c = t.Chat(lambda x: x); c.quiet = now + 999; self.assertFalse(c.more(), "после перезапуска без повторов")
+    def test_chronicle_down(self):
+        c = t.Chat(lambda x: x); c.quiet = time.time() + 999; self.feed(at=5); c.more(); self.put("logs/latest.log", self.line("System chat: Bob has made the advancement [Stone Age]", "Server thread")); c.poll(); self.assertEqual(len(c.items), 1, "бот не работает: достижения из журнала"); c.log.close()
+    def test_events_do_not_push_talk_out(self):
+        c = t.Chat(lambda x: x); c._add(1, "Ann", "", "разговор", 0)
+        for i in range(t.EVENT_KEEP + 30): c._add(i * 100, "Bob", "", f"рыба {i}", 3)
+        self.assertEqual((len(c.items), c.items[0][4], c.items[1][4]), (t.EVENT_KEEP + 1, "разговор", "рыба 30"))
+    def test_said(self):
+        c = t.Chat(lambda x: x); f = self.d + "/said"; t.CONF["said"] = "file:" + ("" if f[0] == "/" else "///") + f; now = int(time.time()); say = lambda boot, *i: t.write(f, {"boot": boot, "items": list(i)})
+        self.assertFalse(c._said()); c.quiet = 0; say("a", [1, now, "Ann", "RED", "с карты"]); self.assertTrue(c._said()); self.assertFalse(c._said()); say("b", [1, now, "Bob", "", "снова"]); self.assertTrue(c._said()); self.assertEqual([i[2:] for i in c.items], [["Ann", "RED", "с карты", 0], ["Bob", "", "снова", 0]])
     def test_yesterday(self):
         late = time.strftime("%H:%M:%S", time.gmtime(time.time() + 3 * 3600 + 1800))
         c = t.Chat(lambda x: x); self.put("logs/latest.log", self.line("<Ann> вчера", h=late)); c.poll(); c.log.close()

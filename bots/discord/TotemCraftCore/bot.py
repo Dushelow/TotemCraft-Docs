@@ -24,6 +24,7 @@ from discord import app_commands
 from discord.ext import tasks
 from dotenv import load_dotenv
 
+import feed
 import guard
 import lexicon
 import logic
@@ -57,6 +58,10 @@ DUTY_DIR           = os.getenv("DUTY_DIR", "/var/lib/tcclaude")  # ИИ-асси
 
 REPORT_CHANNEL_ID  = int(os.getenv("REPORT_CHANNEL_ID", "1454170538095153249"))   # «отчёты»
 GENERAL_CHANNEL_ID = int(os.getenv("GENERAL_CHANNEL_ID", "1454170538326102214"))  # «общий-чат»
+# хроника и рыбалка для чата на сайте (feed.py): каналы, куда DiscordSRV шлёт карточки, и сам бот DiscordSRV
+FEED_FILE          = os.getenv("FEED_FILE", "/var/lib/tc-events/events.json")
+FEED_CHANNEL_IDS   = [int(x) for x in os.getenv("FEED_CHANNEL_IDS", "1511120208054583327,1507088501974372496").split(",") if x.strip()]
+FEED_BOT_ID        = int(os.getenv("FEED_BOT_ID", "1454174423547383929"))
 GUARD_ON           = os.getenv("GUARD_ON", "1") == "1"
 # Кого звать: роли Модератор и Администратор (&номер) и люди с доступом в админ-чат без роли (просто номер)
 GUARD_PING         = os.getenv("GUARD_PING", "&1454170537113681967,&1454170537113681968,1010967551343349820")
@@ -98,6 +103,7 @@ class TotemCraftCore(discord.Client):
     def __init__(self):
         super().__init__(intents=intents)
         self.store = Storage(DB_PATH)
+        self.feed = feed.Feed(FEED_FILE)
         self._room_lock = asyncio.Lock()
         self.tree = app_commands.CommandTree(self)
         self.guard = guard.Guard(x.strip() for x in GUARD_INVITES_OK.split(",") if x.strip())
@@ -106,6 +112,7 @@ class TotemCraftCore(discord.Client):
     # ── служебное ────────────────────────────────────────────────
     async def setup_hook(self):
         self._prune_loop.start()
+        self._feed_loop.start()
         if os.path.isdir(os.path.join(DUTY_DIR, "outbox")):
             self._duty_loop.start()
         for name in logic.TASK_COMMANDS:
@@ -120,6 +127,7 @@ class TotemCraftCore(discord.Client):
         log(f"Запущен как {self.user}")
         await self._cleanup_rooms()
         await self._load_invites()
+        await self._feed_catch_up()
 
     @tasks.loop(hours=6)
     async def _prune_loop(self):
@@ -128,6 +136,39 @@ class TotemCraftCore(discord.Client):
             log(f"Забыто старых сообщений: {removed}")
         if self.is_ready():
             await self._load_invites()
+
+    # ── 8. хроника и рыбалка для чата на сайте ───────────────────
+    def _feed_take(self, message: discord.Message) -> bool:
+        if message.channel.id not in FEED_CHANNEL_IDS or message.author.id != FEED_BOT_ID or not message.embeds:
+            return False
+        try:
+            return self.feed.add(message.id, message.created_at.timestamp(), message.embeds[0])
+        except Exception as ex:  # странная карточка не должна мешать остальной работе бота
+            log(f"Хроника для сайта: не разобрал {message.id}: {type(ex).__name__}")
+            return False
+
+    def _feed_write(self):
+        try:
+            self.feed.write()
+        except OSError as ex:
+            log(f"Хроника для сайта не записалась: {ex}")
+
+    async def _feed_catch_up(self):
+        """После перезапуска бота: что пришло, пока он не работал."""
+        for channel_id in FEED_CHANNEL_IDS:
+            try:
+                channel = self.get_channel(channel_id)
+                if channel:
+                    async for message in channel.history(limit=40):
+                        self._feed_take(message)
+            except discord.HTTPException as ex:
+                log(f"Хроника для сайта: не прочитал канал {channel_id}: {ex}")
+        self._feed_write()
+
+    @tasks.loop(seconds=60)
+    async def _feed_loop(self):
+        if self.is_ready():
+            self._feed_write()
 
     # ── 6. задачи админ-чата ─────────────────────────────────────
     @app_commands.describe(задача="Что сделать; можно ссылки на темы и сообщения")
@@ -322,6 +363,8 @@ class TotemCraftCore(discord.Client):
         if not self._ours(message.guild):
             return
         if message.author.bot:
+            if self._feed_take(message):
+                self._feed_write()
             await self._guard_app(message)
             return
         if message.channel.id != LOG_CHANNEL_ID:

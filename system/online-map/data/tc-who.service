@@ -5,6 +5,8 @@ After=network.target
 [Service]
 # свой временный пользователь: прав ни на что нет, базы игры открыты на чтение всем
 DynamicUser=yes
+# правила чата guard.py и lexicon.py лежат рядом и закрыты от посторонних
+SupplementaryGroups=mapper
 LoadCredential=tc-who.key:/etc/tc-who.key
 ExecStart=/usr/bin/python3 /opt/tc-data/tc_who.py
 Restart=always

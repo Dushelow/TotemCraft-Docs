@@ -19,16 +19,17 @@ PHP
 echo '[{"id":"spawn","name":"Спавн","kind":"start","icon":"ship","x":0,"y":64,"z":0,"radius":500}]' > "$TC_MAP_DIR/places.json"
 # вместо игрового сервера: файлы рядом. Несколько работников, потому что страница спрашивает этот же сервер
 export TC_FEED=$B/feed/ TC_WHO=$B/fakewho PHP_CLI_SERVER_WORKERS=4; mkdir -p "$W/feed"; NOW=$(date +%s)
-echo '{"at":'$NOW',"online":2,"max":50,"players":[["Ann","a.png",false],["Bad_1","b.png",true]],"chat":[[1,'$NOW',"Ann","","привет",0],[2,'$NOW',"Bad_1","","скрытое",0]]}' > "$W/feed/live.json"
+echo '{"at":'$NOW',"online":2,"max":50,"players":[["Ann","a.png",false],["Bad_1","b.png",true]],"chat":[[1,'$NOW',"Ann","","привет",0],[2,'$NOW',"Bad_1","","скрытое",0],[3,'$NOW',"Zed","","пал от руки Bad_1",2],[4,'$NOW',"Zed","","поймал рыбу: треска, 0,8 кг",3]]}' > "$W/feed/live.json"
 echo '{"at":'$NOW',"total":{"hours":1000},"top":{"hours":[["Bad_1",9,"b.png",true],["<b>x",8,"c.png",false],["Ann",7,"a.png",false]],"fish":[]}}' > "$W/feed/records.json"
 # и вместо службы входа tc_who.py: тот же шифр, три игрока, поведение меняют файлы gone и silent
 cat > "$W/fakewho.php" <<'PHP'
 <?php $k = hex2bin(trim(file_get_contents(getenv('TC_MAP_DIR') . '/who.key'))); $raw = file_get_contents('php://input'); $n = substr($raw, 0, 12);
 $q = json_decode((string) sodium_crypto_aead_chacha20poly1305_ietf_decrypt(substr($raw, 12), 'tc-who-q1', $n, $k), true); if (!$q || is_file(__DIR__ . '/silent')) { http_response_code(500); exit; }
+if (($q['do'] ?? '') === 'say') { $e = ['тихо' => 'mute', 'ссылка' => 'bad', 'часто' => 'fast'][$q['text']] ?? ''; $a = $q['nick'] !== 'Ann' || $q['v'] !== 'v1' || is_file(__DIR__ . '/gone') ? ['gone' => true] : ($e ? ['error' => $e] : ['ok' => true, 'text' => $q['text']]); goto out; }
 $ann = ['nick' => 'Ann', 'clan' => is_file(__DIR__ . '/moved') ? 'blue' : 'red', 'skin' => 'a.png', 'admin' => false]; $all = [['nick' => 'Ann', 'rel' => 'me', 'x' => 1], ['nick' => 'Zed', 'rel' => 'all', 'x' => 2]];
 if ($q['do'] === 'login') $a = $q['nick'] === 'Ann' && $q['password'] === 'ann-pass' ? ['me' => $ann, 'v' => 'v1'] : ['error' => ['Ban' => 'ban', 'Wait' => 'wait'][$q['nick']] ?? 'no'];
 else $a = is_file(__DIR__ . '/gone') || ($q['nick'] && $q['v'] !== 'v1') ? ['gone' => true] : ['me' => $q['nick'] ? $ann : null, 'seen' => $q['panel'] ? $all : [$all[0]]];
-$m = random_bytes(12); echo $m . sodium_crypto_aead_chacha20poly1305_ietf_encrypt(json_encode($a), 'tc-who-a1' . $n, $m, $k);
+out: $m = random_bytes(12); echo $m . sodium_crypto_aead_chacha20poly1305_ietf_encrypt(json_encode($a), 'tc-who-a1' . $n, $m, $k);
 PHP
 php -S 127.0.0.1:$PORT -t "$W" "$T/router.php" > "$T/log" 2>&1 & PID=$!
 for i in $(seq 50); do curl -s -o /dev/null "$B/map" && break; sleep 0.1; done
@@ -91,6 +92,9 @@ touch "$W/moved"; see "сменил клан" '"clan":"blue"'; ok "шапка з
 touch "$W/silent"; see "игровой сервер молчит" '"seen":null'; rm "$W/silent"; see "сразу после сбоя не дёргаем" '"seen":null'; me "но войти можно" 403 'Неверный' '{"do":"login","nick":"Ann","password":"z"}'; rm -f "$TC_MAP_DIR/cache/who.down"; see "снова отвечает" '"rel":"me"'
 touch "$W/gone"; see "сменили пароль в игре" '{"me":null,"seen":[]}'; rm "$W/gone"; see "вход закрыт насовсем" '{"me":null}'
 C=$(curl -s -D - -o /dev/null "${J[@]}" -d '{"do":"login","nick":"Ann","password":"ann-pass"}' "$B/me" | grep -i '^set-cookie'); PK=$(sed -E 's/^[^:]*: *([^;]*);.*/\1/' <<< "$C" | tr -d '\r'); see "вошёл снова" '"nick":"Ann"'
+say() { ok "$1" "$2" "$3" "${J[@]}" -H "Cookie: $PK" -d "{\"do\":\"say\",\"text\":\"$4\"}" "$B/me"; }
+say "сообщение с карты" 200 '{"text":"привет"}' "привет"; say "мут" 403 "закрыт чат" "тихо"; say "ссылка" 403 "запрещены" "ссылка"; say "часто" 429 "Подождите" "часто"; ok "без входа писать нельзя" 401 "Войдите" "${J[@]}" -d '{"do":"say","text":"привет"}' "$B/me"
+ok "писать с чужого сайта" 403 "Обновите" -H "Origin: https://evil.example" -H "Content-Type: application/json" -H "Cookie: $PK" -d '{"do":"say","text":"привет"}' "$B/me"
 me "вышел" 200 '{"me":null}' '{"do":"logout"}'; see "кука больше не годится" '{"me":null}'
 for i in $(seq 10); do curl -s -o /dev/null "${J[@]}" -d '{"do":"login","nick":"Ann","password":"bad'$i'"}' "$B/me"; done; me "подбор остановлен даже с верным паролем" 429 'Подождите' '{"do":"login","nick":"Ann","password":"ann-pass"}'
 yes "вход владельца это не задело" 'curl -s "${J[@]}" -d "{\"do\":\"login\",\"password\":\"long-enough-1\"}" "$B/admin" | grep -q places'
@@ -122,7 +126,7 @@ ok "черновик без входа" 401 error "${J[@]}" -d @"$T/doc" "$B/adm
 ok "черновика на сайте нет" 200 'Идея и геймплей' "$B/"; ok "чужому черновик не показан" 200 'Идея и геймплей' "$B/?preview"; ok "вошедшему показан" 200 'Новая идея' -H "Cookie: $CK" "$B/?preview"
 cab "публикация" 200 '"changed":false' '{"do":"site-publish","rev":1}'; ok "на сайте новое" 200 'Новая идея' "$B/"
 yes "разметка текста" 'grep -qF "<b>Жир</b> <a href=\"https://wiki.totemcraft.net\">вики</a>" "$T/r"'; yes "чужой код обезврежен" '! grep -qF "<script>y" "$T/r" && ! grep -qF "href=\"javascript" "$T/r"'; yes "спрятанного блока нет" '! grep -q "Кланы и сражения" "$T/r"'; yes "скрытого ника нет, следующий поднялся" '! grep -q "Bad_1" "$T/r" && grep -q "\"Ann\",7" "$T/r"'
-yes "неизвестный блок не сохранён" '! grep -q evil "$TC_MAP_DIR/site.json"'; sleep 1; ok "скрытый ник и из чата убран" 200 '"online":1' "$B/live"; yes "и его сообщения" '! grep -q "скрытое" "$T/r"'
+yes "неизвестный блок не сохранён" '! grep -q evil "$TC_MAP_DIR/site.json"'; sleep 1; ok "скрытый ник и из чата убран" 200 '"online":1' "$B/live"; yes "событие со скрытым ником убрано, улов остался" '! grep -q "пал от руки" "$T/r" && grep -q "поймал рыбу" "$T/r"'; yes "и его сообщения" '! grep -q "скрытое" "$T/r"'
 H=$(ls "$TC_MAP_DIR/site-history" | tail -1); cab "прошлая версия в черновик" 200 'Идея и геймплей' '{"do":"site-load","id":"'${H%.json}'"}'; ok "на сайте пока новая" 200 'Новая идея' "$B/"; cab "чужой файл как версия" 400 error '{"do":"site-load","id":"../auth"}'; cab "сброс черновика" 200 '"changed":false' '{"do":"site-reset"}'
 php -r '$i=imagecreatetruecolor(1500,800);imagepng($i);' > "$T/p.png"; echo '{"do":"photo","data":"'$(base64 -w0 "$T/p.png")'"}' > "$T/photo"
 ok "картинка без входа" 401 error "${J[@]}" -d @"$T/photo" "$B/admin"; ok "картинка принята" 200 '"img"' "${J[@]}" -H "Cookie: $CK" -d @"$T/photo" "$B/admin"; IMG=$(grep -oE '[0-9a-f]{20}\.webp' "$T/r"); cab "не картинка" 400 error '{"do":"photo","data":"'$(echo '<?php echo 1;' | base64 -w0)'"}'
@@ -161,7 +165,7 @@ echo 'мусор' > "$W/feed/news.json"; rm -f "$TC_MAP_DIR"/cache/news*; ok "в
 # итоги года: до праздника, в праздник, после, следующий год
 YR() { kill "$PID" 2>/dev/null; pkill -P "$PID" 2>/dev/null; wait "$PID" 2>/dev/null; TC_NOW=$(date -d "$1" +%s) php -S 127.0.0.1:$PORT -t "$W" "$T/router.php" >> "$T/log" 2>&1 & PID=$!; for i in $(seq 50); do curl -s -o /dev/null "$B/live" && break; sleep 0.1; done; rm -f "$TC_MAP_DIR"/cache/year*; }
 YR '2026-12-01 12:00 +0300'; ok "за месяц полосы нет" 200 '' "$B/"; yes "нет полосы" '! grep -q "class=.yb." "$T/r"'; yes "ёлка с 1 декабря" 'grep -q "js/ny.js" "$T/r"'
-YR '2026-12-23 12:00 +0300'; ok "до праздника полоса" 200 '28 декабря серверу год<' "$B/"; ok "страница до итогов" 200 '"soon":1798426800' "$B/year"; ok "игрока до итогов нет" 503 error "$B/year?json&nick=Ann"
+YR '2026-12-23 12:00 +0300'; ok "до праздника полоса" 200 '28 декабря серверу год<' "$B/"; ok "страница до итогов" 200 '"soon":1798426800' "$B/year"; yes "есть что показать и до итогов" 'grep -q "\"total\":{\"hours\":1000" "$T/r"'; YR '2026-06-01 12:00 +0300'; ok "летом отсчёт до ближайших итогов" 200 '"soon":1798426800' "$B/year"; YR '2026-12-28 12:00 +0300'; ok "день настал, а чисел ещё нет" 200 '"soon":0' "$B/year"; YR '2026-12-23 12:00 +0300'; ok "игрока до итогов нет" 503 error "$B/year?json&nick=Ann"
 YR '2026-12-28 07:00 +0300'; ok "год не посчитался" 200 '' "$B/"; yes "не обещаем того, чего нет" '! grep -q "class=.yb." "$T/r"'
 Y='"titles":[["Соня","Ночей в кровати",""]],"total":{"hours":9},"people":{"Ann":{"m":600,"s":["a.png",false]},"Bad_1":{"m":900,"s":["b.png",true]},"Anna_K":{"m":60,"s":["c.png",false]},"123":{"m":5,"s":["c.png",false]}}'
 echo '{"at":'$NOW',"years":[2026]}' > "$W/feed/years.json"; echo '{"at":'$NOW',"year":2026,"to":"2026-12-28",'$Y'}' > "$W/feed/year-2026.json"; rm -f "$TC_MAP_DIR"/cache/year*

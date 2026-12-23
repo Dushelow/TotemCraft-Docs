@@ -2,6 +2,9 @@
 """Вход игроков на сайт и «Где я» на онлайн-карте. Работает на игровом сервере, базы игры только читает.
 
   tc_who.py          служба tc-who: слушает 127.0.0.1:8124, наружу её отдаёт nginx карты по адресу /who, только серверу сайта
+  Здесь же чат с карты: сообщение вошедшего игрока уходит в игру (tellraw через RCON) и в Discord (команда DiscordSRV), как это делает DiscordSRV.
+  Мут и бан действуют, ссылки, реклама и политика не проходят (chat_clean.py), кто и что написал, видно в journalctl -u tc-who.
+
   tc_who.py check    всё ли на месте: базы, RCON, сколько игроков видно. Ников и мест не печатает
 
 Кто кого видит, решается здесь, а не в браузере: игрок видит себя и соклановцев (SimpleClans), оператор сервера всех.
@@ -23,6 +26,7 @@ import struct
 import sys
 import threading
 import time
+import unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import bcrypt
@@ -31,9 +35,16 @@ from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 
 import tc_data as T
 
+try:
+    from chat_clean import clean
+except Exception:               # без правил чат с карты не работает, вход и места работают
+    def clean(_):
+        return None
+
 PORT = int(os.environ.get("TC_WHO_PORT", 8124))
 FRESH = 1.5                     # секунд держим места: сколько бы людей ни смотрело, игру спрашиваем не чаще
 TRIES, WINDOW = 10, 900         # неудачных попыток на один ник за 15 минут. На адрес считает сайт
+SAY_LONG, SAY_GAP, SAY_MINUTE = 200, 3, 8   # знаков в сообщении, секунд между сообщениями, сообщений в минуту
 WORLDS = {"over": "minecraft:overworld", "nether": "minecraft:the_nether", "end": "minecraft:the_end"}
 SPOT = re.compile(r" has the following entity data: \[(-?[\d.E+-]+)d, (-?[\d.E+-]+)d, (-?[\d.E+-]+)d\]")
 WORD = re.compile(r"\.?\w{2,16}")
@@ -150,12 +161,18 @@ def matches(password, stored):
     return bcrypt.checkpw(raw, stored.encode())
 
 
+def quiet(text):
+    """Для Discord: разметка не срабатывает, упоминаний нет, а «%...%», «@a» и «\\n» плагин не принимает за свои команды."""
+    return re.sub(r"[*_~`|>@%<#\\]", lambda m: ("\\" if m[0] in "*_~`|>" else "") + m[0] + ("\u200b" if m[0] in "@%<#\\" else ""), text)
+
+
 class Who:
     def __init__(self, key):
         self.key, self.rcon, self.skins, self.bans = key, Rcon(), T.Skins(), T.Bans()
         self.auth, self.clan = Base("plugins/AuthMe/authme.db"), Base("plugins/SimpleClans/SimpleClans.db")
         self.fails, self.hash, self.look, self.side = collections.defaultdict(list), threading.Lock(), threading.Lock(), threading.Lock()
         self.now, self.at, self.tags, self.tags_at = [], 0, {}, 0
+        self.boot, self.said, self.told = os.urandom(6).hex(), collections.deque(maxlen=50), collections.defaultdict(list)
 
     # ---------- кто это ----------
     def account(self, nick):
@@ -259,13 +276,57 @@ class Who:
             at = (at or 0) / 1000
         return {"nick": nick, "where": ends[world], "x": round(x, 1), "y": round(y, 1), "z": round(z, 1), "on": False, "at": int(at), "rel": "me"}
 
+    def known(self, nick, v):
+        """Ник вошедшего или None: сменил пароль, забанен"""
+        row = self.account(nick) if isinstance(nick, str) else None
+        return row[0] if row and hmac.compare_digest(self.mark(row[1]), str(v)) and not self.banned(row[0]) else None
+
+    # ---------- чат с карты ----------
+    def say(self, nick, v, text):
+        nick = self.known(nick, v)
+        if not nick:
+            return {"gone": True}
+        text = "".join(c for c in re.sub(r"\s+", " ", text if isinstance(text, str) else "").replace("\u00a7", "") if unicodedata.category(c)[0] != "C").strip()[:SAY_LONG]
+        if not text:
+            return {"error": "empty"}
+        with self.side:
+            muted = self.bans.set("MUTE")
+        if nick.lower() in muted or T.offline_uuid(nick).replace("-", "") in muted:
+            return {"error": "mute"}
+        shown = clean(text)
+        if shown is None:
+            return {"error": "bad"}
+        now = time.time()
+        with self.side:
+            last = [x for x in self.told[nick] if x[0] > now - 60]
+            if last and (now - last[-1][0] < SAY_GAP or len(last) >= SAY_MINUTE):
+                return {"error": "fast"}
+            if any(x[1] == text for x in last):
+                return {"error": "same"}
+            self.told[nick] = last + [(now, text)]
+        tag = self.clans().get(nick.lower(), "")
+        line = ["", "[", {"text": "Карта", "color": "aqua"}, "] ", {"text": f"{nick} » {text}"}]
+        with self.look:
+            self.rcon.ask("minecraft:tellraw @a " + json.dumps(line, ensure_ascii=False, separators=(",", ":")))
+            print(f"чат с карты: {nick}: {text}", flush=True)
+            if T.CONF.get("discord"):
+                try:
+                    out = self.rcon.ask(f"discord broadcast #{T.CONF['discord']} **[Карта]** {quiet(nick)} » {quiet(text)}")
+                    if out.strip():
+                        print("Discord ответил:", out.strip()[:200], flush=True)
+                except (OSError, struct.error) as e:    # в игру уже ушло, повторять нельзя
+                    print("в Discord не ушло:", type(e).__name__, flush=True)
+        with self.side:
+            self.said.append([self.said[-1][0] + 1 if self.said else 1, int(now), nick, tag, text])
+        return {"ok": True, "text": shown}
+
     def seen(self, nick, v, panel=False):
         me = None
         if nick:
-            row = self.account(nick) if isinstance(nick, str) else None
-            if not row or not hmac.compare_digest(self.mark(row[1]), str(v)) or self.banned(row[0]):
+            nick = self.known(nick, v)
+            if not nick:
                 return {"gone": True}
-            me = self.card(row[0])
+            me = self.card(nick)
         elif not panel:
             return {"gone": True}
         everyone, clans = panel or me["admin"], self.clans()
@@ -289,11 +350,21 @@ class Who:
             return self.login(q.get("nick"), q.get("password"))
         if q.get("do") == "seen":
             return self.seen(q.get("nick"), q.get("v"), q.get("panel") is True)
+        if q.get("do") == "say":
+            return self.say(q.get("nick"), q.get("v"), q.get("text"))
         return {"error": "what"}
 
 
 class Door(BaseHTTPRequestHandler):
     who, timeout = None, 10
+
+    def do_GET(self):
+        """Сообщения с карты для tc_data.py. Наружу не видно: nginx пропускает только /who"""
+        if self.path != "/said":
+            return self.send_error(404)
+        with self.who.side:
+            body = json.dumps({"boot": self.who.boot, "items": list(self.who.said)}, ensure_ascii=False).encode()
+        self.reply(body, "application/json")
 
     def do_POST(self):
         try:
@@ -309,9 +380,11 @@ class Door(BaseHTTPRequestHandler):
         except Exception as e:          # в журнал только вид ошибки: в запросе мог быть пароль
             print("ошибка:", type(e).__name__, flush=True)
             a = {"error": "down"}
-        body = seal(self.who.key, a, b"tc-who-a1" + raw[:12])
+        self.reply(seal(self.who.key, a, b"tc-who-a1" + raw[:12]), "application/octet-stream")
+
+    def reply(self, body, kind):
         self.send_response(200)
-        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()

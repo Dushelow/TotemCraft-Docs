@@ -6,6 +6,9 @@ Wants=network-online.target
 [Service]
 User=totemcraftcore
 WorkingDirectory=/home/totemcraftcore/TotemCraftCore
+# папка с хроникой для сайта, читает служба tc-live
+StateDirectory=tc-events
+StateDirectoryMode=0755
 ExecStart=/home/totemcraftcore/venv/bin/python bot.py
 Restart=always
 RestartSec=10

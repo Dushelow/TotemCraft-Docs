@@ -14,7 +14,7 @@ class Game(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
         self.l = socket.create_server(("127.0.0.1", 0)); self.port = self.l.getsockname()[1]
-        self.here, self.asked, self.opened, self.live = {}, 0, 0, []
+        self.here, self.asked, self.opened, self.live, self.heard = {}, 0, 0, [], []
     def run(self):
         while True:
             try: s, _ = self.l.accept()
@@ -27,6 +27,7 @@ class Game(threading.Thread):
             while True:
                 n = struct.unpack("<i", f.read(4))[0]; b = f.read(n); kind, text = struct.unpack("<i", b[4:8])[0], b[8:-2].decode()
                 if kind == 3: say(7 if text == "se:cret" else -1, ""); continue
+                if " in " not in text or text.startswith(("minecraft:tellraw", "discord ")): self.heard.append(text); say(7, ""); continue
                 self.asked += 1; dim = text.split(" in ")[1].split(" ")[0]
                 o = "".join(f"{n} has the following entity data: [{x}d, {y}d, {z}d]" for n, (d, x, y, z) in self.here.items() if d == dim)
                 while True:
@@ -108,6 +109,27 @@ class Case(Base):
         self.put("server.properties", f"rcon.port={self.g.port}\nrcon.password=no\n")
         with self.assertRaises(OSError): self.w.people()
 
+    def talk(self, nick="Ann", text="привет", v=None):
+        return self.w.say(nick, v or self.w.mark(self.w.account(nick)[1]), text)
+    def rules(self): old = w.clean; w.clean = lambda x: None if "реклама" in x or x[0] == "/" else x.replace("брань", "***"); self.addCleanup(setattr, w, "clean", old)
+    def test_say(self):
+        self.rules(); t.CONF["discord"] = "77"; self.addCleanup(t.CONF.pop, "discord"); r = self.talk(text="  брань\n %server_x% @everyone \\n <@1> *жирно* \u00a7c\"к\" "); self.assertEqual(r["ok"], True); self.assertIn("***", r["text"])
+        a, b = self.g.heard; self.assertEqual(json.loads(a.split(" @a ")[1])[4]["text"], 'Ann » брань %server_x% @everyone \\n <@1> *жирно* c"к"'); self.assertTrue(b.startswith("discord broadcast #77 **[Карта]** Ann » брань "))
+        for bad in ("%server", "@e", "<@", "\\n", " *ж"): self.assertNotIn(bad, b)
+        self.assertEqual([x[2:4] for x in self.w.said], [["Ann", self.w.clans().get("ann")]])
+    def test_say_refused(self):
+        self.rules(); self.assertEqual(self.w.say("Ann", "x", "привет"), {"gone": True}); self.assertEqual(self.w.say(None, None, "привет"), {"gone": True})
+        for text, why in (("", "empty"), (None, "empty"), (["x"], "empty"), (" \n ", "empty"), ("реклама", "bad"), ("/login x", "bad")): self.assertEqual(self.talk(text=text), {"error": why})
+        self.assertIn("ok", self.talk()); self.assertEqual(self.talk(text="ещё"), {"error": "fast"}); self.w.told["Ann"] = [(time.time() - 9, "привет")]; self.assertEqual(self.talk(), {"error": "same"})
+        self.w.told["Ann"] = [(time.time() - 50 + i, str(i)) for i in range(w.SAY_MINUTE)]; self.assertEqual(self.talk(text="ещё"), {"error": "fast"}); self.assertIn("ok", self.talk("Cat")); self.assertEqual(len(self.g.heard), 2)
+    def test_mute(self):
+        self.rules(); f = "INSERT INTO PUNISHMENTS VALUES(1,'%s','%s','x','CONSOLE','%s',1,%d,'')\n"
+        self.put("plugins/AdvancedBanX/data/storage.log", f % ("Ann", "ann", "TEMP_MUTE", (time.time() + 99) * 1000)); self.assertEqual(self.talk(), {"error": "mute"}); self.assertIn("me", self.w.login("Ann", "ann-pass"))
+        self.put("plugins/AdvancedBanX/data/storage.log", f % ("Ann", "ann", "TEMP_MUTE", 5) + " "); self.assertIn("ok", self.talk())
+        self.put("plugins/AdvancedBanX/data/storage.log", f % ("Ann", "ann", "BAN", -1) + "  "); self.assertEqual(self.talk(text="ещё"), {"gone": True})
+    def test_say_without_rules(self): old = w.clean; w.clean = lambda x: None; self.addCleanup(setattr, w, "clean", old); self.assertEqual(self.talk(), {"error": "bad"}); self.assertEqual(self.g.heard, [])
+    def test_say_game_down(self): self.rules(); self.g.stop(); self.assertRaises(OSError, self.talk); self.assertFalse(self.w.said)
+
     def test_through_the_door(self):
         class D(w.Door): who = self.w
         s = w.ThreadingHTTPServer(("127.0.0.1", 0), D); threading.Thread(target=s.serve_forever, daemon=True).start(); self.addCleanup(s.server_close); self.addCleanup(s.shutdown); url = f"http://127.0.0.1:{s.server_port}/who"
@@ -115,7 +137,9 @@ class Case(Base):
             with urllib.request.urlopen(url, raw, timeout=9) as r: return r.read()
         def ask(q, k=KEY): raw = w.seal(k, {"t": time.time(), **q}, b"tc-who-q1"); return w.unseal(KEY, post(raw), b"tc-who-a1" + raw[:12])
         r = ask({"do": "login", "nick": "Ann", "password": "ann-pass"}); self.assertEqual(r["me"]["nick"], "Ann"); self.assertEqual(len(ask({"do": "seen", "nick": "Ann", "v": r["v"]})["seen"]), 2)
-        self.assertEqual(ask({"do": "login", "nick": "Ann", "password": "ann-pass", "t": time.time() - 300}), {"error": "time"}); self.assertEqual(ask({"do": "x"}), {"error": "what"}); self.assertEqual(ask({"do": "seen", "panel": "yes"}), {"gone": True})
+        self.assertEqual(ask({"do": "login", "nick": "Ann", "password": "ann-pass", "t": time.time() - 300}), {"error": "time"}); self.assertEqual(ask({"do": "x"}), {"error": "what"}); self.rules(); self.assertIn("ok", ask({"do": "say", "nick": "Ann", "v": r["v"], "text": "привет"}))
+        with urllib.request.urlopen(url.replace("/who", "/said")) as x: self.assertEqual(json.load(x)["items"][0][4], "привет")
+        self.assertEqual(ask({"do": "seen", "panel": "yes"}), {"gone": True})
         for raw in (b"x" * 100, b"{}", b"x" * 5000, w.seal(bytes(32), {"do": "seen", "panel": True, "t": time.time()}, b"tc-who-q1")):
             with self.assertRaises(urllib.error.HTTPError): post(raw)
         self.g.stop(); self.w.at = 0; self.assertEqual(ask({"do": "seen", "panel": True}), {"error": "down"})   # игра лежит: ошибка, а не пустая карта

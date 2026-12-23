@@ -21,6 +21,13 @@ function tc_year_state(): array {
 	}
 	return [];
 }
+/* Когда ближайшие итоги. 0: день уже настал, но число ещё не посчитано */
+function tc_year_next(): int {
+	$now = tc_year_now(); $tz = new DateTimeZone('Europe/Moscow'); $y = (int) (new DateTime("@$now"))->setTimezone($tz)->format('Y');
+	$at = fn(int $n) => (new DateTime("$n-" . TC_YEAR_DAY . sprintf(' %02d:00', TC_YEAR_HOUR), $tz))->getTimestamp();
+	foreach ([$y - 1, $y] as $n) if ($now >= $at($n) && $now - $at($n) <= TC_YEAR_AFTER * 86400 && !in_array($n, tc_years(), true)) return 0;
+	return $now < $at($y) ? $at($y) : $at($y + 1);
+}
 /* Сколько лет серверу 28 декабря года $y: открылся в 2025 */
 function tc_year_age(int $y): string { $n = $y - 2025; $a = $n % 100; $b = $n % 10; return $n === 1 ? 'год' : "$n " . ($a > 10 && $a < 20 || $b === 0 || $b > 4 ? 'лет' : ($b === 1 ? 'год' : 'года')); }
 function tc_year_banner(): string {

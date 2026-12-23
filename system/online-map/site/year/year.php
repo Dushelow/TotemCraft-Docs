@@ -9,7 +9,8 @@ if (isset($_GET['json'])) tc_out($d ? 200 : 503, $d ? tc_year_person($d, $nick) 
 $me = $d && $nick !== '' ? tc_year_person($d, $nick) : []; $who = $me['nick'] ?? ''; $state = tc_year_state();
 $title = $who !== '' ? "$who: год на TotemCraft" : 'Год на TotemCraft'; $text = $who !== '' ? 'Сколько наиграно, пройдено и добыто за год.' : 'Статистика каждого игрока за год. Поиск по нику.';
 $v = fn(string $f) => "/lib/$f?v=" . (int) @filemtime(__DIR__ . "/lib/$f");
-$data = $d ? ['year' => $y, 'years' => $years, 'titles' => $d['titles'] ?? [], 'total' => $d['total'] ?? [], 'to' => $d['to'] ?? '', 'me' => $me, 'asked' => $nick] : ['soon' => $state[2] ?? 0];
+$data = $d ? ['year' => $y, 'years' => $years, 'titles' => $d['titles'] ?? [], 'total' => $d['total'] ?? [], 'to' => $d['to'] ?? '', 'me' => $me, 'asked' => $nick, 'soon' => $state[2] ?? 0]
+	: ['soon' => tc_year_next(), 'asked' => $nick, 'total' => tc_feed('records.json', 600, 14 * 86400)['total'] ?? []];
 ?>
 <!doctype html>
 <html lang="ru-RU">

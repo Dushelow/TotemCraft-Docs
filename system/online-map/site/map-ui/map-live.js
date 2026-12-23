@@ -1,8 +1,8 @@
 /* Игра на карте: кнопка «играют», гаснущие строки общего чата, панель с лицами и историей. Работает внутри окна карты, подключает map.php.
-   Данные: /live. Не загрузилось или сервер молчит: карта работает как раньше, просто без этой кнопки. */
+   Вошедший игрок пишет отсюда в общий чат (/me, do: say). Данные: /live. Не загрузилось или сервер молчит: карта работает как раньше, просто без этой кнопки. */
 (function () {
 	'use strict';
-	var SKINS = '/livemap/tc/skins/', FADE = 11000, KEEP = 60, ROOT = window.tcMapRoot || document.body; // новая карта: её окно, прежняя (?old=1): вся страница
+	var SKINS = '/livemap/tc/skins/', FADE = 11000, KEEP = 100, Who = window.tcWho || null, ROOT = window.tcMapRoot || document.body; // новая карта: её окно, прежняя (?old=1): вся страница
 	var open = false, seen = 0, first = true, timer = 0;
 	function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
 	function svg(size, path) { return '<svg viewBox="0 0 24 24" width="' + size + '" height="' + size + '" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true">' + path + '</svg>'; }
@@ -15,7 +15,8 @@
 	var head = el('div', 'ch-h'), title = el('b'), close = el('button'), faces = el('div', 'ch-f'), log = el('div', 'ch-m');
 	close.type = 'button'; close.setAttribute('aria-label', 'Свернуть чат'); close.innerHTML = svg(22, '<path d="m6 6 12 12M18 6 6 18"/>');
 	head.appendChild(el('i', 'ch-dot')); head.appendChild(title); head.appendChild(close); log.tabIndex = 0; log.setAttribute('role', 'log'); log.setAttribute('aria-label', 'Общий чат игры');
-	[head, faces, log, el('div', 'ch-i', 'Только общий чат. То, что пишут рядом и в личку, здесь не видно.')].forEach(function (x) { panel.appendChild(x); });
+	var form = el('form', 'ch-w'), said = el('p', 'ch-e'), mine = []; said.setAttribute('role', 'status'); said.hidden = true;
+	[head, faces, log, said, form, el('div', 'ch-i', 'Только общий чат. То, что пишут рядом и в личку, здесь не видно.')].forEach(function (x) { panel.appendChild(x); });
 	[panel, fresh, call].forEach(function (x) { box.appendChild(x); }); box.hidden = true; ROOT.appendChild(box);
 	if (window.L) { L.DomEvent.disableClickPropagation(box); L.DomEvent.disableScrollPropagation(box); }
 
@@ -27,9 +28,29 @@
 	call.addEventListener('click', function () { toggle(true); }); close.addEventListener('click', function () { toggle(false); });
 	box.addEventListener('keydown', function (e) { if (e.key === 'Escape' && open) { e.stopPropagation(); toggle(false); } });
 
-	/* m: [номер, время, ник, клан, текст, событие] */
+	/* Поле для сообщения: у вошедшего под игровым ником. Остальным кнопка входа */
+	var input = el('input'), send = el('button', 'ch-s'); input.type = 'text'; input.maxLength = 200; input.placeholder = 'Написать в чат игры'; input.setAttribute('aria-label', 'Сообщение в общий чат игры'); input.autocomplete = 'off'; input.enterKeyHint = 'send';
+	send.type = 'submit'; send.setAttribute('aria-label', 'Отправить'); send.innerHTML = svg(20, '<path d="M4 12h15M13 5.5 19.5 12 13 18.5"/>');
+	function note(t) { said.textContent = t || ''; said.hidden = !t; }
+	function writer() {
+		var me = Who && Who.me(); form.textContent = ''; form.hidden = !Who || !Who.ready; if (form.hidden) return;
+		if (me && me.game) { form.appendChild(input); form.appendChild(send); return; }
+		var b = el('button', 'ch-in', me ? 'Войти под игровым ником, чтобы писать' : 'Войти, чтобы писать'); b.type = 'button'; b.addEventListener('click', function () { Who.login({ done: function () { writer(); input.focus(); } }); }); form.appendChild(b);
+	}
+	form.addEventListener('submit', function (e) {
+		e.preventDefault(); var text = input.value.trim(), me = Who.me(); if (!text || send.disabled || !me) return; send.disabled = true; note('');
+		fetch('/me', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ do: 'say', text: text }) }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw j; return j; }); }).then(function (j) {
+			input.value = ''; var p = line([0, Date.now() / 1000, me.nick, '', j.text], true); p.classList.add('my'); mine.push({ nick: me.nick, text: j.text, p: p }); log.appendChild(p); log.scrollTop = log.scrollHeight; ask(); // видно сразу, настоящая строка придёт с сервера и заменит эту
+			setTimeout(function () { p.remove(); }, 30000);
+		}, function (j) { note(j && j.error || 'Нет связи с сайтом. Попробуйте ещё раз.'); }).then(function () { send.disabled = false; });
+	});
+	form.addEventListener('keydown', function (e) { if (e.key !== 'Escape') e.stopPropagation(); }); // буквы не управляют картой
+	input.addEventListener('input', function () { if (!said.hidden) note(''); });
+	writer(); if (Who) Who.on(writer);
+
+	/* m: [номер, время, ник, клан, текст, вид]. Вид: 0 чат, 1 и 2 событие, 3 улов */
 	function line(m, time) {
-		var p = el('p', m[5] ? 'ev' : '');
+		var p = el('p', m[5] ? m[5] === 3 ? 'ev fi' : 'ev' : '');
 		if (time) { var t = el('time', '', new Date(m[1] * 1000).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })); p.appendChild(t); }
 		p.appendChild(el('b', '', m[2])); p.appendChild(document.createTextNode(' ' + m[4])); return p;
 	}
@@ -49,7 +70,7 @@
 		var ids = chat.map(function (m) { return m[0]; }), last = ids.length ? ids[ids.length - 1] : 0, gone = Array.prototype.some.call(log.children, function (p) { return p.dataset.i && +p.dataset.i >= (ids[0] || 0) && ids.indexOf(+p.dataset.i) < 0; });
 		if (last < seen || gone) { log.textContent = ''; fresh.textContent = ''; seen = 0; first = true; }
 		var end = log.scrollHeight - log.scrollTop - log.clientHeight < 40, now = Date.now() / 1000, news = chat.filter(function (m) { return m[0] > seen; });
-		news.forEach(function (m) { var p = line(m, true); p.dataset.i = m[0]; if (!first) p.classList.add('nu'); log.appendChild(p); });
+		news.forEach(function (m) { mine = mine.filter(function (x) { if (x.nick !== m[2] || x.text !== m[4]) return true; x.p.remove(); return false; }); var p = line(m, true); p.dataset.i = m[0]; if (!first) p.classList.add('nu'); log.appendChild(p); });
 		while (log.children.length > KEEP) log.firstChild.remove();
 		if (!chat.length && !log.children.length) log.appendChild(el('p', 'ch-no', 'Сегодня в общем чате пока тихо.'));
 		else { var no = log.querySelector('.ch-no'); if (no && chat.length) no.remove(); }
