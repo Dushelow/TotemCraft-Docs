@@ -528,7 +528,8 @@ class GoalFollowCalm extends goals.GoalFollow {
       // до хозяина сейчас, а не до точки цели: та обновляется, только когда он отошёл на range, и бот «рядом» стоял в 7 бл.
       const o = this.entity && this.entity.position, tx = o ? Math.floor(o.x) : this.x, ty = o ? Math.floor(o.y) : this.y, tz = o ? Math.floor(o.z) : this.z;
       const dx = tx - node.x, dy = ty - node.y, dz = tz - node.z;
-      return dx * dx + dy * dy + dz * dz <= this.calmSq;
+      // другой этаж - не «рядом»: хозяин поднялся на вышку, а бот ждал под ней в 4-7 бл. (стенд 23.12, SEED 101)
+      return Math.abs(dy) < 3 && dx * dx + dy * dy + dz * dz <= this.calmSq;
     }
     return super.isEnd(node);
   }

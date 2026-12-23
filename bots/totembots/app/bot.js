@@ -3123,7 +3123,9 @@ class TotemBot extends EventEmitter {
   // удобная дистанция (presence.js): теснее в доме, пещере и опасности, свободнее на просторе и когда хозяин бежит; не ближе 1,6
   // цель «за хозяином» с гистерезисом (motion.js): стоит рядом - не трогается от каждого его шага (05.12: «дёргается как робот»)
   // несколько ботов за одним хозяином - строй (team.js): каждый следующий на 1,2 бл. дальше и со своей стороны, а не в одной точке
-  followGoal(e) { const r = this.followRank = this.formationRank(); const g = new GoalFollowCalm(e, this.followDist() + r * 1.2, this.bot); g.side = this.formationSize() < 2 ? 0 : r % 2 ? -1 : 1; return g; }
+  followGoal(e) { const r = this.followRank = this.formationRank(); const g = new GoalFollowCalm(e, this.followDist() + r * 1.2, this.bot);
+    // «рядом» - от обычной дистанции: прибавка на ходу хозяина (comfortShift) оставалась и когда он встал, бот ждал в 7 бл.
+    const near = (+this.opts.followDist || 3) + 0.3 + r * 1.2 + 2.5; g.calmSq = Math.min(g.calmSq, near * near); g.side = this.formationSize() < 2 ? 0 : r % 2 ? -1 : 1; return g; }
   followDist() { const d = +this.opts.followDist || 3; const k = this.comfortShift ? this.comfortShift() : 0; return Math.max(1.6, d + k + rnd(-0.3, 0.3)); }
   setFollowDist(d) {
     this.opts.followDist = Math.max(1.5, Math.min(12, +d || 3));

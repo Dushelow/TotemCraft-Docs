@@ -46,7 +46,7 @@ class Companion {
     const b = this.bot, H = (this._host = this._host || { name: '', pos: null, since: 0 }), me = b.entity.position;
     let who = null, bd = this.followName ? 10 : 8;
     for (const n of this.followName ? [this.followName] : (this.opts && this.opts.masters) || []) {
-      const e = this.player(n); if (!e || !e.position || Math.abs(e.position.y - me.y) > 3) continue;
+      const e = this.player(n); if (!e || !e.position || Math.abs(e.position.y - me.y) > 6) continue;   // на крыше или под ней - тоже рядом
       const d = e.position.distanceTo(me); if (d < bd) { bd = d; who = e; }
     }
     if (!who) { H.pos = null; return null; }

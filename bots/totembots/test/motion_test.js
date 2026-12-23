@@ -85,6 +85,7 @@ async function main() {
     const g = new motion.GoalFollowCalm(owner, 3, b);
     const node = { x: 0, y: 64, z: 0 };
     ok('стоит, хозяин в 4 бл. (дальше 3) - всё равно на месте', g.isEnd(node));
+    { const o4 = { position: new Vec3(3, 68, 0) }, g4 = new motion.GoalFollowCalm(o4, 3, b); ok('хозяин этажом выше - не «рядом»', !g4.isEnd(new Vec3(0, 64, 0))); o4.position = new Vec3(4, 66, 0); ok('на пару ступеней выше - рядом', g4.isEnd(new Vec3(0, 64, 0))); }
     owner.position = new Vec3(7, 64, 0); const g2 = new motion.GoalFollowCalm(owner, 3, b);
     ok('стоит, хозяин в 7 бл. - пошёл', !g2.isEnd(node));
     b.pathfinder.isMoving = () => true; const g3 = new motion.GoalFollowCalm({ position: new Vec3(4, 64, 0) }, 3, b);

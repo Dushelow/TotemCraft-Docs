@@ -109,12 +109,16 @@ F.follow = async () => {
   await order(A, 'за мной');
   if (rnd() < 0.7) every(4, 9, () => hit(A));
   if (rnd() < 0.5) every(0.7, 2, () => { if (O.bot.pathfinder.isMoving() && O.bot.entity.onGround) { O.bot.setControlState('jump', true); setTimeout(() => O.bot && O.bot.setControlState('jump', false), 120); } });
+  // след для разбора провала: хозяин пришёл, а бот не рядом
+  let wait = false; poll(500, () => { if (!wait) return; const b = A.bot, q = b.pathfinder.goal, P = b._motion && b._motion.path, l = P && P[P.length - 1];
+    note(`  след ${pos(A)} до ${dist().toFixed(1)}, цель ${q ? q.constructor.name + ' ' + [q.x, q.y, q.z] + (q.spot ? ' место ' + [q.spot.x, q.spot.y, q.spot.z] : '') : 'нет'}, идёт ${b.pathfinder.isMoving()}, путь до ${l ? [l.x, l.y, l.z] : '-'}, занято ${[A.mode, A.busyLook && 'клавиши', A._mechBusy && 'механизм', A._trailBusy && 'след', A.sandbox && 'занятие', A.seat && 'сидит', A._waterBy].filter(Boolean)}`); });
+  const onPath = (r) => { if (wait) note(`  путь ${r.status} ${r.path.length} за ${r.time.toFixed(0)} мс, узлов ${r.visitedNodes}`); }; A.bot.on('path_update', onPath); timers.push({ stop: () => { try { A.bot.removeListener('path_update', onPath); } catch {} } });
   const names = Object.keys(ST), bad = [], g = gap(); let prev = 'поле', slow = 0, put = 0;
   for (let i = 0; i < 5; i++) {
     let s; do { s = any(names); } while (s === prev); prev = s;
     const run = rnd() < 0.6; note(`[хозяин] ${run ? 'бегом' : 'шагом'} -> ${s}`);
     if (!await walk(ST[s], run)) { await tp(O, ...at(s)); put++; }
-    const t = await until(() => dist() < 6.5 && Math.abs(pos(A).y - pos(O).y) < 2.6, 15000);
+    wait = true; const t = await until(() => dist() < 6.5 && Math.abs(pos(A).y - pos(O).y) < 2.6, 15000); wait = false;
     if (t === null) { bad.push(`${s}: не пришёл за 15 с, до хозяина ${dist().toFixed(1)}`); break; }
     slow = Math.max(slow, t); await sleep(500 + rnd() * 2500);
   }
@@ -164,12 +168,15 @@ F.calm = async () => {
   await tp(O, c[0] + 0.5, Y, c[1] + 0.5); await tp(A, c[0] + 4.5, Y, c[1] + 0.5); calm(A);
   if (follow) await order(A, 'за мной'); else A.mode = 'idle';
   await walk([c[0] + ri(-3, 3), Y, c[1] + ri(-3, 3)], false); await sleep(3500);
+  // хозяин на крыше, куда не залезть: искать путь можно первые секунды, но не бегать под ней туда-сюда
+  const up = rnd() < 0.35; if (up) { const q = pos(O).floored(); fill(q.x - 1, Y + 3, q.z - 1, q.x + 1, Y + 3, q.z + 1, BR); await tp(O, q.x + 0.5, Y + 4, q.z + 0.5); await sleep(8000); }
   const p0 = pos(A).clone(); let far = 0, path = 0, last = p0, look = 0, n = 0;
   const h = setInterval(() => { const p = pos(A), o = pos(O); far = Math.max(far, flat(p, p0)); path += flat(p, last); last = p.clone(); n++;
     const y = Math.atan2(-(o.x - p.x), -(o.z - p.z)); let d = Math.abs(y - A.bot.entity.yaw) % (2 * Math.PI); if (d > Math.PI) d = 2 * Math.PI - d; if (d < 0.5) look++; }, 100);
   await sleep(30000); clearInterval(h);
   if (far > 1.5) bad.push(`ходил, пока хозяин стоял: отошёл на ${far.toFixed(1)}, прошёл ${path.toFixed(1)}`);
   if (look / n < 0.7) bad.push(`смотрел на хозяина ${Math.round(look / n * 100)}% времени`);
+  if (up) { await tp(O, 796.5, Y, -667); fill(786, Y + 3, -680, 806, Y + 3, -660, 'air'); }
   // по делу мимо хозяина
   const z = -671, x0 = 786, x1 = 806; await tp(A, x0 + 0.5, Y, z + 0.5); await tp(O, 796.5, Y, z + 4.5); await sleep(500);
   let stop = 0, off = 0, q = pos(A).clone(); const go = A.run([{ act: 'goto', x: x1, y: Y, z }], 'дело', 'master').catch((e) => e.message); await sleep(700);
@@ -178,7 +185,7 @@ F.calm = async () => {
   const t0 = Date.now(); await Promise.race([go, sleep(20000)]); clearInterval(h2); const sec = (Date.now() - t0) / 1000;
   if (flat(pos(A), { x: x1 + 0.5, z: z + 0.5 }) > 2) bad.push('до места дела не дошёл');
   if (stop > 0.4) bad.push(`останавливался на ${stop.toFixed(1)} с`); if (off > 2) bad.push(`крюк ${off.toFixed(1)}`);
-  return { bad, info: `${follow ? 'за мной' : 'без дел'}: отошёл ${far.toFixed(1)}, на хозяина ${Math.round(look / n * 100)}%; мимо: дошёл за ${sec.toFixed(1)} с, стоял ${stop.toFixed(1)} с` };
+  return { bad, info: `${follow ? 'за мной' : 'без дел'}${up ? ', хозяин на крыше' : ''}: отошёл ${far.toFixed(1)}, на хозяина ${Math.round(look / n * 100)}%; мимо: дошёл за ${sec.toFixed(1)} с, стоял ${stop.toFixed(1)} с` };
 };
 F.corridor = async () => {
   const k = ri(776, 782);
