@@ -381,13 +381,13 @@ class Who:
                 return {"error": "same"}
             self.told[nick] = last + [(now, text)]
         tag = self.clans().get(nick.lower(), "")
-        line = ["", "[", {"text": "Карта", "color": "aqua"}, "] ", {"text": f"{nick} » {text}"}]
+        line = ["", "[", {"text": "Онлайн-карта", "color": "aqua"}, "] ", {"text": f"{nick} » {text}"}]
         with self.look:
             self.rcon.ask("minecraft:tellraw @a " + json.dumps(line, ensure_ascii=False, separators=(",", ":")))
             print(f"чат с карты: {nick}: {text}", flush=True)
             if T.CONF.get("discord"):
                 try:
-                    out = self.rcon.ask(f"discord broadcast #{T.CONF['discord']} **[Карта]** {quiet(nick)} » {quiet(text)}")
+                    out = self.rcon.ask(f"discord broadcast #{T.CONF['discord']} **[Онлайн-карта]** {quiet(nick)} » {quiet(text)}")
                     if out.strip():
                         print("Discord ответил:", out.strip()[:200], flush=True)
                 except (OSError, struct.error) as e:    # в игру уже ушло, повторять нельзя

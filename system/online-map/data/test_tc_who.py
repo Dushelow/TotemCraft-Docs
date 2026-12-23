@@ -152,7 +152,7 @@ class Case(Base):
     def rules(self): old = w.clean; w.clean = lambda x: None if "реклама" in x or x[0] == "/" else x.replace("брань", "***"); self.addCleanup(setattr, w, "clean", old)
     def test_say(self):
         self.rules(); t.CONF["discord"] = "77"; self.addCleanup(t.CONF.pop, "discord"); r = self.talk(text="  брань\n %server_x% @everyone \\n <@1> *жирно* \u00a7c\"к\" "); self.assertEqual(r["ok"], True); self.assertIn("***", r["text"])
-        a, b = self.g.heard; self.assertEqual(json.loads(a.split(" @a ")[1])[4]["text"], 'Ann » брань %server_x% @everyone \\n <@1> *жирно* c"к"'); self.assertTrue(b.startswith("discord broadcast #77 **[Карта]** Ann » брань "))
+        a, b = self.g.heard; self.assertEqual(json.loads(a.split(" @a ")[1])[4]["text"], 'Ann » брань %server_x% @everyone \\n <@1> *жирно* c"к"'); self.assertTrue(b.startswith("discord broadcast #77 **[Онлайн-карта]** Ann » брань "))
         for bad in ("%server", "@e", "<@", "\\n", " *ж"): self.assertNotIn(bad, b)
         self.assertEqual([x[2:4] for x in self.w.said], [["Ann", self.w.clans().get("ann")]])
     def test_say_refused(self):
