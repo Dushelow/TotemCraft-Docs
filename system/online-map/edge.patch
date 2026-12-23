@@ -1,0 +1,18 @@
+--- a/overviewer_core/tileset.py
++++ b/overviewer_core/tileset.py
+@@ -38,6 +38,7 @@
+ from .files import FileReplacer, get_fs_caps
+ from .optimizeimages import optimize_image
+ from .util import roundrobin
++from . import tc_edge
+ 
+ 
+ """
+@@ -1120,6 +1121,7 @@
+                 sys.exit(1)
+ 
+         # Save them
++        tc_edge.cut(tileimg, *tc_edge.place(tile.path))  # TotemCraft: hide the underground cut at the world edge
+         with FileReplacer(imgpath, capabilities=self.fs_caps) as tmppath:
+             if self.imgextension == 'jpg':
+                 tileimg.convert('RGB').save(tmppath, "jpeg", quality=self.options['imgquality'],
