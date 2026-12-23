@@ -85,6 +85,11 @@ async function main() {
     const g = new motion.GoalFollowCalm(owner, 3, b);
     const node = { x: 0, y: 64, z: 0 };
     ok('стоит, хозяин в 4 бл. (дальше 3) - всё равно на месте', g.isEnd(node));
+    { const L = (y) => ({ name: y >= 64 && y < 68 ? 'ladder' : 'stone', boundingBox: y >= 64 && y < 68 ? 'empty' : 'block' });   // лестница у вышки высотой 4
+      const b5 = { entity: { position: new Vec3(0.5, 64, 0.5) }, pathfinder: { isMoving: () => true }, blockAt: (v) => (v.x === 0 ? L(v.y) : { name: v.y < 68 ? 'stone' : 'air', boundingBox: v.y < 68 ? 'block' : 'empty' }) };
+      const o5 = { position: new Vec3(-1.5, 67, 0.5) }, g5 = new motion.GoalFollowCalm(o5, 3.2, b5); o5.position = new Vec3(-2.5, 68, 0.5);
+      ok('путь не кончается посреди лестницы', !g5.isEnd(new Vec3(0, 65, 0)) && !g5.isEnd(new Vec3(0, 66, 0)) && g5.isEnd(new Vec3(-1, 68, 0)));
+      b5.pathfinder.isMoving = () => false; ok('встал внизу, хозяин наверху - цель обновлена', g5.hasChanged() && g5.y === 68 && !g5.hasChanged()); }
     { const o4 = { position: new Vec3(3, 68, 0) }, g4 = new motion.GoalFollowCalm(o4, 3, b); ok('хозяин этажом выше - не «рядом»', !g4.isEnd(new Vec3(0, 64, 0))); o4.position = new Vec3(4, 66, 0); ok('на пару ступеней выше - рядом', g4.isEnd(new Vec3(0, 64, 0))); }
     owner.position = new Vec3(7, 64, 0); const g2 = new motion.GoalFollowCalm(owner, 3, b);
     ok('стоит, хозяин в 7 бл. - пошёл', !g2.isEnd(node));

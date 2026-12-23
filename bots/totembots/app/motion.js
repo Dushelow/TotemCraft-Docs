@@ -502,6 +502,8 @@ class GoalFollowCalm extends goals.GoalFollow {
     const wasLead = this.lead, p = this.aim(), e = this.bot && this.bot.entity;
     if (this.renew) { this.renew = false; this.x = p.x; this.y = p.y; this.z = p.z; return true; }
     const dx = this.x - p.x, dy = this.y - p.y, dz = this.z - p.z;
+    // хозяин встал, бот тоже стоит, но не рядом, а точка цели старая - обновить: иначе путь «пройден» и нового не будет
+    if ((dx || dy || dz) && e && !this.bot.pathfinder.isMoving() && !this.ownerWalking() && !this.isEnd(e.position.floored())) { this.x = p.x; this.y = p.y; this.z = p.z; return true; }
     // вёл вперёд хозяина, а он встал - сразу к нему, не пробегать мимо
     if (wasLead && !this.lead && (dx || dy || dz)) { this.x = p.x; this.y = p.y; this.z = p.z; return true; }
     // стою, а хозяин пошёл - трогаться с первого его блока, не с третьего: бот стартовал на секунду позже, и за бегущим
@@ -531,7 +533,16 @@ class GoalFollowCalm extends goals.GoalFollow {
       // другой этаж - не «рядом»: хозяин поднялся на вышку, а бот ждал под ней в 4-7 бл. (стенд 23.12, SEED 101)
       return Math.abs(dy) < 3 && dx * dx + dy * dy + dz * dz <= this.calmSq;
     }
-    return super.isEnd(node);
+    return super.isEnd(node) && !this.badEnd(node);
+  }
+  /** Здесь путь не кончать: хозяин этажом выше или ниже (точка цели от него отстаёт), или это середина лестницы, а он не на
+   *  ней - бот повисал, съезжал вниз и ждал под вышкой (стенд 23.12, SEED 101). */
+  badEnd(node) {
+    const o = this.entity && this.entity.position, b = this.bot; if (!o || !b || !b.blockAt) return false;
+    if (!this.ownerWalking() && Math.abs(Math.floor(o.y + 0.1) - node.y) >= 3) return true;
+    const V = o.constructor, at = (x, y, z) => { const k = b.blockAt(new V(x, y, z)); return k || { name: '' }; }, L = /ladder|vine/;
+    if (!L.test(at(node.x, node.y, node.z).name)) return false;
+    return at(node.x, node.y - 1, node.z).boundingBox !== 'block' && !L.test(at(Math.floor(o.x), Math.floor(o.y), Math.floor(o.z)).name);
   }
 }
 

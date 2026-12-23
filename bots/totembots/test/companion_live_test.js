@@ -113,7 +113,7 @@ F.follow = async () => {
   let wait = false; poll(500, () => { if (!wait) return; const b = A.bot, q = b.pathfinder.goal, P = b._motion && b._motion.path, l = P && P[P.length - 1];
     note(`  след ${pos(A)} до ${dist().toFixed(1)}, цель ${q ? q.constructor.name + ' ' + [q.x, q.y, q.z] + (q.spot ? ' место ' + [q.spot.x, q.spot.y, q.spot.z] : '') : 'нет'}, идёт ${b.pathfinder.isMoving()}, путь до ${l ? [l.x, l.y, l.z] : '-'}, занято ${[A.mode, A.busyLook && 'клавиши', A._mechBusy && 'механизм', A._trailBusy && 'след', A.sandbox && 'занятие', A.seat && 'сидит', A._waterBy].filter(Boolean)}`); });
   const onPath = (r) => { if (wait) note(`  путь ${r.status} ${r.path.length} за ${r.time.toFixed(0)} мс, узлов ${r.visitedNodes}`); }; A.bot.on('path_update', onPath); timers.push({ stop: () => { try { A.bot.removeListener('path_update', onPath); } catch {} } });
-  const names = Object.keys(ST), bad = [], g = gap(); let prev = 'поле', slow = 0, put = 0;
+  const names = process.env.ONLY ? process.env.ONLY.split(',') : Object.keys(ST), bad = [], g = gap();   // ONLY=вышка,поле - прицельно let prev = 'поле', slow = 0, put = 0;
   for (let i = 0; i < 5; i++) {
     let s; do { s = any(names); } while (s === prev); prev = s;
     const run = rnd() < 0.6; note(`[хозяин] ${run ? 'бегом' : 'шагом'} -> ${s}`);
