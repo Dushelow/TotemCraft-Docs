@@ -5,7 +5,7 @@
 'use strict';
 var CFG = window.TC_MAP;
 /* Вход игроков (login.js). Нет его или серверной части: карта работает без «Где я» */
-var Who = window.tcWho || { me: function () { return null; }, seen: function () { return []; }, on: function () { return function () {}; }, watch: function () { return function () {}; } };
+var Who = window.tcWho || { me: function () { return null; }, seen: function () { return []; }, down: function () { return false; }, on: function () { return function () {}; }, watch: function () { return function () {}; } };
 
 /* ---------- Помощники ---------- */
 function el(tag, props, kids) { var e = document.createElement(tag); Object.keys(props || {}).forEach(function (k) { if (k === 'on') Object.keys(props.on).forEach(function (n) { e.addEventListener(n, props.on[n]); }); else if (k.indexOf('-') > 0) e.setAttribute(k, props[k]); else if (k === 'style') e.style.cssText = props.style; else e[k] = props[k]; }); [].concat(kids === undefined ? [] : kids).forEach(function (c) { if (c !== null) e.appendChild(typeof c === 'object' ? c : document.createTextNode(c)); }); return e; }
@@ -322,8 +322,9 @@ function mapPage(root) {
     if (view === 'route' || view === 'add' || view === 'place' && (cur.who || cur.my)) return; var c = world(map.c), h = view === 'place' ? '#' + (cur.id || 'point/' + Math.round(cur.x) + '/' + Math.round(cur.z)) : '#/' + c[0] + '/64/' + c[1] + '/' + (Math.round(map.z) - 11);
     if (h !== said) { said = h; try { history.replaceState(null, '', location.pathname + location.search + h); } catch (e) {} }
   }
+  var wish = false; // пришли за собой (#me), а список людей ещё не загрузился
   function open2(h) {
-    try { h = decodeURIComponent(h); } catch (e) { h = ''; } var lim = function (v) { return Math.max(-10000, Math.min(10000, +v)); }, m = /^#\/(-?\d{1,6})\/(-?\d{1,4})\/(-?\d{1,6})\/(-\d{1,2}|max|min)(?:\/|$)/.exec(h); view = 'idle'; back = null;
+    try { h = decodeURIComponent(h); } catch (e) { h = ''; } if (h === '#me') { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} said = ''; if (Who.ready) { if (Who.me() && !Who.seen().length) wish = true; else locate(); } return false; } var lim = function (v) { return Math.max(-10000, Math.min(10000, +v)); }, m = /^#\/(-?\d{1,6})\/(-?\d{1,4})\/(-?\d{1,6})\/(-\d{1,2}|max|min)(?:\/|$)/.exec(h); view = 'idle'; back = null;
     if (m) { render(); map.fly(px(lim(m[1]), 64, lim(m[3])), m[4] === 'max' ? 10 : m[4] === 'min' ? 1.6 : Math.max(1.6, Math.min(10, 11 + +m[4])), 0); return true; }
     if ((m = /^#point\/(-?\d{1,5})\/(-?\d{1,5})$/.exec(h))) { choose(point(lim(m[1]), lim(m[2]))); return true; }
     var p = PL.filter(function (q) { return '#' + q.id === h; })[0]; if (p) choose(place(p)); return !!p;
@@ -505,15 +506,16 @@ function mapPage(root) {
   }
   function locate() {
     if (!Who.me()) { Who.login({ done: locate }); return; } if (talk()) hush(); var w = self(), all = Object.keys(folk).map(function (k) { return folk[k].p; });
-    if (!w) { if (!all.length) { toast('Сейчас в игре никого нет'); return; } fit(all, 7); var lost = Who.seen().filter(function (p) { return !folk[p.nick]; }).map(function (p) { return p.nick; }); toast(!lost.length ? 'На карте все, кто в игре' : 'В Энде или за краем карты: ' + lost.slice(0, 3).join(', ') + (lost.length > 3 ? ' и ещё ' + (lost.length - 3) : '')); return; }
+    if (!w) { if (!all.length) { toast(Who.down() ? 'Игровой сервер не отвечает. Попробуйте чуть позже.' : Who.me().admin ? 'Сейчас в игре никого нет' : 'Не нашли, где вы вышли из игры'); return; } fit(all, 7); var lost = Who.seen().filter(function (p) { return !folk[p.nick]; }).map(function (p) { return p.nick; }); toast(!lost.length ? 'На карте все, кто в игре' : 'В Энде или за краем карты: ' + lost.slice(0, 3).join(', ') + (lost.length > 3 ? ' и ещё ' + (lost.length - 3) : '')); return; }
     if (w.where === 'end') { toast('Вы в Энде, на этой карте его нет'); return; } if (outside(person(w))) { toast('Вы за краем карты: ' + xz(person(w).x, person(w).z)); return; }
     var n = folk[w.nick], z = Math.max(8, Math.min(9.6, map.z)); map.fly(aim(n.b, z, opened), z, 900, function () { if (w.on) { follow = true; lit(); } }); if (!w.on) toast('Вас нет в игре. Показываем, где вы вышли');
   }
   /* Лица в списке играющих: нажали того, кого видно, карта идёт к нему */
   wrap.addEventListener('click', function (e) { var f = e.target.closest('.ch-face'), n = f && folk[f.title]; if (n) choose(person(n.w)); });
-  function relog() { free(); lit(); wrap.classList.toggle('all', !!(Who.me() && Who.me().admin)); tick(); } var off = Who.on(relog), beat = Who.watch(tick);
+  function beatNow() { tick(); if (wish) { wish = false; locate(); } }
+  function relog() { free(); lit(); wrap.classList.toggle('all', !!(Who.me() && Who.me().admin)); tick(); } var off = Who.on(relog), beat = Who.watch(beatNow);
   render(); relog(); loadMine(); open2(location.hash);
-  addEventListener('hashchange', function () { if (location.hash !== said) open2(location.hash); }); if (Who.want) { Who.want = false; setTimeout(locate, 300); } return function () { beat(); off(); cancelAnimationFrame(slide); map.stop(); document.removeEventListener('keydown', esc); document.removeEventListener('pointerdown', away); };
+  addEventListener('hashchange', function () { if (location.hash !== said) open2(location.hash); }); return function () { beat(); off(); cancelAnimationFrame(slide); map.stop(); document.removeEventListener('keydown', esc); document.removeEventListener('pointerdown', away); };
 }
 
 /* Настройки карты пишет Overviewer при каждой дорисовке. Не те, что мы знаем (мир вырос, формат сменился): открываем прежнюю карту, она разберётся сама */

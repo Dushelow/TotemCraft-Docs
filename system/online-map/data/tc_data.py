@@ -10,6 +10,7 @@
 стандартный по uuid, как показывает игра. Лицензия Minecraft для этого не нужна.
 """
 import base64
+import contextlib
 import datetime
 import glob
 import hashlib
@@ -133,7 +134,8 @@ class Skins:
         file = pub("skins", name)
         if os.path.exists(file):
             if time.time() - os.stat(file).st_mtime > 86400:
-                os.utime(file)      # ещё нужна, уборка её не тронет
+                with contextlib.suppress(OSError):      # служба входа только читает
+                    os.utime(file)      # ещё нужна, уборка её не тронет
             return name
         if self.failed.get(texture, 0) > time.time():
             return None

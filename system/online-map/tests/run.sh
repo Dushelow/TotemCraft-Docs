@@ -18,9 +18,18 @@ chdir($_SERVER['DOCUMENT_ROOT']); require "$f.php"; return true;
 PHP
 echo '[{"id":"spawn","name":"Спавн","kind":"start","icon":"ship","x":0,"y":64,"z":0,"radius":500}]' > "$TC_MAP_DIR/places.json"
 # вместо игрового сервера: файлы рядом. Несколько работников, потому что страница спрашивает этот же сервер
-export TC_FEED=$B/feed/ PHP_CLI_SERVER_WORKERS=4; mkdir -p "$W/feed"; NOW=$(date +%s)
+export TC_FEED=$B/feed/ TC_WHO=$B/fakewho PHP_CLI_SERVER_WORKERS=4; mkdir -p "$W/feed"; NOW=$(date +%s)
 echo '{"at":'$NOW',"online":2,"max":50,"players":[["Ann","a.png",false],["Bad_1","b.png",true]],"chat":[[1,'$NOW',"Ann","","привет",0],[2,'$NOW',"Bad_1","","скрытое",0]]}' > "$W/feed/live.json"
 echo '{"at":'$NOW',"total":{"hours":1000},"top":{"hours":[["Bad_1",9,"b.png",true],["<b>x",8,"c.png",false],["Ann",7,"a.png",false]],"fish":[]}}' > "$W/feed/records.json"
+# и вместо службы входа tc_who.py: тот же шифр, три игрока, поведение меняют файлы gone и silent
+cat > "$W/fakewho.php" <<'PHP'
+<?php $k = hex2bin(trim(file_get_contents(getenv('TC_MAP_DIR') . '/who.key'))); $raw = file_get_contents('php://input'); $n = substr($raw, 0, 12);
+$q = json_decode((string) sodium_crypto_aead_chacha20poly1305_ietf_decrypt(substr($raw, 12), 'tc-who-q1', $n, $k), true); if (!$q || is_file(__DIR__ . '/silent')) { http_response_code(500); exit; }
+$ann = ['nick' => 'Ann', 'clan' => is_file(__DIR__ . '/moved') ? 'blue' : 'red', 'skin' => 'a.png', 'admin' => false]; $all = [['nick' => 'Ann', 'rel' => 'me', 'x' => 1], ['nick' => 'Zed', 'rel' => 'all', 'x' => 2]];
+if ($q['do'] === 'login') $a = $q['nick'] === 'Ann' && $q['password'] === 'ann-pass' ? ['me' => $ann, 'v' => 'v1'] : ['error' => ['Ban' => 'ban', 'Wait' => 'wait'][$q['nick']] ?? 'no'];
+else $a = is_file(__DIR__ . '/gone') || ($q['nick'] && $q['v'] !== 'v1') ? ['gone' => true] : ['me' => $q['nick'] ? $ann : null, 'seen' => $q['panel'] ? $all : [$all[0]]];
+$m = random_bytes(12); echo $m . sodium_crypto_aead_chacha20poly1305_ietf_encrypt(json_encode($a), 'tc-who-a1' . $n, $m, $k);
+PHP
 php -S 127.0.0.1:$PORT -t "$W" "$T/router.php" > "$T/log" 2>&1 & PID=$!
 for i in $(seq 50); do curl -s -o /dev/null "$B/map" && break; sleep 0.1; done
 
@@ -63,8 +72,28 @@ CK=__Host-tc_cab=aaaa; cab "поддельная кука" 401 error '{"do":"sta
 ok "без входа админ-панель отправляет к окну входа" 302 '' "$B/admin"
 ok "вошедшему админ-панель открыта" 200 admin.js -H "Cookie: $CK" "$B/admin"
 ok "старый адрес ведёт на новый" 302 '' "$B/cabinet"
-ok "в шапке кнопка «Вход»" 200 'data-login' "$B/"; ok "у вошедшего меню с выходом" 200 'data-logout' -H "Cookie: $CK" "$B/"; yes "и с админ-панелью" 'grep -q "href=\"/admin\"" "$T/r"'
+ok "в шапке кнопка «Вход»" 200 'data-login class="menu-btn-login"' "$B/"; ok "у вошедшего вместо неё его меню" 200 '&quot;panel&quot;:true' -H "Cookie: $CK" "$B/"; yes "и кнопки «Вход» нет" '! grep -q "data-login class=\"menu-btn-login\"" "$T/r"'
 yes "заголовки защиты" 'curl -sI "$B/admin" | grep -qi "frame-ancestors .none." && curl -sI "$B/admin" | grep -qi "noindex"'
+# вход игроков и «Где я»
+me() { ok "$1" "$2" "$3" "${J[@]}" -H "Cookie: ${PK:-x=1}" -d "$4" "$B/me"; }; see() { ok "$1" 200 "$2" -H "Cookie: ${PK:-x=1}" "$B/me"; }; key() { php -r 'echo bin2hex(random_bytes(32));' > "$TC_MAP_DIR/who.key"; }
+ok "без ключа входа игроков нет" 200 'data-game="0"' "$B/"; me "и пароль никуда не уходит" 503 error '{"do":"login","nick":"Ann","password":"ann-pass"}'; key
+ok "с ключом есть" 200 'data-game="1"' "$B/"; see "не вошёл" '{"me":null}'
+ok "вход игрока с чужого сайта" 403 'Обновите' -H 'Origin: https://evil.example' -H 'Content-Type: application/json' -d '{"do":"login","nick":"Ann","password":"ann-pass"}' "$B/me"
+me "чужой пароль" 403 'Неверный ник или пароль' '{"do":"login","nick":"Ann","password":"nope"}'; me "незнакомый ник: тот же ответ" 403 'Неверный ник или пароль' '{"do":"login","nick":"Nobody","password":"ann-pass"}'
+me "забаненный" 403 'забанен' '{"do":"login","nick":"Ban","password":"x"}'; me "много попыток на ник" 429 'Подождите' '{"do":"login","nick":"Wait","password":"x"}'; me "мусор вместо ника" 403 error '{"do":"login","nick":["Ann"],"password":{"a":1}}'
+C=$(curl -s -D - -o "$T/r" "${J[@]}" -d '{"do":"login","nick":"Ann","password":"ann-pass"}' "$B/me" | grep -i '^set-cookie'); PK=$(sed -E 's/^[^:]*: *([^;]*);.*/\1/' <<< "$C" | tr -d '\r')
+yes "игрок вошёл" 'grep -q "\"nick\":\"Ann\"" "$T/r" && grep -q "\"panel\":false" "$T/r"'; yes "кука защищена и живёт до закрытия браузера" 'grep -qi "; secure" <<< "$C" && grep -qi httponly <<< "$C" && ! grep -qi "expires\|max-age" <<< "$C"'
+yes "пароля и самой куки в файлах нет" '! grep -rq "ann-pass" "$TC_MAP_DIR" "$T/log" && ! grep -rq "${PK#*=}" "$TC_MAP_DIR"'
+see "видит себя" '"rel":"me"'; yes "чужих не видит" '! grep -q Zed "$T/r"'; ok "в шапке его ник" 200 '&quot;nick&quot;:&quot;Ann&quot;' -H "Cookie: $PK" "$B/"
+ok "игроку админ-панель закрыта" 401 error "${J[@]}" -H "Cookie: $PK" -d '{"do":"state"}' "$B/admin"; ok "и правки на карте нет" 200 'admin: false' -H "Cookie: $PK" "$B/map"
+ok "владелец сайта видит всех" 200 Zed -H "Cookie: $CK" "$B/me"; ok "и по обоим входам сразу" 200 '"nick":"Ann","clan":"red","skin":"a.png","game":true,"admin":true,"panel":true' -H "Cookie: $CK; $PK" "$B/me"
+touch "$W/moved"; see "сменил клан" '"clan":"blue"'; ok "шапка знает" 200 '&quot;clan&quot;:&quot;blue&quot;' -H "Cookie: $PK" "$B/"
+touch "$W/silent"; see "игровой сервер молчит" '"seen":null'; rm "$W/silent"; see "сразу после сбоя не дёргаем" '"seen":null'; me "но войти можно" 403 'Неверный' '{"do":"login","nick":"Ann","password":"z"}'; rm -f "$TC_MAP_DIR/cache/who.down"; see "снова отвечает" '"rel":"me"'
+touch "$W/gone"; see "сменили пароль в игре" '{"me":null,"seen":[]}'; rm "$W/gone"; see "вход закрыт насовсем" '{"me":null}'
+C=$(curl -s -D - -o /dev/null "${J[@]}" -d '{"do":"login","nick":"Ann","password":"ann-pass"}' "$B/me" | grep -i '^set-cookie'); PK=$(sed -E 's/^[^:]*: *([^;]*);.*/\1/' <<< "$C" | tr -d '\r'); see "вошёл снова" '"nick":"Ann"'
+me "вышел" 200 '{"me":null}' '{"do":"logout"}'; see "кука больше не годится" '{"me":null}'
+for i in $(seq 10); do curl -s -o /dev/null "${J[@]}" -d '{"do":"login","nick":"Ann","password":"bad'$i'"}' "$B/me"; done; me "подбор остановлен даже с верным паролем" 429 'Подождите' '{"do":"login","nick":"Ann","password":"ann-pass"}'
+yes "вход владельца это не задело" 'curl -s "${J[@]}" -d "{\"do\":\"login\",\"password\":\"long-enough-1\"}" "$B/admin" | grep -q places'
 # места, журнал, объявление
 cab "плохая ссылка на вики" 400 error '{"do":"save","id":"spawn","place":{"name":"Ab",'$P',"wiki":"javascript:alert(1)"}}'
 cab "координаты за краем" 400 error '{"do":"save","place":{"name":"Ab","x":99999,"y":1,"z":1}}'

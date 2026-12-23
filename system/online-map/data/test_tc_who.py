@@ -1,0 +1,126 @@
+"""Проверка входа игроков и «Где я»: python test_tc_who.py. Всё выдуманное: базы, пароли, игра. Нужны bcrypt и cryptography."""
+import gzip, hashlib, json, os, socket, sqlite3, struct, threading, time, unittest, urllib.error, urllib.request
+import bcrypt
+import tc_data as t, tc_who as w
+from test_tc_data import Base
+
+KEY = bytes(range(32))
+def sha(p, salt="ab12"): return f"$SHA${salt}$" + hashlib.sha256((hashlib.sha256(p.encode()).hexdigest() + salt).encode()).hexdigest()
+def bc(p): return bcrypt.hashpw(p.encode(), bcrypt.gensalt(4)).decode()
+def dat(x, y, z, dim):   # самый маленький файл игрока
+    s = lambda n: struct.pack(">H", len(n)) + n.encode()
+    return gzip.compress(b"\x0a" + s("") + b"\x09" + s("Pos") + b"\x06" + struct.pack(">i3d", 3, x, y, z) + b"\x08" + s("Dimension") + s(dim) + b"\0")
+
+
+class Game(threading.Thread):
+    """RCON как у игры: пароль, один пакет за раз, длинный ответ кусками по 4096."""
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.l = socket.create_server(("127.0.0.1", 0)); self.port = self.l.getsockname()[1]
+        self.here, self.asked, self.opened, self.live = {}, 0, 0, []
+    def run(self):
+        while True:
+            try: s, _ = self.l.accept()
+            except OSError: return
+            self.opened += 1; self.live.append(s); threading.Thread(target=self.talk, args=(s,), daemon=True).start()
+    def talk(self, s):
+        f = s.makefile("rb")
+        def say(i, text): b = struct.pack("<ii", i, 0) + text.encode() + b"\0\0"; s.sendall(struct.pack("<i", len(b)) + b)
+        try:
+            while True:
+                n = struct.unpack("<i", f.read(4))[0]; b = f.read(n); kind, text = struct.unpack("<i", b[4:8])[0], b[8:-2].decode()
+                if kind == 3: say(7 if text == "se:cret" else -1, ""); continue
+                self.asked += 1; dim = text.split(" in ")[1].split(" ")[0]
+                o = "".join(f"{n} has the following entity data: [{x}d, {y}d, {z}d]" for n, (d, x, y, z) in self.here.items() if d == dim)
+                while True:
+                    say(7, o[:4096]); o = o[4096:]
+                    if not o: break
+        except (OSError, struct.error, IndexError): pass
+    def drop(self):
+        for s in self.live: s.shutdown(socket.SHUT_RDWR); s.close()
+        self.live = []
+    def stop(self):
+        try: self.l.shutdown(socket.SHUT_RDWR)   # иначе ждущий поток примет ещё одного
+        except OSError: pass
+        self.l.close(); self.drop()
+
+
+class Case(Base):
+    PEOPLE = {"Ann": ("red", bc("ann-pass")), "Bob": ("red", sha("bob-pass")), "Cat": ("blue", bc("cat-pass")), "Dan": ("", bc("dan-pass")), "Oper": ("", bc("oper-pass")), "Sly": ("red", bc("sly-pass")), ".Bed": ("", bc("bed-pass"))}
+    def setUp(self):
+        super().setUp(); S = self.d + "/srv/"
+        for p in ("plugins/AuthMe", "plugins/SimpleClans", "plugins/AdvancedBanX/data", "w/players/data"): os.makedirs(S + p, exist_ok=True)
+        self.a = sqlite3.connect(S + "plugins/AuthMe/authme.db"); self.a.execute("CREATE TABLE authme (username, realname, password)")
+        c = sqlite3.connect(S + "plugins/SimpleClans/SimpleClans.db"); c.execute("CREATE TABLE sc_players (name, tag, uuid)")
+        for n, (tag, p) in self.PEOPLE.items(): self.a.execute("INSERT INTO authme VALUES (?,?,?)", (n.lower(), n, p)); c.execute("INSERT INTO sc_players VALUES (?,?,'')", (n, tag))
+        self.a.commit(); c.commit(); c.close(); self.addCleanup(self.a.close)
+        self.g = Game(); self.g.start(); self.addCleanup(self.g.stop)
+        self.put("server.properties", f"motd=x\nrcon.port={self.g.port}\nrcon.password=se\\:cret\n"); self.put("ops.json", [{"name": "Oper", "level": 4}])
+        t.CONF.update(host="127.0.0.1"); t.CONF.pop("admins", None)
+        O, N, E = w.WORLDS["over"], w.WORLDS["nether"], w.WORLDS["end"]
+        self.g.here = {"Ann": (O, 1.25, 64.0, -2.5), "[red] Bob": (N, 10.0, 31.0, 20.0), "Cat": (O, 500.0, 70.0, 500.0), "Oper": (E, 1.0, 60.0, 1.0), "red.Sly": (O, 5.0, 5.0, 5.0), ".Bed": (O, 7.0, 7.0, 7.0)}
+        self.public("Ann", "Bob", "Cat", ".Bed"); self.w = w.Who(KEY); self.addCleanup(self.w.rcon.close)
+    def public(self, *n): t.write(t.pub("live.json"), {"players": [[x, "s.png", False] for x in n]})
+    def see(self, nick, **k):
+        v = self.w.login(nick, nick.lower().strip(".") + "-pass").get("v"); return {p["nick"]: p for p in self.w.seen(nick, v, **k)["seen"]}
+
+    def test_login(self):
+        r = self.w.login("ann", "ann-pass"); self.assertEqual((r["me"]["nick"], r["me"]["clan"], r["me"]["admin"]), ("Ann", "red", False)); self.assertTrue(r["me"]["skin"])
+        self.assertEqual(self.w.login("BOB", "bob-pass")["me"]["nick"], "Bob"); self.assertTrue(self.w.login("Oper", "oper-pass")["me"]["admin"]); self.assertEqual(self.w.login(".Bed", "bed-pass")["me"]["nick"], ".Bed")
+        for n, p in (("Ann", "ann-pasS"), ("Ann", ""), ("Nobody", "ann-pass"), ("Bob", "x"), ("Ann' OR 1=1 --", "x"), ("Ann", "я" * 60), (None, "x"), ("Ann", 5), ("Ann", ["ann-pass"])): self.assertEqual(self.w.login(n, p), {"error": "no"}, (n, p))
+    def test_strange_hash(self):
+        for h in ("", "ann-pass", "$SHA$x", "$2a$99$bad", "$argon2id$v=19$x"): self.assertFalse(w.matches("ann-pass", h), h)
+    def test_too_many(self):
+        for _ in range(w.TRIES): self.w.login("Ann", "bad")
+        self.assertEqual(self.w.login("ANN", "ann-pass"), {"error": "wait"}); self.assertIn("me", self.w.login("Cat", "cat-pass"))   # чужие попытки другому не мешают
+        self.w.fails["ann"] = [time.time() - w.WINDOW - 1]; self.assertIn("me", self.w.login("Ann", "ann-pass")); self.assertNotIn("ann", self.w.fails)
+    def test_ban(self):
+        v = self.w.login("Ann", "ann-pass")["v"]; self.put("plugins/AdvancedBanX/data/storage.log", "INSERT INTO PUNISHMENTS VALUES(1,'Ann','ann','x','CONSOLE','BAN',1,-1,'')\n")
+        self.assertEqual(self.w.login("Ann", "ann-pass"), {"error": "ban"}); self.assertEqual(self.w.login("Ann", "x"), {"error": "no"}); self.assertEqual(self.w.seen("Ann", v), {"gone": True})
+
+    def test_clan_sees_clan(self):
+        s = self.see("Ann"); self.assertEqual({k: p["rel"] for k, p in s.items()}, {"Ann": "me", "Bob": "clan"})   # Sly в клане, но спрятался
+        self.assertEqual((s["Bob"]["where"], s["Bob"]["x"], s["Ann"]["x"], s["Ann"]["on"]), ("nether", 10.0, 1.2, True))
+    def test_alone(self): self.assertEqual(set(self.see("Cat")), {"Cat"}); self.assertEqual(set(self.see(".Bed")), {".Bed"})
+    def test_no_clan_is_not_a_clan(self): self.assertEqual(set(self.see("Dan")), set())     # Dan и Bed оба без клана
+    def test_hidden_sees_himself(self): self.assertEqual({k: p["rel"] for k, p in self.see("Sly").items()}, {"Sly": "me", "Ann": "clan", "Bob": "clan"})
+    def test_admin_sees_all(self):
+        s = self.see("Oper"); self.assertEqual(set(s), {"Ann", "Bob", "Cat", "Oper", "Sly", ".Bed"}); self.assertEqual((s["Oper"]["rel"], s["Oper"]["where"], s["Cat"]["rel"]), ("me", "end", "all"))
+        self.assertEqual(len(self.w.seen(None, None, True)["seen"]), 6); self.assertEqual(self.w.seen(None, None), {"gone": True}); self.assertEqual(len(self.see("Ann", panel=True)), 6)
+    def test_clan_left(self):
+        c = sqlite3.connect(self.d + "/srv/plugins/SimpleClans/SimpleClans.db"); c.execute("UPDATE sc_players SET tag='' WHERE name='Ann'"); c.commit(); c.close(); self.assertEqual(set(self.see("Ann")), {"Ann"})
+    def test_clan_base_lost(self): os.remove(self.d + "/srv/plugins/SimpleClans/SimpleClans.db"); self.assertEqual(set(self.see("Ann")), {"Ann"})
+    def test_out_of_game(self):
+        with open(self.w.file(t.offline_uuid("Dan")), "wb") as f: f.write(dat(100.5, 64, -7, "minecraft:the_nether"))
+        p = self.see("Dan")["Dan"]; self.assertEqual((p["on"], p["where"], p["x"], p["z"], p["rel"]), (False, "nether", 100.5, -7.0, "me")); self.assertLess(abs(p["at"] - time.time()), 60)
+        with open(self.w.file(t.offline_uuid("Dan")), "wb") as f: f.write(b"\x1f\x8bbroken")
+        self.assertEqual(self.see("Dan"), {})
+    def test_new_password_closes_login(self):
+        v = self.w.login("Ann", "ann-pass")["v"]; self.a.execute("UPDATE authme SET password=? WHERE username='ann'", (bc("new"),)); self.a.commit()
+        self.assertEqual(self.w.seen("Ann", v), {"gone": True}); self.assertEqual(self.w.seen("Ann", None), {"gone": True}); self.assertEqual(self.w.seen("Ghost", v), {"gone": True}); self.assertEqual(self.w.seen(["Ann"], v), {"gone": True})
+    def test_op_taken(self): v = self.w.login("Oper", "oper-pass")["v"]; self.put("ops.json", []); self.assertEqual([p["nick"] for p in self.w.seen("Oper", v)["seen"]], ["Oper"])
+
+    def test_game_asked_once(self):
+        T = [threading.Thread(target=self.w.people) for _ in range(20)]; [x.start() for x in T]; [x.join() for x in T]; self.assertEqual((self.g.asked, self.g.opened), (3, 1))
+    def test_game_restarted(self): self.w.people(); self.g.drop(); self.w.at = 0; self.assertEqual(len(self.w.people()), 6); self.assertEqual(self.g.opened, 2)
+    def test_long_answer(self):
+        for i in range(90): self.a.execute("INSERT INTO authme VALUES (?,?,'')", (f"player_{i}", f"Player_{i}")); self.g.here[f"Player_{i}"] = (w.WORLDS["over"], i + .5, 64.0, 0.0)
+        self.a.commit(); self.assertEqual(len(self.w.people()), 96)
+    def test_wrong_rcon_password(self):
+        self.put("server.properties", f"rcon.port={self.g.port}\nrcon.password=no\n")
+        with self.assertRaises(OSError): self.w.people()
+
+    def test_through_the_door(self):
+        class D(w.Door): who = self.w
+        s = w.ThreadingHTTPServer(("127.0.0.1", 0), D); threading.Thread(target=s.serve_forever, daemon=True).start(); self.addCleanup(s.server_close); self.addCleanup(s.shutdown); url = f"http://127.0.0.1:{s.server_port}/who"
+        def post(raw):
+            with urllib.request.urlopen(url, raw, timeout=9) as r: return r.read()
+        def ask(q, k=KEY): raw = w.seal(k, {"t": time.time(), **q}, b"tc-who-q1"); return w.unseal(KEY, post(raw), b"tc-who-a1" + raw[:12])
+        r = ask({"do": "login", "nick": "Ann", "password": "ann-pass"}); self.assertEqual(r["me"]["nick"], "Ann"); self.assertEqual(len(ask({"do": "seen", "nick": "Ann", "v": r["v"]})["seen"]), 2)
+        self.assertEqual(ask({"do": "login", "nick": "Ann", "password": "ann-pass", "t": time.time() - 300}), {"error": "time"}); self.assertEqual(ask({"do": "x"}), {"error": "what"}); self.assertEqual(ask({"do": "seen", "panel": "yes"}), {"gone": True})
+        for raw in (b"x" * 100, b"{}", b"x" * 5000, w.seal(bytes(32), {"do": "seen", "panel": True, "t": time.time()}, b"tc-who-q1")):
+            with self.assertRaises(urllib.error.HTTPError): post(raw)
+        self.g.stop(); self.w.at = 0; self.assertEqual(ask({"do": "seen", "panel": True}), {"error": "down"})   # игра лежит: ошибка, а не пустая карта
+
+
+if __name__ == "__main__": unittest.main()

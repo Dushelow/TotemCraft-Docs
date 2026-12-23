@@ -1,0 +1,25 @@
+[Unit]
+Description=TotemCraft: player login for the site and live positions for the map
+After=network.target
+
+[Service]
+# свой временный пользователь: прав ни на что нет, базы игры открыты на чтение всем
+DynamicUser=yes
+LoadCredential=tc-who.key:/etc/tc-who.key
+ExecStart=/usr/bin/python3 /opt/tc-data/tc_who.py
+Restart=always
+RestartSec=10
+# проверка пароля нарочно тяжёлая, но игре процессор отдаётся первой
+Nice=15
+CPUQuota=60%
+MemoryMax=200M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+Environment=PYTHONDONTWRITEBYTECODE=1
+
+[Install]
+WantedBy=multi-user.target

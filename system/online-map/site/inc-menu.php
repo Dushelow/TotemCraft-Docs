@@ -1,9 +1,7 @@
 <?php
-/* Вошедшему кнопка ведёт в админ-панель, остальным открывает окно входа (login.js) */
-require_once __DIR__ . '/map-store.php';
-$tcIn = tc_session() !== '';
-$tcAttr = $tcIn ? 'href="/admin"' : 'href="/?login" data-login';
-$tcName = $tcIn ? 'Админ-панель' : 'Вход';
+/* Кто вошёл, лежит в data-acc: лицо и меню вошедшего рисует login.js. data-game: включён ли вход игроков (есть ли ключ, см. who.php) */
+require_once __DIR__ . '/who.php';
+$tcMe = tc_me();
 ?>
 <style>
 .menu-btn-login { position: absolute; top: 14px; right: -50px; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 4px; color: #fff; opacity: .85; transition: opacity .15s, background .15s; }
@@ -52,14 +50,11 @@ $tcName = $tcIn ? 'Админ-панель' : 'Вход';
 				<span>Чат в Telegram</span>
 			</div>
 			</a>
-<?php if ($tcIn): ?>
-			<details class="tc-acc">
-				<summary class="menu-btn-login" title="Аккаунт" aria-label="Аккаунт"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#f2c14e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></summary>
-				<div class="tc-acc-menu"><a href="/admin" rel="nofollow">Админ-панель</a><button type="button" data-logout>Выйти</button></div>
-			</details>
-<?php else: ?>
-			<a <?php echo $tcAttr; ?> class="menu-btn-login" rel="nofollow" title="Вход" aria-label="Вход"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></a>
+			<div data-acc="<?php echo htmlspecialchars(json_encode($tcMe, JSON_UNESCAPED_UNICODE)); ?>" data-game="<?php echo tc_game_key() !== '' ? 1 : 0; ?>">
+<?php if (!$tcMe): ?>
+				<a href="/?login" data-login class="menu-btn-login" rel="nofollow" title="Вход" aria-label="Вход"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></a>
 <?php endif; ?>
+			</div>
 		</div>
 	</div>
 </div>
@@ -109,22 +104,15 @@ $tcName = $tcIn ? 'Админ-панель' : 'Вход';
 					<span>Чат в Telegram</span>
 				</div>
 				</a>
-				<a <?php echo $tcAttr; ?> rel="nofollow">
+				<div data-acc-rows>
+				<a href="/?login" data-login rel="nofollow">
 				<div class='mobile-menu-btn-icon'>
 				</div>
 				<div class='mobile-menu-btn-select'>
-					<span><?php echo $tcName; ?></span>
+					<span>Вход</span>
 				</div>
 				</a>
-<?php if ($tcIn): ?>
-				<a href="/" data-logout>
-				<div class='mobile-menu-btn-icon'>
 				</div>
-				<div class='mobile-menu-btn-select'>
-					<span>Выйти</span>
-				</div>
-				</a>
-<?php endif; ?>
 				<div class='mobile-menu-btn-spacer'>
 				</div>
 			</div>

@@ -19,6 +19,12 @@ server {
             add_header Cache-Control "public, max-age=2592000, immutable";
         }
     }
+    # Вход игроков и «Где я»: служба tc-who (data/tc_who.py). Запросы зашифрованы ключом, который есть только у сайта
+    location = /who {
+        client_max_body_size 4k;
+        proxy_pass http://127.0.0.1:8124;
+        proxy_read_timeout 8s;
+    }
     location ~* \.(jpg|png)$ {
         expires 1h;
         add_header Cache-Control "public";

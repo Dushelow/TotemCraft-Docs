@@ -36,6 +36,9 @@
 .tc-acc summary::-webkit-details-marker { display: none; }
 .tc-acc-menu { position: absolute; top: 52px; right: 0; width: 190px; padding: 6px; border: 1px solid #3b3d41; border-radius: 10px; background: #1f2023; box-shadow: 0 12px 40px rgba(0,0,0,.5); }
 .tc-acc-menu a, .tc-acc-menu button { display: block; width: 100%; box-sizing: border-box; padding: 10px 12px; border: 0; border-radius: 6px; background: none; color: #f3f1ea; font: 15px/20px Roboto-Regular, Arial, sans-serif; text-align: left; text-decoration: none; cursor: pointer; }
+/* Вошедший: лицо из скина (голова и второй слой), ник и клан над меню */
+.hd { position: relative; display: inline-block; flex: none; width: var(--k); height: var(--k); } .hd i { position: absolute; inset: 0; background-size: calc(var(--k) * 8) auto; background-position: calc(var(--k) * -1) calc(var(--k) * -1); image-rendering: pixelated; } .hd i + i { inset: -1px; background-size: calc((var(--k) + 2px) * 8) auto; background-position: calc((var(--k) + 2px) * -5) calc((var(--k) + 2px) * -1); } .hd.no i { display: flex; align-items: center; justify-content: center; border-radius: 50%; background: #f2c14e; color: #1b1c1e; } .hd.no svg { width: 62%; height: 62%; }
+.tc-acc .hd.no i { background: none; color: #f2c14e; } .tc-acc-menu p { margin: 0 0 4px; padding: 8px 12px 10px; border-bottom: 1px solid #3b3d41; color: #f3f1ea; font: 16px/20px Roboto-Bold, Arial, sans-serif; } .tc-acc-menu p b, .tc-acc-menu p small { display: block; overflow: hidden; text-overflow: ellipsis; font-weight: 400; } .tc-acc-menu p small { color: #b1afa7; font: 13px/18px Roboto-Regular, Arial, sans-serif; }
 .tc-acc-menu a:hover, .tc-acc-menu button:hover { background: #2f3135; color: #f2c14e; }
 @media (max-width: 800px) { .tc-acc { display: none; } }
 @media (max-width: 480px) { .tc-login { padding: 28px 20px 24px; } .tc-login .tc-login-x { top: -18px; right: -10px; } }
