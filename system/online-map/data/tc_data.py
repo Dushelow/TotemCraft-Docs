@@ -27,11 +27,12 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONF = {"server": "/home/minecraft/server", "world": "2025", "out": "/var/lib/tc-site", "host": "127.0.0.1", "port": 20098,
         "jar": "/home/mapper/client/26.3.jar", "textures": "https://textures.minecraft.net/texture/", "hide": [],
-        "events": "/var/lib/tc-events/events.json",     # хроника и рыбалка, пишет Discord-бот Core (feed.py)
+        "events": "/var/lib/tc-events/events.json",     # хроника, рыбалка и общий чат Discord, пишет бот Core (feed.py)
         "said": "http://127.0.0.1:8124/said"}            # что игроки написали с карты, отдаёт tc_who.py
 MSK = datetime.timezone(datetime.timedelta(hours=3))   # журнал игры ведётся по Москве
 NICK = re.compile(r"\.?\w{2,16}")
 CHAT_KEEP, EVENT_KEEP, CHAT_HOURS = 60, 40, 24   # события не вытесняют разговор: у них свой предел
+EVENTS = (1, 2, 3)             # виды строк: 0 игра, 1 событие из журнала, 2 хроника, 3 рыбалка, 4 Discord
 HOLD = 8                       # секунд ждём, не расскажет ли о той же смерти хроника
 TOP = 30                       # с запасом: на сайте 9, скрытых убирает админ-панель, следующие поднимаются
 DEFAULTS = "alex ari efe kai makena noor steve sunny zuri".split()
@@ -289,7 +290,8 @@ class Chat:
         s = read_json(self.state()) or {}
         self.items, self.last = s.get("items", []), s.get("last", 0)
         self.start = (s.get("ino"), s.get("pos", 0))
-        self.event, self.alive = s.get("event", 0), False    # последнее событие хроники; работает ли она сейчас
+        self.took, self.alive = s.get("took", []), False     # что уже взяли у бота Core; работает ли он сейчас
+        self.before = s.get("event", 0)                       # до 23.12.2026 помнили только последний номер
         self.hold, self.died = [], {}
         self.boot, self.heard, self.quiet = s.get("boot"), s.get("heard", 0), 0
 
@@ -319,7 +321,7 @@ class Chat:
         return new
 
     def save(self):
-        write(self.state(), {"ino": self.ino, "pos": self.log.tell() if self.log else 0, "last": self.last, "items": self.items, "event": self.event, "boot": self.boot, "heard": self.heard})
+        write(self.state(), {"ino": self.ino, "pos": self.log.tell() if self.log else 0, "last": self.last, "items": self.items, "event": self.before, "took": self.took, "boot": self.boot, "heard": self.heard})
 
     def more(self):
         """Хроника с рыбалкой и сообщения с карты: в журнал игры они не попадают."""
@@ -333,15 +335,23 @@ class Chat:
         d, now, new = read_json(CONF["events"]) or {}, time.time(), False
         self.alive = now - d.get("at", 0) < 180
         for i, at, nick, text, kind in d.get("items") or []:
-            if i <= self.event:
+            if i in self.took or i <= self.before and kind != "talk":
                 continue
-            self.event = i
+            self.took = (self.took + [i])[-1000:]
+            if kind == "talk":                   # человек из Discord. Номер сообщения нужен, чтобы убрать удалённое
+                if now - at < CHAT_HOURS * 3600:
+                    new = self._add(at, self.clean(nick) or "", "", self.clean(text), 4, i) or new
+                continue
             if kind == "death":
                 self.died[nick] = now
                 self.hold = [h for h in self.hold if h[2] != nick]
             # после перерыва досылаем пропущенное, но не то, о чём уже рассказал журнал игры
             if now - at < CHAT_HOURS * 3600 and not any(j[5] == 1 and j[2] == nick and abs(j[1] - at) < 15 for j in self.items if kind in ("adv", "death")):
                 new = self._add(at, nick, "", self.clean(text), 3 if kind == "fish" else 2) or new
+        gone = set(d.get("gone") or [])
+        left = [i for i in self.items if i[5] != 4 or i[6] not in gone]
+        if len(left) != len(self.items):
+            self.items, new = left, True
         for h in [h for h in self.hold if h[0] < now]:
             self.hold.remove(h)
             new = self._add(*h[1:]) or new
@@ -367,15 +377,15 @@ class Chat:
                     new = self._add(at, nick, tag, self.clean(text), 0) or new
         return new
 
-    def _add(self, at, nick, tag, text, kind):
-        if not text or not NICK.fullmatch(nick) or hidden(nick) or kind and any(map(hidden, NICK.findall(text))):
+    def _add(self, at, nick, tag, text, kind, *more):
+        if not text or not (nick if kind == 4 else NICK.fullmatch(nick)) or hidden(nick) or kind in EVENTS and any(map(hidden, NICK.findall(text))):
             return False
         if any(i[2] == nick and i[4] == text and at - i[1] < 60 for i in self.items[-6:]):
             return False                        # одно и то же подряд
         self.last += 1
-        self.items.append([self.last, int(at), nick, tag, text, kind])
+        self.items.append([self.last, int(at), nick, tag, text, kind, *more])
         for event, keep in ((False, CHAT_KEEP), (True, EVENT_KEEP)):
-            same = [i for i in self.items if bool(i[5]) == event]
+            same = [i for i in self.items if (i[5] in EVENTS) == event]
             if len(same) > keep:
                 self.items.remove(min(same, key=lambda i: i[1]))
         return True
@@ -423,7 +433,7 @@ class Chat:
 
     def show(self, banned):
         old = time.time() - CHAT_HOURS * 3600
-        return [i for i in sorted(self.items, key=lambda i: i[1]) if i[1] > old and i[2].lower() not in banned and not hidden(i[2]) and not (i[5] and any(w.lower() in banned for w in NICK.findall(i[4])))]
+        return [i[:6] for i in sorted(self.items, key=lambda i: i[1]) if i[1] > old and i[2].lower() not in banned and not hidden(i[2]) and not (i[5] in EVENTS and any(w.lower() in banned for w in NICK.findall(i[4])))]
 
 
 def live(once=False):

@@ -87,6 +87,13 @@ class ChatTest(Base):
         now = int(time.time()); c = t.Chat(lambda x: x); c.quiet = now + 999; c._add(now - 700, "Ann", "", "получает достижение", 1); c._add(now, "Ann", "", "привет", 0)
         self.feed((1, now - 900, "Bob", "поймал рыбу", "fish"), (2, now - 695, "Ann", "свершил подвиг", "adv")); c.more()
         self.assertEqual([i[4] for i in c.show(set())], ["поймал рыбу", "получает достижение", "привет"], "по времени и без повтора")
+    def test_discord(self):
+        now = int(time.time()); c = t.Chat(lambda x: None if "реклама" in x else x); c.quiet = now + 999
+        self.feed((5, now, "@negsg^^", "привет", "talk"), (6, now, "Ann Lee", "реклама", "talk"), (7, now, "реклама", "я тут", "talk"), (8, now, "Boss", "я тут", "talk"), (9, now, "dirt", "Ann где Boss", "talk"), (10, now - 90000, "dirt", "вчера", "talk")); c.more()
+        self.assertEqual([i[2:] for i in c.show(set())], [["@negsg^^", "", "привет", 4], ["dirt", "", "Ann где Boss", 4]]); self.assertEqual(len(c.show({"dirt"})), 1); self.assertFalse(c.more(), "без повторов")
+        self.feed((4, now, "dirt", "с опозданием", "talk"), (5, now, "@negsg^^", "привет", "talk")); c.more(); self.assertEqual(len(c.items), 3, "меньший номер пришёл позже")
+        t.write(t.CONF["events"], {"at": now, "items": [], "gone": [5, 77]}); self.assertTrue(c.more()); self.assertEqual([i[2] for i in c.items], ["dirt", "dirt"], "удалили в Discord: пропало и здесь"); c.save()
+        c = t.Chat(lambda x: x); c.quiet = now + 999; self.feed((4, now, "dirt", "с опозданием", "talk")); self.assertFalse(c.more(), "после перезапуска без повторов")
     def test_events_do_not_push_talk_out(self):
         c = t.Chat(lambda x: x); c._add(1, "Ann", "", "разговор", 0)
         for i in range(t.EVENT_KEEP + 30): c._add(i * 100, "Bob", "", f"рыба {i}", 3)

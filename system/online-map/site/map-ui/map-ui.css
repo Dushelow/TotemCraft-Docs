@@ -201,6 +201,7 @@
 .ch-m time { margin-right: 7px; color: #8d8c86; font-size: 12px; font-variant-numeric: tabular-nums; }
 .ch-no { color: var(--dim); }
 .ch .ev.fi { color: #8fc8ea; }
+.ch-d { color: #a9b1ff; }
 .ch-w:empty { display: none; }
 .ch-i { flex: none; padding: 9px 14px; border-top: 1px solid var(--line); color: var(--dim); font-size: 12px; line-height: 17px; }
 @media (max-width: 700px) {

@@ -16,7 +16,7 @@
 	close.type = 'button'; close.setAttribute('aria-label', 'Свернуть чат'); close.innerHTML = svg(22, '<path d="m6 6 12 12M18 6 6 18"/>');
 	head.appendChild(el('i', 'ch-dot')); head.appendChild(title); head.appendChild(close); log.tabIndex = 0; log.setAttribute('role', 'log'); log.setAttribute('aria-label', 'Общий чат игры');
 	var form = el('form', 'ch-w'), said = el('p', 'ch-e'), mine = []; said.setAttribute('role', 'status'); said.hidden = true;
-	[head, faces, log, said, form, el('div', 'ch-i', 'Только общий чат. То, что пишут рядом и в личку, здесь не видно.')].forEach(function (x) { panel.appendChild(x); });
+	[head, faces, log, said, form, el('div', 'ch-i', 'Общий чат игры и Discord. То, что пишут рядом и в личку, здесь не видно.')].forEach(function (x) { panel.appendChild(x); });
 	[panel, fresh, call].forEach(function (x) { box.appendChild(x); }); box.hidden = true; ROOT.appendChild(box);
 	if (window.L) { L.DomEvent.disableClickPropagation(box); L.DomEvent.disableScrollPropagation(box); }
 
@@ -48,10 +48,11 @@
 	input.addEventListener('input', function () { if (!said.hidden) note(''); });
 	writer(); if (Who) Who.on(writer);
 
-	/* m: [номер, время, ник, клан, текст, вид]. Вид: 0 чат, 1 и 2 событие, 3 улов */
+	/* m: [номер, время, ник, клан, текст, вид]. Вид: 0 чат, 1 и 2 событие, 3 улов, 4 Discord */
 	function line(m, time) {
-		var p = el('p', m[5] ? m[5] === 3 ? 'ev fi' : 'ev' : '');
+		var p = el('p', ['', 'ev', 'ev', 'ev fi', ''][m[5]] || '');
 		if (time) { var t = el('time', '', new Date(m[1] * 1000).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })); p.appendChild(t); }
+		if (m[5] === 4) { p.appendChild(el('span', 'ch-d', 'Discord')); p.appendChild(document.createTextNode(' ')); }
 		p.appendChild(el('b', '', m[2])); p.appendChild(document.createTextNode(' ' + m[4])); return p;
 	}
 	function show(d) {

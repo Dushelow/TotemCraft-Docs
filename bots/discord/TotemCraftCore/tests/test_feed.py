@@ -36,6 +36,19 @@ class FeedTest(unittest.TestCase):
             got = json.load(open(f.file, encoding="utf8"))
             self.assertEqual((len(got["items"]), got["items"][0][0]), (feed.KEEP, 10)); self.assertGreater(got["at"], 10 ** 9)
 
+    def test_talk(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = feed.Feed(os.path.join(d, "events.json"))
+            self.assertTrue(f.talk(1, 100, " Ann \n Lee ", "**привет**\nвсем <:kek:123> `код` ||тайна||"))
+            self.assertEqual(f.items[1], [1, 100, "Ann Lee", "привет всем :kek: код тайна", "talk"])
+            self.assertTrue(f.talk(2, 100, "Ann", "", 1)); self.assertEqual(f.items[2][3], "(картинка)"); self.assertFalse(f.talk(3, 100, "Ann", " "))
+            self.assertTrue(f.drop([1, 99])); self.assertFalse(f.drop([99])); self.assertFalse(f.talk(1, 100, "Ann", "снова"), "удалённое не вернётся")
+            f._put([4, 1, "Ann", "отыскал элитры", "other"], feed.KEEP)
+            for i in range(10, 10 + feed.SAID_KEEP):
+                f.talk(i, 200, "Bob", "слово")
+            f.write(); got = json.load(open(f.file, encoding="utf8"))
+            self.assertEqual((got["gone"], len(got["items"]), got["items"][0][0]), ([1], feed.SAID_KEEP + 1, 4))
+
 
 if __name__ == "__main__":
     unittest.main()

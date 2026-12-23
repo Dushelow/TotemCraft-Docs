@@ -61,6 +61,7 @@ GENERAL_CHANNEL_ID = int(os.getenv("GENERAL_CHANNEL_ID", "1454170538326102214"))
 # хроника и рыбалка для чата на сайте (feed.py): каналы, куда DiscordSRV шлёт карточки, и сам бот DiscordSRV
 FEED_FILE          = os.getenv("FEED_FILE", "/var/lib/tc-events/events.json")
 FEED_CHANNEL_IDS   = [int(x) for x in os.getenv("FEED_CHANNEL_IDS", "1511120208054583327,1507088501974372496").split(",") if x.strip()]
+FEED_CHAT_ID       = int(os.getenv("FEED_CHAT_ID", "1459214192539205696"))  # общий чат, тот же, что видят в игре; 0: не показывать
 FEED_BOT_ID        = int(os.getenv("FEED_BOT_ID", "1454174423547383929"))
 GUARD_ON           = os.getenv("GUARD_ON", "1") == "1"
 # Кого звать: роли Модератор и Администратор (&номер) и люди с доступом в админ-чат без роли (просто номер)
@@ -147,6 +148,12 @@ class TotemCraftCore(discord.Client):
             log(f"Хроника для сайта: не разобрал {message.id}: {type(ex).__name__}")
             return False
 
+    def _feed_talk(self, message: discord.Message) -> bool:
+        """Сообщение человека в общем чате. Боты не берутся: чат игры, ачивки и рыбалка у сайта уже есть."""
+        if message.channel.id != FEED_CHAT_ID or message.author.bot or message.type not in (discord.MessageType.default, discord.MessageType.reply):
+            return False
+        return self.feed.talk(message.id, message.created_at.timestamp(), message.author.display_name, message.clean_content, len(message.attachments))
+
     def _feed_write(self):
         try:
             self.feed.write()
@@ -155,12 +162,12 @@ class TotemCraftCore(discord.Client):
 
     async def _feed_catch_up(self):
         """После перезапуска бота: что пришло, пока он не работал."""
-        for channel_id in FEED_CHANNEL_IDS:
+        for channel_id in [*FEED_CHANNEL_IDS, FEED_CHAT_ID]:
             try:
                 channel = self.get_channel(channel_id)
                 if channel:
                     async for message in channel.history(limit=40):
-                        self._feed_take(message)
+                        self._feed_take(message) or self._feed_talk(message)
             except discord.HTTPException as ex:
                 log(f"Хроника для сайта: не прочитал канал {channel_id}: {ex}")
         self._feed_write()
@@ -372,6 +379,8 @@ class TotemCraftCore(discord.Client):
                                     message.author.name, message.content, len(message.attachments))
         if await self._guard_message(message, message.author):
             return  # сообщение удалено, тред под ним не нужен
+        if self._feed_talk(message):
+            self._feed_write()
         if message.channel.id == GALLERY_CHANNEL_ID and (message.attachments or message.embeds):
             await self._thread_for(message, "Комментарии", GALLERY_REACTION)
         elif message.channel.id == EVENTS_CHANNEL_ID:
@@ -389,6 +398,8 @@ class TotemCraftCore(discord.Client):
     async def on_raw_message_delete(self, payload: discord.RawMessageDeleteEvent):
         if payload.guild_id != GUILD_ID or payload.channel_id == LOG_CHANNEL_ID:
             return
+        if self.feed.drop([payload.message_id]):
+            self._feed_write()
         saved = self.store.get_message(payload.message_id)
         if saved is None:
             return  # сообщение бота или слишком старое: показать нечего
@@ -402,6 +413,8 @@ class TotemCraftCore(discord.Client):
     async def on_raw_bulk_message_delete(self, payload: discord.RawBulkMessageDeleteEvent):
         if payload.guild_id != GUILD_ID or payload.channel_id == LOG_CHANNEL_ID:
             return
+        if self.feed.drop(payload.message_ids):
+            self._feed_write()
         lines = []
         for mid in sorted(payload.message_ids):
             saved = self.store.get_message(mid)

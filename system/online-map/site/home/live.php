@@ -8,5 +8,5 @@ $seen = fn($nick) => is_string($nick) && !in_array(strtolower($nick), $hide, tru
 $all = $d['players'] ?? []; $players = array_values(array_filter($all, fn($p) => $seen($p[0] ?? null)));
 $ok = isset($d['online']) && time() - ($d['at'] ?? 0) < 90;
 $out = ['online' => $ok ? max(0, $d['online'] - count($all) + count($players)) : null, 'max' => $ok ? $d['max'] : null];
-if (!isset($_GET['n'])) $out += ['players' => $ok ? $players : [], 'chat' => array_values(array_filter($d['chat'] ?? [], fn($c) => $seen($c[2] ?? null) && $c[1] > time() - 86400 && (empty($c[5]) || !array_filter(preg_split('/[^\w.]+/', (string) $c[4]), fn($w) => !$seen($w)))))];
+if (!isset($_GET['n'])) $out += ['players' => $ok ? $players : [], 'chat' => array_values(array_filter($d['chat'] ?? [], fn($c) => $seen($c[2] ?? null) && $c[1] > time() - 86400 && (!in_array($c[5] ?? 0, [1, 2, 3], true) || !array_filter(preg_split('/[^\w.]+/', (string) $c[4]), fn($w) => !$seen($w)))))];
 tc_out(200, $out);

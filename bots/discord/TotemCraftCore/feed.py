@@ -1,4 +1,6 @@
-"""Хроника и рыбалка для чата на сайте. Их знает только DiscordSRV: в журнал игры эти события не пишутся, а в Discord приходят карточками.
+"""Хроника, рыбалка и общий чат Discord для чата на сайте. Сообщения людей берутся как есть, удалённые пропадают и с сайта.
+
+Хроника и рыбалка. Их знает только DiscordSRV: в журнал игры эти события не пишутся, а в Discord приходят карточками.
 
 Бот пересказывает карточку одной строкой и держит последние в файле. Читает его служба tc-live (system/online-map/data/tc_data.py).
 """
@@ -7,7 +9,7 @@ import os
 import re
 import time
 
-KEEP = 150
+KEEP, SAID_KEEP = 150, 100             # карточек и сообщений людей: пределы раздельные
 DEATH = 0x5A0000                       # цвет карточек о смерти в alerts.yml
 
 
@@ -40,9 +42,35 @@ def line(author: str, title: str, description: str, footer: str, color: int = 0)
     return nick, what + (": " + _low(extra) if extra else ""), "death" if color == DEATH else "other"
 
 
+def said(text: str, files: int = 0) -> str:
+    """Сообщение человека одной строкой. Картинок на сайте нет, вместо них пометка"""
+    text = re.sub(r"<a?(:\w+:)\d+>", r"\1", text or "")
+    text = re.sub(r"\s+", " ", re.sub(r"[*_~`|]{2,}|`", "", text)).strip()[:300]
+    return text or ("(картинка)" if files else "")
+
+
 class Feed:
     def __init__(self, file: str):
-        self.file, self.items = file, {}
+        self.file, self.items, self.gone = file, {}, []
+
+    def talk(self, message_id: int, at: float, name: str, text: str, files: int = 0) -> bool:
+        name, text = re.sub(r"\s+", " ", name).strip()[:32], said(text, files)
+        if not name or not text or message_id in self.items or message_id in self.gone:
+            return False
+        self._put([message_id, int(at), name, text, "talk"], SAID_KEEP)
+        return True
+
+    def drop(self, ids) -> bool:
+        """Сообщения удалили. Номера держим в файле: сайт мог их уже взять"""
+        ids = [i for i in ids if self.items.pop(i, None)]
+        self.gone = (self.gone + ids)[-200:]
+        return bool(ids)
+
+    def _put(self, item, keep):
+        self.items[item[0]] = item
+        same = sorted(i for i, x in self.items.items() if (x[4] == "talk") == (item[4] == "talk"))
+        for old in same[:-keep]:
+            del self.items[old]
 
     def add(self, message_id: int, at: float, embed) -> bool:
         """embed: discord.Embed или None"""
@@ -51,14 +79,12 @@ class Feed:
         got = line(embed.author.name, embed.title, embed.description, embed.footer.text, embed.color.value if embed.color else 0)
         if not got:
             return False
-        self.items[message_id] = [message_id, int(at), *got]
-        for old in sorted(self.items)[:-KEEP]:
-            del self.items[old]
+        self._put([message_id, int(at), *got], KEEP)
         return True
 
     def write(self):
         """Время в файле говорит сайту, что бот жив, поэтому пишем и без новостей."""
-        data = {"at": int(time.time()), "items": [self.items[i] for i in sorted(self.items)]}
+        data = {"at": int(time.time()), "items": [self.items[i] for i in sorted(self.items)], "gone": self.gone}
         with open(self.file + ".tmp", "w", encoding="utf8") as f:
             json.dump(data, f, ensure_ascii=False)
         os.chmod(self.file + ".tmp", 0o644)
