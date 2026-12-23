@@ -14,7 +14,7 @@ class Game(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
         self.l = socket.create_server(("127.0.0.1", 0)); self.port = self.l.getsockname()[1]
-        self.here, self.asked, self.opened, self.live, self.heard = {}, 0, 0, [], []
+        self.here, self.asked, self.opened, self.live, self.heard, self.hid, self.dead = {}, 0, 0, [], [], set(), set()   # hid: присел, невидим или под крышей
     def run(self):
         while True:
             try: s, _ = self.l.accept()
@@ -27,6 +27,9 @@ class Game(threading.Thread):
             while True:
                 n = struct.unpack("<i", f.read(4))[0]; b = f.read(n); kind, text = struct.unpack("<i", b[4:8])[0], b[8:-2].decode()
                 if kind == 3: say(7 if text == "se:cret" else -1, ""); continue
+                if text.startswith("execute") and "gamemode" in text:
+                    self.asked += 1; dim = text.split(" in ")[1].split(" ")[0] if " in " in text else ""
+                    say(7, "".join(f"{n} has the following entity data: [{x}d, {y}d, {z}d]" for n, (d, x, y, z) in self.here.items() if n not in self.dead and (not dim or d == dim and n not in self.hid))); continue
                 if " in " not in text or text.startswith(("minecraft:tellraw", "discord ")): self.heard.append(text); say(7, ""); continue
                 self.asked += 1; dim = text.split(" in ")[1].split(" ")[0]
                 o = "".join(f"{n} has the following entity data: [{x}d, {y}d, {z}d]" for n, (d, x, y, z) in self.here.items() if d == dim)
@@ -49,14 +52,14 @@ class Case(Base):
         super().setUp(); S = self.d + "/srv/"
         for p in ("plugins/AuthMe", "plugins/SimpleClans", "plugins/AdvancedBanX/data", "w/players/data"): os.makedirs(S + p, exist_ok=True)
         self.a = sqlite3.connect(S + "plugins/AuthMe/authme.db"); self.a.execute("CREATE TABLE authme (username, realname, password, x DEFAULT 0, y DEFAULT 0, z DEFAULT 0, world DEFAULT 'world', lastlogin DEFAULT 5000)")
-        c = sqlite3.connect(S + "plugins/SimpleClans/SimpleClans.db"); c.execute("CREATE TABLE sc_players (name, tag, uuid)")
+        c = sqlite3.connect(S + "plugins/SimpleClans/SimpleClans.db"); c.execute("CREATE TABLE sc_players (name, tag, uuid)"); c.execute("CREATE TABLE sc_clans (tag, packed_allies)"); c.executemany("INSERT INTO sc_clans VALUES (?,?)", [("red", ""), ("blue", None)])
         for n, (tag, p) in self.PEOPLE.items(): self.a.execute("INSERT INTO authme (username, realname, password) VALUES (?,?,?)", (n.lower(), n, p)); c.execute("INSERT INTO sc_players VALUES (?,?,'')", (n, tag))
         self.a.commit(); c.commit(); c.close(); self.addCleanup(self.a.close)
         self.g = Game(); self.g.start(); self.addCleanup(self.g.stop)
         self.put("server.properties", f"motd=x\nrcon.port={self.g.port}\nrcon.password=se\\:cret\n"); self.put("ops.json", [{"name": "Oper", "level": 4}])
         t.CONF.update(host="127.0.0.1"); t.CONF.pop("admins", None)
         O, N, E = w.WORLDS["over"], w.WORLDS["nether"], w.WORLDS["end"]
-        self.g.here = {"Ann": (O, 1.25, 64.0, -2.5), "[red] Bob": (N, 10.0, 31.0, 20.0), "Cat": (O, 500.0, 70.0, 500.0), "Oper": (E, 1.0, 60.0, 1.0), "red.Sly": (O, 5.0, 5.0, 5.0), ".Bed": (O, 7.0, 7.0, 7.0)}
+        self.g.here = {"Ann": (O, 1.25, 64.0, -2.5), "[red] Bob": (N, 10.0, 31.0, 20.0), "Cat": (O, 500.0, 70.0, 500.0), "Oper": (E, 1.0, 60.0, 1.0), "red.Sly": (O, 5.0, 5.0, 5.0), ".Bed": (O, 7007.0, 7.0, 7.0)}
         self.public("Ann", "Bob", "Cat", ".Bed"); self.w = w.Who(KEY); self.addCleanup(self.w.rcon.close)
     def public(self, *n): t.write(t.pub("live.json"), {"players": [[x, "s.png", False] for x in n]})
     def see(self, nick, **k):
@@ -80,6 +83,24 @@ class Case(Base):
         s = self.see("Ann"); self.assertEqual({k: p["rel"] for k, p in s.items()}, {"Ann": "me", "Bob": "clan"})   # Sly в клане, но спрятался
         self.assertEqual((s["Bob"]["where"], s["Bob"]["x"], s["Ann"]["x"], s["Ann"]["on"]), ("nether", 10.0, 1.2, True))
     def test_alone(self): self.assertEqual(set(self.see("Cat")), {"Cat"}); self.assertEqual(set(self.see(".Bed")), {".Bed"})
+    def ally(self, **k):
+        c = sqlite3.connect(self.d + "/srv/plugins/SimpleClans/SimpleClans.db"); [c.execute("UPDATE sc_clans SET packed_allies=? WHERE tag=?", (a, t_)) for t_, a in k.items()]; c.commit(); c.close(); self.w.tags_at = 0
+    def rel(self, nick): self.w.at = -9; return {k: p["rel"] for k, p in self.see(nick).items()}
+    def test_allies(self):
+        self.ally(red="blue|old", blue=""); self.assertNotIn("Cat", self.rel("Ann"), "союз признаёт только один"); self.ally(blue="RED"); self.assertEqual(self.rel("Ann"), {"Ann": "me", "Bob": "clan", "Cat": "ally"})
+        self.assertEqual(self.rel("Cat"), {"Cat": "me", "Ann": "ally", "Bob": "ally"}, "Sly прячется и от союзников"); self.assertEqual(self.rel("Oper")["Cat"], "all")
+    def test_near(self):
+        O, N = w.WORLDS["over"], w.WORLDS["nether"]; h = self.g.here; h.clear(); h.update({"Ann": (O, 0.0, 64.0, 0.0), "[red] Bob": (N, 0.0, 64.0, 0.0), "Cat": (O, 60.4, 70.0, 0.0), ".Bed": (N, 30.0, 64.0, 0.0), "Oper": (O, 9.0, 64.0, 0.0)}); self.public("Ann", "Bob", "Cat", ".Bed")
+        self.w.at = -9; s = self.see("Ann"); self.assertEqual({k: p["rel"] for k, p in s.items()}, {"Ann": "me", "Bob": "clan", "Cat": "near", ".Bed": "near"}, "Oper скрыт на сайте")
+        self.assertEqual([(s[n]["x"], s[n]["by"], s[n]["old"], s[n]["fade"]) for n in ("Cat", ".Bed")], [(60, "", 0, 1), (30, "Bob", 0, 1)]); self.assertEqual(self.rel("Cat"), {"Cat": "me", "Ann": "near"})
+        for n, p in (("Cat", (O, 65.0, 64.0, 0.0)), (".Bed", (N, 33.0, 64.0, 0.0))): h[n] = p
+        self.w.saw = {}; self.assertEqual(self.rel("Ann"), {"Ann": "me", "Bob": "clan"}, "дальше обзора"); h["Cat"] = (O, 5.0, 64.0, 0.0); self.g.hid = {"Cat"}; self.assertNotIn("Cat", self.rel("Ann"), "присел или под крышей")
+        self.assertEqual(self.rel("Cat"), {"Cat": "me", "Ann": "near"}, "а сам видит"); t.CONF["sight"] = 0; self.addCleanup(t.CONF.pop, "sight", None); self.w.saw = {}; self.assertNotIn("Ann", self.rel("Cat"))
+    def back(self, sec): self.w.saw = {k: (v[0] - sec, *v[1:]) for k, v in self.w.saw.items()}
+    def test_near_fades(self):
+        O = w.WORLDS["over"]; h = self.g.here; h.clear(); h.update({"Ann": (O, 0.0, 64.0, 0.0), "Bob": (O, 900.0, 64.0, 0.0), "Cat": (O, 930.0, 64.0, 0.0)}); self.assertEqual(self.rel("Ann")["Cat"], "near")
+        h["Cat"] = (O, 5000.0, 64.0, 0.0); self.back(5); self.w.at = -9; p = self.see("Ann")["Cat"]; self.assertEqual((p["x"], p["old"], p["fade"]), (930, 5, .75), "где видели, а не где он сейчас"); self.back(16); self.assertNotIn("Cat", self.rel("Ann"))
+        h["Cat"] = (O, 930.0, 64.0, 0.0); self.rel("Ann"); self.g.dead = {"Bob"}; self.back(9); self.w.at = -9; self.assertEqual(self.see("Ann")["Cat"]["old"], 9, "союзник погиб: недолго помним"); self.back(12); self.assertNotIn("Cat", self.rel("Ann"))
     def test_no_clan_is_not_a_clan(self): self.assertEqual(set(self.see("Dan")), set())     # Dan и Bed оба без клана
     def test_hidden_sees_himself(self): self.assertEqual({k: p["rel"] for k, p in self.see("Sly").items()}, {"Sly": "me", "Ann": "clan", "Bob": "clan"})
     def test_admin_sees_all(self):
@@ -100,7 +121,7 @@ class Case(Base):
     def test_op_taken(self): v = self.w.login("Oper", "oper-pass")["v"]; self.put("ops.json", []); self.assertEqual([p["nick"] for p in self.w.seen("Oper", v)["seen"]], ["Oper"])
 
     def test_game_asked_once(self):
-        T = [threading.Thread(target=self.w.people) for _ in range(20)]; [x.start() for x in T]; [x.join() for x in T]; self.assertEqual((self.g.asked, self.g.opened), (3, 1))
+        T = [threading.Thread(target=self.w.people) for _ in range(20)]; [x.start() for x in T]; [x.join() for x in T]; self.assertEqual((self.g.asked, self.g.opened), (6, 1))
     def test_game_restarted(self): self.w.people(); self.g.drop(); self.w.at = 0; self.assertEqual(len(self.w.people()), 6); self.assertEqual(self.g.opened, 2)
     def test_long_answer(self):
         for i in range(90): self.a.execute("INSERT INTO authme (username, realname, password) VALUES (?,?,'')", (f"player_{i}", f"Player_{i}")); self.g.here[f"Player_{i}"] = (w.WORLDS["over"], i + .5, 64.0, 0.0)

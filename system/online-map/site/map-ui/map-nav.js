@@ -169,7 +169,7 @@ function mapPage(root) {
     var FP = Object.keys(folk).map(function (k) { return folk[k]; }).sort(function (a, b) { return RANK[a.w.rel] - RANK[b.w.rel]; }), stay = [], whos = view === 'route' && way ? [way.a, way.b].map(function (o) { return o && o.who; }) : []; FP.forEach(function (n) { n.more = 0; n.host = null; if (whos.indexOf(n.w.nick) >= 0) { n.e.style.display = 'none'; return; } var s = map.screen(n.p), near = map.z < 9.5 && stay.filter(function (k) { return Math.abs(k.s[0] - s[0]) < 34 && Math.abs(k.s[1] - s[1]) < 40; })[0]; if (near) { near.n.more++; n.host = near.n; n.e.style.display = 'none'; } else stay.push({ n: n, s: s }); }); kept.forEach(function (k) { k.n.e.classList.toggle('mu', stay.some(function (f) { return Math.abs(f.s[0] - k.s[0]) < 70 && f.s[1] - k.s[1] > -26 && f.s[1] - k.s[1] < 44; })); }); kept = kept.concat(stay);
     kept.forEach(function (k) { var e = k.n.e.querySelector('.ic-m'); if (!e && k.n.more) e = k.n.e.appendChild(el('span', { className: 'ic-m' })); if (e) { e.hidden = !k.n.more; e.textContent = '+' + k.n.more; } });
   }
-  var folk = {}, RANK = { me: 0, clan: 1, all: 2 }, follow = false, live = null; // люди на карте, раздел «Где я»
+  var folk = {}, RANK = { me: 0, clan: 1, ally: 2, near: 3, all: 3 }, follow = false, live = null; // люди на карте, раздел «Где я»
   var held = false, map = new TMap(mb, { z: 3.4, tiles: CFG.tiles, ext: CFG.ext, after: function () { crowd(); later(); }, dbl: true, moved: function () { free(); }, click: function (p, by) {
     if (held) { held = false; return; } if (!menu.hidden) { shut(); return; } var w = world(p), o = point(w[0], w[1]); if (outside(o)) return;
     if (view === 'add' || view === 'route' && field) choose(o, true); else if (view === 'idle' || view === 'route') { if (by !== 'touch') note(o); } else talk() ? hush() : step(); // левая кнопка ставит только меточку, ничего не открывая; меню и карточка по правой (владелец 23.12), пальцем долгое нажатие
@@ -466,7 +466,7 @@ function mapPage(root) {
   function human() {
     var o = cur, dl = el('dl'), w = folk[o.who] && folk[o.who].w || o.w; head(Who.head(o.who, 26), o.rel === 'me' ? 'Вы, ' + o.who : o.who, back); box.appendChild(el('div', { className: 'm2-d' }, dl));
     live = function (w) {
-      cur = o = person(w); var h = here(), f = w.rel !== 'me' && h ? h : SP, d = dist(f, o); dl.textContent = ''; [w.where === 'nether' ? ['В Незере', xz(w.x, w.z)] : null, [w.where === 'nether' ? 'Над этим местом' : 'Координаты', xz(o.x, o.z)], ['Высота', 'Y\u00a0' + Math.round(w.y)], w.on ? null : ['Вышли из игры', w.ago], [f === SP ? 'От спавна' : 'От вас', d < 20 ? 'рядом' : bl(d) + ' на ' + dir(f, o)], w.clan ? ['Клан', w.clan] : null].forEach(function (r) { if (r) dl.appendChild(el('div', {}, [el('dt', {}, r[0]), el('dd', {}, r[1])])); });
+      cur = o = person(w); var h = here(), f = w.rel !== 'me' && h ? h : SP, d = dist(f, o); dl.textContent = ''; [w.where === 'nether' ? ['В Незере', xz(w.x, w.z)] : null, [w.where === 'nether' ? 'Над этим местом' : 'Координаты', xz(o.x, o.z)], ['Высота', 'Y\u00a0' + Math.round(w.y)], w.on ? null : ['Вышли из игры', w.ago], [f === SP ? 'От спавна' : 'От вас', d < 20 ? 'рядом' : bl(d) + ' на ' + dir(f, o)], w.clan ? ['Клан', w.clan + (w.rel === 'ally' ? ', союзный' : '')] : null, w.by ? ['Кто видит', w.by] : null, w.old ? ['Видели', w.old + ' сек. назад'] : null].forEach(function (r) { if (r) dl.appendChild(el('div', {}, [el('dt', {}, r[0]), el('dd', {}, r[1])])); });
     }; live(w);
     box.appendChild(el('div', { className: 'm2-a' }, [act('way', o.rel === 'me' ? 'Маршрут отсюда' : 'Маршрут сюда', function () { o.rel === 'me' ? start(o, null) : start(base(), o); }, 'gold'), act('copy', 'Скопировать координаты', function () { copy(o.x + ' ' + o.z, 'Координаты скопированы'); }), o.rel === 'me' ? act('add', 'Добавить место здесь', function () { addHere(o); }) : null]));
   }
@@ -485,7 +485,7 @@ function mapPage(root) {
     var N = PL.map(place).filter(function (p) { return p.id !== o.id && !p.wait && dist(o, p) < 3000; }).sort(function (a, b) { return dist(o, a) - dist(o, b); }).slice(0, 3); if (N.length) box.appendChild(el('p', { className: 'm2-hint' }, 'Рядом')); N.forEach(function (p) { box.appendChild(item(p, '', o, dist(o, p) < 60 ? 'Рядом' : bl(dist(o, p)) + ' на ' + dir(o, p))); });
   }
   /* Где я: место приходит раз в две секунды, между ответами значок идёт сам. Кого показать, решает сервер (who.js) */
-  var REL = { me: 'Вы', clan: 'Соклановец', all: 'В игре' }, slide = 0, geo = el('button', { type: 'button', className: 'm3-h m5-g', 'aria-label': 'Где я', title: 'Где я', on: { click: locate } }, line('geo')); if (Who.ready) wrap.appendChild(geo);
+  var REL = { me: 'Вы', clan: 'Соклановец', ally: 'Союзник', near: 'Рядом с вами', all: 'В игре' }, slide = 0, geo = el('button', { type: 'button', className: 'm3-h m5-g', 'aria-label': 'Где я', title: 'Где я', on: { click: locate } }, line('geo')); if (Who.ready) wrap.appendChild(geo);
   function lit() { geo.classList.toggle('in', !!Who.me()); geo.setAttribute('aria-pressed', follow); } function free() { if (follow) { follow = false; lit(); } }
   function person(w) { var k = w.where === 'nether' ? 8 : 1; return { who: w.nick, n: w.nick, x: Math.round(w.x * k), y: k > 1 ? 64 : Math.round(w.y), z: Math.round(w.z * k), rel: w.rel, w: w }; }
   function self() { return Who.seen().filter(function (w) { return w.rel === 'me'; })[0]; }
@@ -495,10 +495,10 @@ function mapPage(root) {
     var L = Who.seen().filter(function (w) { return w.where !== 'end' && !outside(person(w)); }), now = performance.now();
     L.forEach(function (w) {
       var p = at(person(w)), n = folk[w.nick]; if (!n) { n = folk[w.nick] = map.pin(p, '', 'ic pp ' + w.rel + (w.on ? '' : ' off'), function () { if (n.more) { fit(Object.keys(folk).map(function (k) { return folk[k]; }).filter(function (f) { return f.host === n; }).concat([n]).map(function (f) { return f.p; }), 9.6); return; } choose(person(n.w), 'pin'); }); n.e.appendChild(Who.head(w.nick, 28)); n.e.appendChild(el('span', { className: 'ic-n' })); n.a = p; }
-      else n.a = n.p; n.w = w; n.b = p; n.t = now; n.e.querySelector('.ic-n').textContent = (w.rel === 'me' ? w.on ? 'Вы' : 'Вы вышли здесь' : w.nick) + (w.where === 'nether' ? ', в Незере' : '');
+      else n.a = n.p; n.w = w; n.b = p; n.t = now; n.e.style.opacity = w.old ? Math.max(.12, w.fade) : ''; n.e.querySelector('.ic-n').textContent = (w.rel === 'me' ? w.on ? 'Вы' : 'Вы вышли здесь' : w.nick) + (w.where === 'nether' ? ', в Незере' : '');
     });
     Object.keys(folk).forEach(function (k) { if (!L.some(function (w) { return w.nick === k; })) { map.drop(folk[k]); delete folk[k]; } });
-    if (view === 'place' && cur.who) { if (folk[cur.who]) { if (live) live(folk[cur.who].w); } else { if (Who.me()) toast(cur.who + ' уже не в игре'); close(); } }
+    if (view === 'place' && cur.who) { if (folk[cur.who]) { if (live) live(folk[cur.who].w); } else { if (Who.me()) toast(cur.rel === 'near' ? cur.who + ': больше не видно' : cur.who + ' уже не в игре'); close(); } }
     if (!slide) slide = requestAnimationFrame(walk); map.draw();
   }
   function walk(t) {

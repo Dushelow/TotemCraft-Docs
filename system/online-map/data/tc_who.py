@@ -7,7 +7,9 @@
 
   tc_who.py check    всё ли на месте: базы, RCON, сколько игроков видно. Ников и мест не печатает
 
-Кто кого видит, решается здесь, а не в браузере: игрок видит себя и соклановцев (SimpleClans), оператор сервера всех.
+Кто кого видит, решается здесь, а не в браузере: игрок видит себя, соклановцев и союзные кланы (SimpleClans), оператор сервера всех.
+Обзор: ещё видно чужих, которые сейчас рядом с кем-то из своих, и LINGER секунд после, на том месте, где их видели. Правила как у таблички
+с ником в игре: до 64 блоков, приседание и зелье невидимости прячут. Под крышей и под землёй не видно никого, иначе карта выдавала бы базы.
 Соклановец, который спрятался (SimpleVanish) или скрыт на сайте (tc-site.json), не показывается: берём только тех, кто есть в live.json.
 
 Разговор с сайтом зашифрован общим ключом (ChaCha20-Poly1305, /etc/tc-who.key здесь, who.key на сайте), потому что пароль идёт
@@ -18,6 +20,7 @@ import collections
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import socket
@@ -44,6 +47,8 @@ except Exception:               # без правил чат с карты не 
 PORT = int(os.environ.get("TC_WHO_PORT", 8124))
 FRESH = 1.5                     # секунд держим места: сколько бы людей ни смотрело, игру спрашиваем не чаще
 TRIES, WINDOW = 10, 900         # неудачных попыток на один ник за 15 минут. На адрес считает сайт
+SIGHT, LINGER = 64, 20          # блоков обзора (в Незере вдвое меньше; в tc-site.json: "sight", 0 выключает), секунд памяти
+OPEN = '@a[distance=0..,gamemode=!spectator,nbt=!{Health:0.0f},nbt=!{active_effects:[{id:"minecraft:invisibility"}]}] at @s if predicate {"type":"minecraft:entity_properties","entity":"this","predicate":{"flags":{"is_sneaking":false}}}'
 SAY_LONG, SAY_GAP, SAY_MINUTE = 200, 3, 8   # знаков в сообщении, секунд между сообщениями, сообщений в минуту
 WORLDS = {"over": "minecraft:overworld", "nether": "minecraft:the_nether", "end": "minecraft:the_end"}
 SPOT = re.compile(r" has the following entity data: \[(-?[\d.E+-]+)d, (-?[\d.E+-]+)d, (-?[\d.E+-]+)d\]")
@@ -171,7 +176,7 @@ class Who:
         self.key, self.rcon, self.skins, self.bans = key, Rcon(), T.Skins(), T.Bans()
         self.auth, self.clan = Base("plugins/AuthMe/authme.db"), Base("plugins/SimpleClans/SimpleClans.db")
         self.fails, self.hash, self.look, self.side = collections.defaultdict(list), threading.Lock(), threading.Lock(), threading.Lock()
-        self.now, self.at, self.tags, self.tags_at = [], 0, {}, 0
+        self.now, self.at, self.tags, self.tags_at, self.allies, self.saw = [], 0, {}, 0, {}, {}
         self.boot, self.said, self.told = os.urandom(6).hex(), collections.deque(maxlen=50), collections.defaultdict(list)
 
     # ---------- кто это ----------
@@ -194,6 +199,11 @@ class Who:
                     self.tags_at = time.time()
                 except sqlite3.Error:
                     self.tags = {}      # не узнали клан: лучше не показать никого, чем показать чужим
+                try:
+                    a = {t.lower(): {x.strip().lower() for x in (p or "").split("|") if x.strip()} for t, p in self.clan.rows("SELECT tag, packed_allies FROM sc_clans")}
+                    self.allies = {t: {x for x in f if t in a.get(x, ())} for t, f in a.items()}   # союз, если его признают оба
+                except sqlite3.Error:
+                    self.allies = {}
             return self.tags
 
     def uid(self, nick):
@@ -251,8 +261,8 @@ class Who:
         with self.look:
             if time.monotonic() - self.at < FRESH:
                 return self.now
-            found = [(where, words, xyz) for where, dim in WORLDS.items()
-                     for words, xyz in spots(self.rcon.ask(f"execute in {dim} as @a[distance=0..] run data get entity @s Pos"))]
+            get = " run data get entity @s Pos"
+            found = [(where, words, xyz) for where, dim in WORLDS.items() for words, xyz in spots(self.rcon.ask(f"execute in {dim} as @a[distance=0..]" + get))]
             ask = list({w.lower() for _, words, _ in found for w in words})
             real = {r[0] for r in self.auth.rows(f"SELECT realname FROM authme WHERE username IN ({','.join('?' * len(ask))})", *ask)} if ask else set()
             out = []
@@ -261,7 +271,31 @@ class Who:
                 if nick:
                     out.append((nick, where, *xyz))
             self.now, self.at = out, time.monotonic()
+            self.watch(real, get)
             return out
+
+    def watch(self, real, get):
+        """Кто кого сейчас видит: self.saw[(кто, кого)] = когда и где. Помним LINGER секунд"""
+        now, sight = time.monotonic(), T.CONF.get("sight", SIGHT)
+        self.saw = {k: v for k, v in self.saw.items() if now - v[0] < LINGER}
+        if not sight or len(self.now) < 2:
+            return
+        def names(q):
+            return {next((w for w in reversed(words) if w in real), None) for words, _ in spots(self.rcon.ask(q + get))}
+        eyes = names("execute as @a[gamemode=!spectator,nbt=!{Health:0.0f}]")
+        out = names(f"execute in {WORLDS['over']} as {OPEN} positioned over motion_blocking_no_leaves if entity @s[dy=400]") | names(f"execute in {WORLDS['nether']} as {OPEN}")
+        public = self.public()
+        for b, where, *q in self.now:
+            if b not in out or b not in public or where == "end":
+                continue
+            for a, there, *p in self.now:
+                if a != b and a in eyes and there == where and math.dist(p, q) <= (sight if where == "over" else sight / 2):
+                    self.saw[a, b] = (now, where, q, a in public)
+
+    @staticmethod
+    def public():
+        """Кого показывает сайт: без спрятавшихся и скрытых"""
+        return {p[0] for p in (T.read_json(T.pub("live.json")) or {}).get("players") or []}
 
     def left(self, nick):
         """Где вышел из игры: записывает AuthMe (SaveQuitLocation). Сами файлы игроков игра закрывает от чужих, от них берём только время."""
@@ -330,13 +364,25 @@ class Who:
         elif not panel:
             return {"gone": True}
         everyone, clans = panel or me["admin"], self.clans()
-        public = {p[0] for p in (T.read_json(T.pub("live.json")) or {}).get("players") or []}
-        out = []
+        public, out = self.public(), []
+        mine = me["clan"].lower() if me else ""
+        friends = self.allies.get(mine, set()) if mine else set()
         for who, where, x, y, z in self.people():
             clan = clans.get(who.lower(), "")
-            rel = "me" if me and who == me["nick"] else "clan" if me and me["clan"] and clan == me["clan"] and (who in public or everyone) else "all" if everyone else ""
+            rel = "me" if me and who == me["nick"] else "" if who not in public and not everyone else "clan" if mine and clan.lower() == mine else "ally" if clan.lower() in friends else "all" if everyone else ""
             if rel:
                 out.append({"nick": who, "clan": clan, "where": where, "x": x, "y": y, "z": z, "on": True, "rel": rel, "skin": self.skin(self.uid(who), who)})
+        shown, last = {p["nick"] for p in out}, {}
+        for (a, b), (at, where, q, open_) in list(self.saw.items()) if me and not everyone else ():
+            side = clans.get(a.lower(), "").lower()
+            if b not in shown and (a == me["nick"] or open_ and side and (side == mine or side in friends)) and at >= last.get(b, (0,))[0]:
+                last[b] = (at, where, q, a)
+        now = time.monotonic()
+        for b, (at, where, (x, y, z), a) in last.items():
+            old = 0 if at >= self.at - .5 else now - at
+            if old < LINGER:
+                out.append({"nick": b, "clan": clans.get(b.lower(), ""), "where": where, "x": round(x), "y": round(y), "z": round(z), "on": True, "rel": "near", "skin": self.skin(self.uid(b), b),
+                            "by": "" if a == me["nick"] else a, "old": round(old), "fade": round(1 - old / LINGER, 2)})
         if me and not any(p["rel"] == "me" for p in out):
             p = self.left(me["nick"])
             if p:
