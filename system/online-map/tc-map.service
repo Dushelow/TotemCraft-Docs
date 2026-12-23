@@ -7,6 +7,8 @@ User=mapper
 WorkingDirectory=/home/mapper/overviewer
 # level.dat закрыт для чтения чужим: копию для карты делает root
 ExecStartPre=+/usr/bin/install -o mapper -g mapper -m 600 /home/minecraft/server/2025/level.dat /home/mapper/world/level.dat
+# край мира: перечитать высоты и подправить стенку, где они изменились. Не вышло: отрисовка идёт с прежними
+ExecStartPre=-/home/mapper/venv/bin/python -m overviewer_core.tc_edge refresh
 ExecStart=/bin/sh -c "/home/mapper/venv/bin/python overviewer.py --config=/home/mapper/config.py > /home/mapper/render.log 2>&1"
 # игре процессор, диск и память отдаются первыми
 Nice=19
