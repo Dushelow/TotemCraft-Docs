@@ -115,9 +115,8 @@
 		if (!open) { if (first) { if (!phone.matches) peek(); } else { var now2 = news.filter(function (m) { return now - m[1] < 300; }).slice(-SHOWN); if (now2.length) put(now2); } if (first || news.length) quiet(FADE); }
 		seen = last; first = false;
 	}
-	/* Свёрнутый чат. Новая строка мягко встаёт снизу, прежние плавно поднимаются. Стало тихо: строки гаснут сверху вниз, карта чистая.
-	   Навели на поле: последние строки возвращаются и ждут, пока не уйдут с него */
-	var EASE = 'cubic-bezier(.22,.8,.3,1)', hush = 0, until = 0, over = false;
+	/* Свёрнутый чат. Новая строка мягко встаёт снизу, прежние плавно поднимаются. Стало тихо: строки гаснут сверху вниз, карта чистая. */
+	var EASE = 'cubic-bezier(.22,.8,.3,1)', hush = 0;
 	function move(e, frames, ms, wait) { return calm.matches || !e.animate ? null : e.animate(frames, { duration: ms, delay: wait || 0, easing: EASE, fill: 'backwards' }); }
 	function put(list) {
 		var kids = Array.prototype.slice.call(fresh.children), was = kids.map(function (p) { return p.getBoundingClientRect().top; });
@@ -129,12 +128,10 @@
 		if (p.gone) return; p.gone = true; var a = move(p, [{ opacity: 1 }, { opacity: 0 }], 900, wait); if (!a) { p.remove(); return; }
 		a.effect.updateTiming({ fill: 'both', easing: 'ease-in-out' }); a.onfinish = function () { p.remove(); };
 	}
-	function quiet(ms) { until = Math.max(until, Date.now() + ms); ms = until - Date.now(); clearTimeout(hush); hush = setTimeout(function () { if (over || open) return; Array.prototype.filter.call(fresh.children, function (p) { return !p.gone; }).forEach(function (p, i) { leave(p, i * 180); }); }, ms); }
+	function quiet(ms) { clearTimeout(hush); hush = setTimeout(function () { if (open) return; Array.prototype.filter.call(fresh.children, function (p) { return !p.gone; }).forEach(function (p, i) { leave(p, i * 180); }); }, ms); }
 	/* Чат закрыли: последние строки остаются на виду, как после новой */
 	function recall() { if (open) return; peek(); quiet(FADE); }
 	function peek() { if (open) return; var live = Array.prototype.filter.call(fresh.children, function (p) { return !p.gone; }); if (live.length) return; fresh.textContent = ''; put(all.slice(-SHOWN)); }
-	box.addEventListener('pointerenter', function (e) { if (e.pointerType !== 'mouse') return; over = true; clearTimeout(hush); if (!fold) peek(); });
-	box.addEventListener('pointerleave', function () { over = false; quiet(2500); });
 	var misses = 0;
 	function ask() {
 		clearTimeout(timer); if (document.hidden) return;

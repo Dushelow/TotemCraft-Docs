@@ -71,9 +71,9 @@ function TMap(box, opt) {
   me.fit = function (a, b) { var w = Math.abs(a[0] - b[0]) + 1, h = Math.abs(a[1] - b[1]) + 1, z = 11 + Math.log2(Math.min((box.clientWidth - 120) / w, (box.clientHeight - 160) / h)); me.fly([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], Math.max(MIN, Math.min(7, z)), 700); };
   function zoom(d, sx, sy) { me.stop(); var p = me.at(sx, sy); me.z = Math.max(MIN, Math.min(MAX, me.z + d)); var q = me.at(sx, sy); me.c = [me.c[0] + p[0] - q[0], me.c[1] + p[1] - q[1]]; me.draw(); }
   box.addEventListener('wheel', function (e) { e.preventDefault(); var r = box.getBoundingClientRect(); zoom(-Math.sign(e.deltaY) * .5, e.clientX - r.left, e.clientY - r.top); if (opt.moved) opt.moved(); }, { passive: false });
-  var pt = {}, moved = 0, gap = 0, wait = 0; box.addEventListener('pointerdown', function (e) { if (e.button || e.target.closest('button,.tour')) return; me.stop(); pt[e.pointerId] = [e.clientX, e.clientY]; if (Object.keys(pt).length === 1) moved = 0; gap = 0; try { box.setPointerCapture(e.pointerId); } catch (x) {} });
+  var pt = {}, moved = 0, gap = 0, wait = 0, undo = null; box.addEventListener('pointerdown', function (e) { if (e.button || e.target.closest('button,.tour')) return; me.stop(); pt[e.pointerId] = [e.clientX, e.clientY]; if (Object.keys(pt).length === 1) moved = 0; gap = 0; try { box.setPointerCapture(e.pointerId); } catch (x) {} });
   box.addEventListener('pointermove', function (e) { var o = pt[e.pointerId]; if (!o) return; var ids = Object.keys(pt), n = [e.clientX, e.clientY], dx = n[0] - o[0], dy = n[1] - o[1]; pt[e.pointerId] = n; moved += Math.abs(dx) + Math.abs(dy); if (moved > 5) box.classList.add('drag'); me.c = [me.c[0] - dx / ids.length / k(), me.c[1] - dy / ids.length / k()]; if (ids.length === 2) { var a = pt[ids[0]], b = pt[ids[1]], g = Math.hypot(a[0] - b[0], a[1] - b[1]), r = box.getBoundingClientRect(); if (gap) zoom(Math.log2(g / gap), (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top); gap = g; } me.draw(); if (moved > 5 && opt.moved) opt.moved(); });
-  function up(e) { if (!pt[e.pointerId]) return; delete pt[e.pointerId]; gap = 0; box.classList.remove('drag'); if (e.type === 'pointerup' && moved < 6 && opt.click) { var r = box.getBoundingClientRect(); if (!opt.dbl) { opt.click(me.at(e.clientX - r.left, e.clientY - r.top)); return; } var sx = e.clientX - r.left, sy = e.clientY - r.top, p = me.at(sx, sy); if (wait) { clearTimeout(wait); wait = 0; zoom(1, sx, sy); return; } wait = setTimeout(function () { wait = 0; opt.click(p, e.pointerType); }, 230); } } // двойное нажатие приближает, как на живой карте
+  function up(e) { if (!pt[e.pointerId]) return; delete pt[e.pointerId]; gap = 0; box.classList.remove('drag'); if (e.type === 'pointerup' && moved < 6 && opt.click) { var r = box.getBoundingClientRect(); if (!opt.dbl) { opt.click(me.at(e.clientX - r.left, e.clientY - r.top)); return; } var sx = e.clientX - r.left, sy = e.clientY - r.top, p = me.at(sx, sy); if (wait) { clearTimeout(wait); wait = 0; if (undo) undo(); undo = null; zoom(1, sx, sy); return; } undo = opt.now ? opt.now(p, e.pointerType) : null; wait = setTimeout(function () { wait = 0; if (!undo) opt.click(p, e.pointerType); undo = null; }, 230); } } // двойное нажатие приближает, как на живой карте
   box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
   box.appendChild(el('div', { className: 'mp-z' }, [['+', 'Приблизить', 1], ['−', 'Отдалить', -1]].map(function (b) { return el('button', { type: 'button', title: b[1], 'aria-label': b[1], on: { click: function () { zoom(b[2], box.clientWidth / 2, box.clientHeight / 2); if (opt.moved) opt.moved(); } } }, b[0]); })));
   new ResizeObserver(me.draw).observe(box); me.draw();
@@ -173,7 +173,11 @@ function mapPage(root) {
     kept.forEach(function (k) { var e = k.n.e.querySelector('.ic-m'); if (!e && k.n.more) e = k.n.e.appendChild(el('span', { className: 'ic-m' })); if (e) { e.hidden = !k.n.more; e.textContent = '+' + k.n.more; } });
   }
   var folk = {}, RANK = { me: 0, clan: 1, ally: 2, near: 3, all: 3 }, follow = false, live = null; // люди на карте, раздел «Где я»
-  var held = false, map = new TMap(mb, { z: 3.4, tiles: CFG.tiles, ext: CFG.ext, after: function () { crowd(); later(); }, dbl: true, moved: function () { free(); }, click: function (p, by) {
+  var held = false, map = new TMap(mb, { z: 3.4, tiles: CFG.tiles, ext: CFG.ext, after: function () { crowd(); later(); }, dbl: true, moved: function () { free(); }, now: function (p, by) {
+    /* Метка встаёт сразу, не дожидаясь, будет ли второе нажатие. Было двойное: возвращаем как было и приближаем */
+    if (Date.now() - (wrap.tcShut || 0) < 600 || held || !menu.hidden || by === 'touch' || !(view === 'idle' || view === 'route' && !field)) return null;
+    var w = world(p), o = point(w[0], w[1]), was = noted && noted.o; if (outside(o)) return null; note(o); return function () { if (was) note(was); else unnote(); };
+  }, click: function (p, by) {
     if (Date.now() - (wrap.tcShut || 0) < 600) return; /* этим нажатием закрыли чат */ if (held) { held = false; return; } if (!menu.hidden) { shut(); return; } var w = world(p), o = point(w[0], w[1]); if (outside(o)) return;
     if (view === 'add' || view === 'route' && field) choose(o, true); else if (view === 'idle' || view === 'route') { if (by !== 'touch') note(o); } else talk() ? hush() : step(); // левая кнопка ставит только меточку, ничего не открывая; меню и карточка по правой (владелец 23.12), пальцем долгое нажатие
   } });
@@ -205,7 +209,7 @@ function mapPage(root) {
   /* Меточка от левой кнопки: одна на карту, следующее нажатие её переносит, нажатие на неё убирает. Пока выбирают точку маршрута или место, она сама становится этой точкой */
   var noted = null; function unnote() { map.drop(noted); noted = null; }
   function note(o) {
-    unnote(); noted = map.pin(at(o), '', 'nt', function () { unnote(); if (view === 'add' || view === 'route' && field) choose(o, true); }); noted.o = o; noted.e.appendChild(ico('pin', 30)); noted.e.title = xz(o.x, o.z); noted.e.setAttribute('aria-label', 'Метка ' + xz(o.x, o.z) + ', убрать');
+    unnote(); noted = map.pin(at(o), '', 'nt', function () { unnote(); if (view === 'add' || view === 'route' && field) choose(o, true); }); noted.o = o; var fresh = noted.e; fresh.style.pointerEvents = 'none'; setTimeout(function () { fresh.style.pointerEvents = ''; }, 300); /* второе нажатие должно попасть в карту, а не в метку */ noted.e.appendChild(ico('pin', 30)); noted.e.title = xz(o.x, o.z); noted.e.setAttribute('aria-label', 'Метка ' + xz(o.x, o.z) + ', убрать');
   }
   /* Слева открыто что-то одно. Чат всегда в своём углу: пока он раскрыт, панель спрятана, но маршрут и карточка не теряются */
   function talk() { return wrap.classList.contains('ch-open'); } function hush() { wrap.querySelector('.ch-h button').click(); }
@@ -223,7 +227,10 @@ function mapPage(root) {
 
   /* Правая кнопка мыши (на телефоне долгое нажатие): маршрут отсюда и сюда без панели */
   wrap.appendChild(menu); function shut() { menu.hidden = true; }
-  function away(e) { if (!menu.hidden && !menu.contains(e.target) && !mb.contains(e.target)) shut(); } document.addEventListener('pointerdown', away); mb.addEventListener('wheel', shut, { passive: true });
+  function away(e) { if (!menu.hidden && !menu.contains(e.target) && !mb.contains(e.target)) shut(); } document.addEventListener('pointerdown', away);
+  /* Нажали вне карты (шапка сайта): поиск и карточка закрываются, как от нажатия по карте. Маршрут и новое место остаются, их и карта не сбрасывает */
+  function outer(e) { if (wrap.contains(e.target) || !e.target.closest || e.target.closest('.tc-login, dialog') || Date.now() - (wrap.tcShut || 0) < 600) return; if (view === 'place' && back === 'route') step(); else if (view === 'list' || view === 'place') close(); } document.addEventListener('pointerdown', outer);
+  mb.addEventListener('wheel', shut, { passive: true });
   mb.addEventListener('contextmenu', function (e) {
     e.preventDefault(); if (e.target.closest('.mp-z')) return; held = e.pointerType === 'touch' || e.long; if (held && !menu.hidden) return; var r = mb.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, w = world(map.at(x, y)), hit = PL.filter(function (p) { return pins[p.id].e.contains(e.target); })[0], my3 = !!noted && noted.e.contains(e.target), o = hit ? place(hit) : my3 ? noted.o : point(w[0], w[1]);
     function it(i, t, fn) { return el('button', { type: 'button', className: 'm2-k', on: { click: function () { shut(); if (my3 && t !== 'Скопировать координаты') unnote(); fn(); } } }, [i, t]); }
@@ -553,7 +560,7 @@ function mapPage(root) {
   }
   var unhint = null; function offs() { unhint = null; }
   render(); relog(); loadMine(); open2(location.hash); tips();
-  addEventListener('hashchange', function () { if (location.hash !== said) open2(location.hash); }); return function () { if (unhint) unhint(); beat(); off(); cancelAnimationFrame(slide); map.stop(); document.removeEventListener('keydown', esc); document.removeEventListener('pointerdown', away); };
+  addEventListener('hashchange', function () { if (location.hash !== said) open2(location.hash); }); return function () { if (unhint) unhint(); beat(); off(); cancelAnimationFrame(slide); map.stop(); document.removeEventListener('keydown', esc); document.removeEventListener('pointerdown', away); document.removeEventListener('pointerdown', outer); };
 }
 
 /* Настройки карты пишет Overviewer при каждой дорисовке. Не те, что мы знаем (мир вырос, формат сменился): открываем прежнюю карту, она разберётся сама */
