@@ -45,7 +45,7 @@ class Chores {
       let was = null;
       try { if (block && OPEN.test(block.name)) { const pr = block.getProperties(); was = pr.open === true || pr.open === 'true'; } } catch {}
       const r = await orig(block, ...rest);
-      if (was === false && !this._closing) { const pos = block.position.clone(); this._opened.set(`${pos.x},${pos.y},${pos.z}`, { pos, at: Date.now(), side: this.sideOf(block.name, pos, bot.entity.position) }); }
+      if (was === false && !this._closing) { const pos = block.position.clone(); this._opened.set(`${pos.x},${pos.y},${pos.z}`, { pos, at: Date.now(), side: this.openSide(block.name, pos, bot.entity.position) }); }
       return r;
     };
   }
@@ -67,7 +67,7 @@ class Chores {
   }
 
   /** С какой стороны проёма тело: люк - выше или ниже, дверь и калитка - по ту или эту сторону (ось - откуда дальше). */
-  sideOf(name, pos, p) {
+  openSide(name, pos, p) {
     if (!p) return '';
     if (/_trapdoor$/.test(name)) return p.y + 0.9 > pos.y + 0.5 ? 'выше' : 'ниже';
     const dx = p.x - (pos.x + 0.5), dz = p.z - (pos.z + 0.5);
@@ -94,7 +94,7 @@ class Chores {
       // сам ещё под ним (подпрыгнул - голова в его клетке) - закрывал его тут же и лез в закрытый (испытание с помехами
       // 06.12, секретная комната: верхний люк закрыт)
       if (inCell || me.distanceTo(c) > 5) continue;   // ещё в проёме или уже далеко - рука не достанет
-      if (o.side && this.sideOf(bl.name, o.pos, me) === o.side) continue;   // ещё не прошёл
+      if (o.side && this.openSide(bl.name, o.pos, me) === o.side) continue;   // ещё не прошёл
       const inWay = Object.values(b.entities).some((e) => e !== b.entity && e.position && Math.abs(e.position.x - c.x) < 0.9 && Math.abs(e.position.z - c.z) < 0.9 && Math.abs(e.position.y - o.pos.y) < 2);
       if (inWay) continue;   // в проёме кто-то (хозяин идёт следом) - подождать
       M.delete(k);

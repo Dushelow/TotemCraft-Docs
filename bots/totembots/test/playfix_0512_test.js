@@ -102,7 +102,7 @@ ok('яма в камне без кирки: «прокопаться» (копа
     const c = Object.create(Chores.prototype); let closed = false;
     const bl = { name, position: pos, getProperties: () => ({ open: true }) };
     c.bot = { entity: { position: now }, entities: {}, blockAt: () => bl, lookAt: async () => {}, activateBlock: async () => { closed = true; } };
-    c.log = () => {}; c._opened = new Map([['k', { pos, at: Date.now(), side: c.sideOf(name, pos, openAt) }]]);
+    c.log = () => {}; c._opened = new Map([['k', { pos, at: Date.now(), side: c.openSide(name, pos, openAt) }]]);
     c.closeBehindTick(); return closed || c._opened.size === 0;   // решил закрыть (само нажатие - после поворота головы)
   };
   const H = new Vec3(0, 70, 0);

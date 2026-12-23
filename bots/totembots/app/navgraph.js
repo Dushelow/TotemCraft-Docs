@@ -7,6 +7,7 @@
 //   - ПОКАЗ МАРШРУТА (у Spot - Autowalk): «покажу дорогу до X» - хозяин ведёт, тело идёт следом и записывает путь
 //     (с переходами через порталы), «пришли» - маршрут сохранён под именем; потом !route(X) - пройти его самому, туда
 //     или обратно. Таблички и цвета не нужны: имя маршруту даёт тот, кто показал.
+const { goals } = require('mineflayer-pathfinder');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 class NavGraph {
@@ -54,7 +55,6 @@ class NavGraph {
 
   /** Пройти по точкам графа (через одну, последнюю обязательно). */
   async walkPoints(pts, tok, ms) {
-    const { goals } = require('mineflayer-pathfinder');
     const b = this.bot, until = Date.now() + ms;
     const list = pts.filter((_, i) => i % 2 === 0 || i === pts.length - 1);
     for (const p of list) {
@@ -155,7 +155,7 @@ class NavGraph {
           else if (k) { await this.goto(new goals.GoalNear(p.press.x, p.press.y, p.press.z, 2), tok, 20000); await b.lookAt(k.position.offset(0.5, 0.5, 0.5), true); await b.activateBlock(k); }
           this.log(`по дороге «${r.name}»: ${k ? k.name : 'механизм'} у ${p.press.x} ${p.press.y} ${p.press.z}, как хозяин`);
           if (this.dashAfterMech) this.dashAfterMech();
-        } catch (e) { if (this.isCancel(e)) throw e; }
+        } catch (e) { if (this.isCancel(e)) throw e; this.log('механизм по записи не нажат: ' + e.message.slice(0, 100)); }
         continue;
       }
       if (p.ladder) {

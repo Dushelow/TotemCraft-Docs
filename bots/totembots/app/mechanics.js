@@ -501,9 +501,10 @@ class Mechanics {
     const b = this.bot, banner = b.inventory.items().find((i) => /_banner$/.test(i.name)), dye = b.inventory.items().find((i) => /_dye$/.test(i.name) && (!a.dye || i.name.includes(a.dye)));
     if (!banner || !dye) throw new Error('нужны флаг и краситель');
     const win = await this._station('loom', tok);
+    let got = '', pat = null;
     try {
       await this._put(win, banner.name, 0); await this._put(win, dye.name, 1);
-      const pat = b.inventory.items().find((i) => /_banner_pattern$/.test(i.name)); if (pat) await this._put(win, pat.name, 2);
+      pat = b.inventory.items().find((i) => /_banner_pattern$/.test(i.name)); if (pat) await this._put(win, pat.name, 2);
       // узор по названию («крест», «ромб») или номеру; с предметом-узором (череп, цветок...) - единственный вариант 0
       const q = String(a.pattern ?? '').toLowerCase().trim();
       let idx = /^\d+$/.test(q) ? +q : LOOM.findIndex(([ru, en]) => ru === q || en === q.replace(/ /g, '_'));
@@ -512,7 +513,7 @@ class Mechanics {
       if (idx < 0) throw new Error(`не знаю узора «${q}»; умею: ${LOOM.map((x) => x[0]).join(', ')}`);
       b._client.write('enchant_item', { windowId: win.id, enchantment: idx }); await sleep(400);
       if (!win.slots[3]) throw new Error('станок не дал флаг');
-      var got = (/"pattern":"?(?:minecraft:)?([a-z_]+)/.exec(JSON.stringify(win.slots[3].components || '')) || [])[1];
+      got = (/"pattern":"?(?:minecraft:)?([a-z_]+)/.exec(JSON.stringify(win.slots[3].components || '')) || [])[1];
       await this._take(win, 3);
     } finally { try { win.close(); } catch {} }
     const name = (LOOM.find((x) => x[1] === got) || [])[0] || (pat ? 'узор с предмета' : (LOOM[+a.pattern] || LOOM.find(([ru]) => ru.includes(String(a.pattern || ''))) || ['?'])[0]);

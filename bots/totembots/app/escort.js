@@ -89,7 +89,7 @@ class Escort {
   }
 
   /** Занять место рядом, не бросая «за мной»: цель следования сама держит место, пока хозяин не уйдёт (motion.js GoalFollowCalm.spot). */
-  standAt(s, ms) {
+  holdSpot(s, ms) {
     const b = this.bot, g = b.pathfinder.goal;
     if (this.mode === 'follow') {
       const o = this.player(this.followName); if (!o) return false;
@@ -139,7 +139,7 @@ class Escort {
     if (!(this._yieldUntil > now)) this.log(`уступаю дорогу: ${who[0].username || 'игрок'} идёт сюда`);
     if (this.sandbox && this.sandboxEnd) this.sandboxEnd('уступаю дорогу');
     this._yieldTo = { ...s, at: now }; this._yieldUntil = now + 2500;
-    this.standAt(s, 2500);
+    this.holdSpot(s, 2500);
   }
 
   /**
@@ -165,7 +165,7 @@ class Escort {
     if (!s) { this._settleBad = { k: `${x0},${z0}`, at: now }; return; }
     if (this.sandbox && this.sandboxEnd) this.sandboxEnd('отхожу');
     this.log(narrow ? 'стою в проходе - отхожу в сторону' : 'тесно - встаю рядом, а не вплотную');
-    this.standAt(s, 0);
+    this.holdSpot(s, 0);
   }
 
   /**

@@ -288,8 +288,12 @@ F.patrol = async () => {
   // бой уносит с маршрута: место, где бот отбивался, и дорога оттуда к своей точке - не обход. Прежний счёт брал и их и ругал
   // верный обход (23.12: в журнале 1-6 и снова 1-6, а «порядок сбился», все три раза в бою с кадавром). Чужая точка вне боя -
   // ошибка, как и была; и ещё сверяется, что сам бот считает точки подряд
-  let off0 = -1; const own = []; let di = A._duty.i;
-  poll(100, () => { const d = A._duty; if (!d) return; if (A.guard && (A.guard.fighting || A.guard.fleeing)) off0 = d.i; else if (off0 >= 0 && d.i !== off0) off0 = -1; if (d.i !== di) { own.push([di, d.i]); di = d.i; } });
+  let off0 = -1; const own = [], saw = [], lies = []; let di = A._duty.i;
+  poll(100, () => { const d = A._duty; if (!d) return; if (A.guard && (A.guard.fighting || A.guard.fleeing)) off0 = d.i; else if (off0 >= 0 && d.i !== off0) off0 = -1; if (d.i !== di) { own.push([di, d.i]);
+      // бот говорит «точка пройдена» - хозяин должен видеть его там же (своими глазами, через сервер), а не верить на слово
+      if (di !== shut && d.pts[di] && !(d.pts[di].skipTo > Date.now())) { const k = di; later(600, () => { if (!saw.some((w) => w.i === k && Date.now() - w.t < 4000)) lies.push(k + 1); }); }
+      di = d.i; } });
+  poll(100, () => { const v = O.bot.players.TbAlex, e = v && v.entity; if (e) pts.forEach((q, i) => { if (flat(e.position, { x: q.x + 0.5, z: q.z + 0.5 }) < 2) saw.push({ i, t: Date.now() }); }); });
   poll(100, () => { const p = pos(A); pts.forEach((q, i) => { if (flat(p, { x: q.x + 0.5, z: q.z + 0.5 }) < 1.8 && seq[seq.length - 1] !== i && !(off0 >= 0 && i !== off0)) { q.n++; seq.push(i); } }); });
   if (rnd() < 0.7) every(8, 16, () => hit(A));
   const nm = ri(0, 2); for (let i = 0; i < nm; i++) { const a = rnd() * 6.28, d = ri(5, 10); later((8 + i * 20 + rnd() * 10) * 1000, () => husk(Math.round(c[0] + Math.cos(a) * d), Math.round(c[1] + Math.sin(a) * d))); }
@@ -299,6 +303,7 @@ F.patrol = async () => {
   else if (wall < 0.8) { const q1 = pts[(i0 + 1) % pts.length], mx = Math.round((q0.x + q1.x) / 2), mz = Math.round((q0.z + q1.z) / 2), ax = Math.abs(q1.x - q0.x) > Math.abs(q1.z - q0.z); later(3000, () => { note(`ПОМЕХА стена у ${mx} ${mz}`); ax ? fill(mx, Y, mz - 2, mx, Y + 2, mz + 2, BR) : fill(mx - 2, Y, mz, mx + 2, Y + 2, mz, BR); }); }
   const t = await until(() => pts.every((q, i) => i === shut || q.n >= 2), 200000, 300);
   if (t === null) bad.push(`за 200 с не обошёл дважды точки ${pts.map((q, i) => (i !== shut && q.n < 2 ? i + 1 : 0)).filter(Boolean)}`);
+  if (lies.length) bad.push(`бот счёл пройденными, а хозяин его там не видел: ${lies}`);
   { const jump = own.filter(([a, b]) => b !== (a + 1) % pts.length); if (jump.length) bad.push(`бот сам сбил счёт точек: ${jump.map(([a, b]) => (a + 1) + '->' + (b + 1))}`); }
   const off = shut >= 0 ? 0 : seq.filter((v, i) => i && v !== (seq[i - 1] + 1) % pts.length).length; if (off > 1) bad.push(`порядок сбился ${off} раз: ${seq.map((v) => v + 1)}`);
   await until(() => !A.guard.fighting, 20000);
