@@ -138,7 +138,7 @@ var Land = (function () {
 function mapPage(root) {
   var PL = CFG.places.slice(), MINE = 'tcMapMine', my = store('marks2') || [], view = 'idle', cur = null, way = null, field = null, how = null, tmp = [], drop = null, pins = {};
   var mb = el('div'), top = el('div', { className: 'm2-s' }), box = el('div', { className: 'm2-c' }), panel = el('section', { className: 'm2-p', 'aria-label': 'Панель карты' }, [top, box]), rail = el('div', { className: 'm3-n' }), wrap = el('div', { className: 'tcm' }, [mb, panel, rail, el('div', { className: 'tc-toast', role: 'status' }), el('div', { className: 'm3-r', title: 'Север', innerHTML: '<svg width="64" height="44" viewBox="0 0 64 44" aria-hidden="true"><path fill="#f2c14e" d="M43.200 18.400 30 30 26 22z"/><path fill="#85878c" d="M12.800 33.600 30 30 26 22z"/><text x="52" y="19" text-anchor="middle" fill="#f3f1ea" font-family="Roboto-Bold,Arial,sans-serif" font-size="14">С</text></svg>' })]); root.appendChild(wrap);
-  var phone = matchMedia('(max-width: 860px)'), calm = matchMedia('(prefers-reduced-motion: reduce)'), draft = {}, opened = false, gone = 0, tall = 0, want = null, kind = null, back = null, full = false, path = [], mine = [], menu = el('div', { className: 'm4-m', hidden: true }), ghost = el('div', { className: 'm4-g', hidden: true });
+  var phone = matchMedia('(max-width: 860px)'), calm = matchMedia('(prefers-reduced-motion: reduce)'), draft = {}, opened = false, gone = 0, tall = 0, want = null, kind = null, back = null, full = false, path = [], mine = [], modes = null, menu = el('div', { className: 'm4-m', hidden: true }), ghost = el('div', { className: 'm4-g', hidden: true });
   var KINDS = { start: 'Спавн', city: 'Город', build: 'Постройка', trade: 'Торговля' };
   function dot(k) { return el('i', { className: 'm4-l ' + k }, k === 'a' ? 'А' : 'Б'); }
   function ico(n, s) { return el('span', { className: 'ic-i', innerHTML: tcIcon(n, s || 24) }); }
@@ -232,16 +232,20 @@ function mapPage(root) {
   /* Правая кнопка мыши (на телефоне долгое нажатие): маршрут отсюда и сюда без панели */
   wrap.appendChild(menu); function shut() { menu.hidden = true; }
   /* Нажали мимо меню: закрываем в тот же миг. Нажатие по карте на это и ушло, метку оно не ставит */
-  function away(e) { if (menu.hidden || menu.contains(e.target)) return; shut(); if (!e.button && mb.contains(e.target)) wrap.tcShut = Date.now(); } document.addEventListener('pointerdown', away);
+  function away(e) { if (menu.hidden || menu.contains(e.target) || e.button === 2 && mb.contains(e.target) && !e.target.closest('.mp-z')) return; shut(); if (!e.button && mb.contains(e.target)) wrap.tcShut = Date.now(); } document.addEventListener('pointerdown', away);
   /* Нажали вне карты (шапка сайта): поиск и карточка закрываются, как от нажатия по карте. Маршрут и новое место остаются, их и карта не сбрасывает */
   function outer(e) { if (view === 'list' && Date.now() - (wrap.tcShut || 0) < 50) { close(); return; } /* закрыли чат, а под ним был поиск: не возвращаем */ if (wrap.contains(e.target) || !e.target.closest || e.target.closest('.tc-login, dialog') || Date.now() - (wrap.tcShut || 0) < 600) return; if (view === 'list' || view === 'place') aside(); } document.addEventListener('pointerdown', outer);
   mb.addEventListener('wheel', shut, { passive: true });
-  mb.addEventListener('contextmenu', function (e) {
-    e.preventDefault(); if (e.target.closest('.mp-z')) return; held = e.pointerType === 'touch' || e.long; if (held && !menu.hidden) return; var r = mb.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, w = world(map.at(x, y)), hit = PL.filter(function (p) { return pins[p.id].e.contains(e.target); })[0], my3 = !!noted && noted.e.contains(e.target), o = hit ? place(hit) : my3 ? noted.o : point(w[0], w[1]);
+  /* Мышью меню открывается в момент нажатия, а не когда кнопку отпустили. Событие contextmenu придёт следом, второй раз не открываем */
+  var early = false; mb.addEventListener('pointerdown', function (e) { early = e.button === 2 && e.pointerType === 'mouse'; if (early) context(e); });
+  menu.addEventListener('contextmenu', function (e) { e.preventDefault(); early = false; });
+  mb.addEventListener('contextmenu', function (e) { e.preventDefault(); if (early) { early = false; return; } context(e); });
+  function context(e) {
+    if (e.target.closest('.mp-z')) return; held = e.pointerType === 'touch' || e.long; if (held && !menu.hidden) return; var r = mb.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, w = world(map.at(x, y)), hit = PL.filter(function (p) { return pins[p.id].e.contains(e.target); })[0], my3 = !!noted && noted.e.contains(e.target), o = hit ? place(hit) : my3 ? noted.o : point(w[0], w[1]);
     function it(i, t, fn) { return el('button', { type: 'button', className: 'm2-k', on: { click: function () { shut(); if (my3 && t !== 'Скопировать координаты') unnote(); fn(); } } }, [i, t]); }
     menu.textContent = ''; [it(line('pin'), hit ? hit.name : 'Что здесь', function () { view = 'idle'; back = null; choose(o, true); }), it(dot('a'), 'Маршрут отсюда', function () { start(o, way && way.b && dist(way.b, o) > 1 ? way.b : null); }), it(dot('b'), 'Маршрут сюда', function () { var a = way && way.a || base(); start(dist(a, o) > 1 ? a : null, o); }), it(line('copy'), 'Скопировать координаты', function () { copy(Math.round(o.x) + ' ' + Math.round(o.z), 'Координаты скопированы'); }), hit ? null : it(line('add'), 'Добавить место здесь', function () { addHere(o); })].forEach(function (b) { if (b) menu.appendChild(b); });
     menu.hidden = false; menu.style.left = Math.max(8, Math.min(x, r.width - menu.offsetWidth - 8)) + 'px'; menu.style.top = Math.max(8, Math.min(y, r.height - menu.offsetHeight - 8)) + 'px';
-  });
+  }
   /* Айфон не сообщает о долгом нажатии сам: считаем время */
   var hold = 0, h0 = null; mb.addEventListener('pointerdown', function (e) { held = false; clearTimeout(hold); if (e.pointerType !== 'touch' || !e.isPrimary || e.target.closest('.pt,.mp-z')) return; h0 = [e.clientX, e.clientY]; hold = setTimeout(function () { var v = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: h0[0], clientY: h0[1] }); v.long = true; e.target.dispatchEvent(v); }, 650); });
   ['pointerup', 'pointercancel'].forEach(function (t) { mb.addEventListener(t, function () { clearTimeout(hold); }); }); mb.addEventListener('pointermove', function (e) { if (h0 && Math.hypot(e.clientX - h0[0], e.clientY - h0[1]) > 8) clearTimeout(hold); });
@@ -278,13 +282,14 @@ function mapPage(root) {
       var u = node(g.u.x, g.u.z, g); if (g.own === 'in') edge(from, u, BUILD, 'in', true); else if (g.own) edge(u, to, BUILD, 'out', true); else { edge(from, u, dist(a, g.o) / RUN + 10, 'in', true); edge(u, to, dist(g.o, b) / RUN + 10, 'out', true); }
       L.forEach(function (l) { var i = stop(l, g.u.x, g.u.z); edge(u, i, dist(g.u, N[i]) / RUN * 2, 'walk'); });
     });
+    N.forEach(function (p, i) { if (p.g) N.forEach(function (q, j) { if (j > i && q.g) edge(i, j, dist(p, q) / RUN * 2, 'walk'); }); }); // от портала к порталу напрямую, если метро в стороне
     L.forEach(function (l, n) { stop(l, l.s[0], l.s[1]); stop(l, l.s[2], l.s[3]); L.slice(n + 1).forEach(function (m) { var i = stop(l, m.s[0], m.s[1]), j = stop(m, N[i].x, N[i].z); i = stop(l, N[j].x, N[j].z); if (dist(N[i], N[j]) <= 6) edge(i, j, 2, 'turn'); }); });
     L.forEach(function (l) { l.p.sort(function (i, j) { return N[i].x - N[j].x || N[i].z - N[j].z; }).forEach(function (i, k, p) { if (k) edge(p[k - 1], i, dist(N[p[k - 1]], N[i]) / ICE, 'ride'); }); });
     var T = N.map(function () { return Infinity; }), P = [], done = []; T[from] = 0;
     for (;;) { var i = -1; T.forEach(function (v, k) { if (!done[k] && v < Infinity && (i < 0 || v < T[i])) i = k; }); if (i < 0 || i === to) break; done[i] = true; E[i].forEach(function (e) { if (T[i] + e[1] < T[e[0]]) { T[e[0]] = T[i] + e[1]; P[e[0]] = [i, e[2]]; } }); }
     if (T[to] === Infinity) return null; var way2 = [], k = to; while (k !== from) { way2.unshift([P[k][1], N[P[k][0]], N[k]]); k = P[k][0]; }
     var legs = []; way2.slice(1, -1).forEach(function (l) { var q = legs[legs.length - 1]; if (l[0] === 'turn' || dist(l[1], l[2]) < 1) return; if (q && q[0] === l[0] && (l[0] === 'walk' || dir(q[1], q[2]) === dir(l[1], l[2]))) q[2] = l[2]; else legs.push([l[0], l[1], l[2]]); });
-    legs = legs.filter(function (l) { return dist(l[1], l[2]) > 8; }); return legs.some(function (l) { return l[0] === 'ride'; }) ? { t: T[to], g: way2[0][2].g, e: way2[way2.length - 1][1].g, legs: legs } : null;
+    legs = legs.filter(function (l) { return dist(l[1], l[2]) > 8; }); return legs.length ? { t: T[to], ride: legs.some(function (l) { return l[0] === 'ride'; }), g: way2[0][2].g, e: way2[way2.length - 1][1].g, legs: legs } : null;
   }
   function XZ(o) { return 'X\u00a0' + Math.round(o.x) + ', Z\u00a0' + Math.round(o.z); }
   function big(u) { return { x: u.x * 8, y: 64, z: u.z * 8 }; }
@@ -299,7 +304,7 @@ function mapPage(root) {
       var q = w.legs[i - 1], to = l[2], n = bl(dist(l[1], to)), side = dir(l[1], to), end = zero(to) ? 'Незерхаба' : side === 'север' || side === 'юг' ? 'Z\u00a0' + Math.round(to.z) : 'X\u00a0' + Math.round(to.x);
       var turn = q && q[0] === 'ride' ? (q[2].x - q[1].x) * (to.z - l[1].z) - (q[2].z - q[1].z) * (to.x - l[1].x) > 0 ? 'right' : 'left' : '', P = [big(l[1]), big(to)], word2 = turn === 'right' ? 'направо' : 'налево'; // z растёт на юг, поэтому плюс это поворот направо
       if (l[0] === 'ride') S.push([!turn ? 'Ветка метро на ' + side : zero(l[1]) ? 'В Незерхабе ' + word2 + ', на ' + side : 'Поверните ' + word2 + ', на ' + side, n + ' на лодке по льду' + (l[1].x * to.x < 0 || l[1].z * to.z < 0 ? ' через Незерхаб' : '') + ', до ' + end + '.', turn || 'boat', P]);
-      else S.push(['Пешком на ' + side, n + (w.legs[i + 1] ? ' до ветки метро, она на высоте Y\u00a031, ' : E.own ? ', ' : ' до портала, ') + XZ(to) + '.', 'walk', P]);
+      else S.push(['Пешком на ' + side, n + (w.legs[i + 1] ? ' до ветки метро, она на высоте Y\u00a031, ' : E.own ? ', ' : ' до портала, ') + XZ(to) + '.' + (w.ride ? '' : ' Дороги там нет, возьмите блоки для мостов.'), 'walk', P]);
     });
     var out = dist(E.o, b);
     if (E.own) S.push([G.own ? 'Поставьте второй портал' : 'Поставьте портал', 'В Незере на ' + XZ(E.u) + '. Выйдете у цели.', 'nether', [E.o]]);
@@ -322,7 +327,7 @@ function mapPage(root) {
   /* [код, название, блоков в пути, секунд, путь через Незер, путь по земле] */
   function variants() {
     var a = way.a, b = way.b, d = dist(a, b), L = Land.find(a, b), run = L ? L.t : d / 6.5, v = [['fly', 'На элитрах с ракетами', d, d / FLY], ['run', !L ? 'Пешком и на лодке' : L.runs.every(function (r) { return !r.wet; }) ? 'Пешком' : L.runs.every(function (r) { return r.wet; }) ? 'На лодке' : 'Пешком и на лодке', L ? L.d : d, run, null, L]], w = d > 600 ? under(a, b) : null;
-    if (w && w.t < run * .8) v.push(['nether', 'Через Незерхаб на лодке', w.legs.reduce(function (n, l) { return n + dist(l[1], l[2]); }, dist(a, w.g.o) + dist(w.e.o, b)), w.t, w]); return v.sort(function (x, y) { return x[3] - y[3]; });
+    if (w && w.t < run * .8) v.push(['nether', w.ride ? 'Через Незерхаб на лодке' : 'Через Незер пешком', w.legs.reduce(function (n, l) { return n + dist(l[1], l[2]); }, dist(a, w.g.o) + dist(w.e.o, b)), w.t, w]); return v.sort(function (x, y) { return x[3] - y[3]; });
   }
   /* Показать точки целиком, с учётом панели */
   function fit(P, top) {
@@ -343,6 +348,11 @@ function mapPage(root) {
     if (m) { render(); map.fly(px(lim(m[1]), 64, lim(m[3])), m[4] === 'max' ? 10 : m[4] === 'min' ? 1.6 : Math.max(1.6, Math.min(10, 11 + +m[4])), 0); return true; }
     if ((m = /^#point\/(-?\d{1,5})\/(-?\d{1,5})$/.exec(h))) { choose(point(lim(m[1]), lim(m[2]))); return true; }
     var p = PL.filter(function (q) { return '#' + q.id === h; })[0]; if (p) choose(place(p)); return !!p;
+  }
+  /* Выбрали другой способ: список стоит на месте, меняется выделение и путь на карте. Открыты шаги: они другие, рисуем заново */
+  function other2(id) {
+    if (how === id) return; if (!modes || full) { how = id; route(true); return; } how = id; tmp.forEach(map.drop); tmp = [];
+    var v = modes.V.filter(function (x) { return x[0] === id; })[0]; modes.L.forEach(function (r) { var on = r.x === v; r.e.className = on ? 'on' : ''; r.b.setAttribute('aria-pressed', on); r.m.hidden = !on; }); paint(modes.V, v); tall = panel.offsetHeight;
   }
   function route(still) { field = null; render(); if (!still && paths === 2) fit(path); }
   function close() { view = 'idle'; cur = way = field = kind = back = null; full = false; render(); }
@@ -385,7 +395,7 @@ function mapPage(root) {
   function tool(i, t, fn) { return el('button', { type: 'button', className: 'm3-x', title: t, 'aria-label': t, on: { click: fn } }, line(i)); }
   function head(ic, t, arrow) { top.appendChild(el('div', { className: 'm3-t' + (arrow ? ' bk' : '') }, [arrow ? tool('back', 'Назад', step) : ic, el('b', {}, t), tool('close', 'Закрыть', close)])); }
   function render() {
-    clearTimeout(gone); live = null; shut(); if (view !== 'idle' && talk()) hush(); var was = opened ? panel.offsetHeight : 0, on = view !== 'idle';
+    clearTimeout(gone); live = null; modes = null; shut(); if (view !== 'idle' && talk()) hush(); var was = opened ? panel.offsetHeight : 0, on = view !== 'idle';
     tmp.forEach(map.drop); tmp = []; map.line([]); Object.keys(pins).forEach(function (i) { pins[i].e.classList.toggle('on', !!(cur && view === 'place' && cur.id === i)); });
     rail.querySelectorAll('button').forEach(function (b) { var me = b.dataset.v === view; b.setAttribute('aria-pressed', me); if (me && !opened) panel.style.setProperty('--y', b.getBoundingClientRect().top - rail.getBoundingClientRect().top + 'px'); }); if (view === 'place' && !opened) panel.style.setProperty('--y', '0px');
     wrap.dataset.v = view; wrap.classList.toggle('tc-open', on); opened = on; panel.inert = !on; pick(view === 'add' ? 'add' : view === 'route' ? field : null);
@@ -440,9 +450,9 @@ function mapPage(root) {
     ['a', 'b'].forEach(function (k) { if (way[k] && (field || !both)) tmp.push(end(k)); });
     if (field) { suggest(''); ready(L[field === 'a' ? 0 : 1].querySelector('input')); return; }
     paint(V, v);
-    box.appendChild(el('div', { className: 'm4-v' }, V.map(function (x) {
-      var on = x === v, b = el('button', { type: 'button', on: { click: function () { if (how === x[0]) return; how = x[0]; route(true); } } }, [MODE(x[0], 28), el('span', {}, [el('b', {}, time(x[3])), el('small', {}, x[1])]), el('small', {}, bl(x[2]))]); b.setAttribute('aria-pressed', on);
-      return el('div', { className: on ? 'on' : '' }, [b, on ? el('button', { type: 'button', className: 'm4-d', on: { click: function () { full = true; render(); fit(path); } } }, 'Подробнее') : null]);
+    modes = { V: V, L: [] }; box.appendChild(el('div', { className: 'm4-v' }, V.map(function (x) {
+      var on = x === v, b = el('button', { type: 'button', on: { click: function () { other2(x[0]); } } }, [MODE(x[0], 28), el('span', {}, [el('b', {}, time(x[3])), el('small', {}, x[1])]), el('small', {}, bl(x[2]))]); b.setAttribute('aria-pressed', on);
+      var m = el('button', { type: 'button', className: 'm4-d', hidden: !on, on: { click: function () { full = true; render(); fit(path); } } }, 'Подробнее'), e = el('div', { className: on ? 'on' : '' }, [b, m]); modes.L.push({ x: x, e: e, b: b, m: m }); return e;
     })));
   }
   function details(v) {
@@ -456,7 +466,7 @@ function mapPage(root) {
     var a = way.a, b = way.b, on = function (o) { return px(o.x, 64, o.z); }, N = V.filter(function (x) { return x[4]; })[0], air = V.filter(function (x) { return !x[4]; }), mid = function (p, q) { return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; }, G = '#a9abb0', Y = '#ffd36b', U = '#c98bff', B2 = '#8fdcff';
     function under2(me) { var W = N[4], R = W.legs.map(function (l) { return [on(big(l[1])), on(big(l[2])), me ? U : G, { w: 5, dash: l[0] === 'ride' ? '' : '1 9' }]; }); return [[at(a), on(W.g.o), me ? Y : G, { w: 5, dash: '1 9' }]].concat(R, [[on(W.e.o), at(b), me ? Y : G, { w: 5, dash: '1 9' }]]).filter(function (l, i, L) { return i && i < L.length - 1 || dist(i ? b : a, i ? W.e.o : W.g.o) > 1; }); }
     function sky(x, me) { return x[5] ? x[5].runs.map(function (r) { return { path: r.p.map(function (o) { return px(o[0], 64, o[1]); }), c: me ? r.wet ? B2 : Y : G, w: 5, dash: r.wet ? '' : '1 9' }; }) : [[at(a), at(b), me ? Y : G, { w: x[0] === 'fly' ? 4 : 5, dash: x[0] === 'fly' ? '12 9' : '1 9' }]]; }
-    function tag(p, x, me) { tmp.push(map.pin(p, time(x[3]), me ? 'tm on' : 'tm', function () { if (how !== x[0]) { how = x[0]; route(true); } })); }
+    function tag(p, x, me) { tmp.push(map.pin(p, time(x[3]), me ? 'tm on' : 'tm', function () { other2(x[0]); })); }
     var other = v[4] ? air[0] : N || air.filter(function (x) { return x !== v; })[0], mine2 = v[4] ? under2(true) : sky(v, true), rest = other[4] ? under2(false) : sky(other, false); map.line(rest.concat(mine2)); path = [].concat.apply([], rest.concat(mine2).map(function (l) { return l.path || [l[0], l[1]]; }));
     function longest(L) { if (L[0].path) { var Q = [].concat.apply([], L.map(function (l) { return l.path; })), sum = 0, D = Q.map(function (q, i) { return sum += i ? Math.hypot(q[0] - Q[i - 1][0], q[1] - Q[i - 1][1]) : 0; }), at3 = Q[D.findIndex(function (d) { return d >= sum * .38; })]; return [at3, at3]; } return L.slice().sort(function (p, q) { return Math.hypot(q[0][0] - q[1][0], q[0][1] - q[1][1]) - Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); })[0]; }
      var m = longest(mine2), main = mid(m[0], m[1]), X = path.map(function (p) { return p[0]; }), Z2 = path.map(function (p) { return p[1]; }), big2 = Math.max(Math.max.apply(null, X) - Math.min.apply(null, X), Math.max.apply(null, Z2) - Math.min.apply(null, Z2)), best = null;

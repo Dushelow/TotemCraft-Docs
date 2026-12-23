@@ -171,11 +171,12 @@
 
 /* Игра сейчас (map-live.js): поле ввода видно всегда, под ним онлайн, над ним последние строки. Раскрытый чат вырастает вверх, поле не сдвигается */
 .ch { position: absolute; z-index: 1150; left: 12px; bottom: 12px; width: 300px; max-width: calc(100% - 24px); display: flex; flex-direction: column; align-items: flex-start; gap: 6px; color: var(--text); font: 14px/20px var(--reg); pointer-events: none; }
-.ch[hidden], .ch [hidden], .ch.on .ch-l, .ch:not(.on) :is(.ch-h, .ch-i, .ch-f, .ch-m, .ch-e) { display: none; }
+.ch[hidden], .ch [hidden], .ch:not(.on) :is(.ch-h, .ch-i, .ch-f, .ch-m, .ch-e) { display: none; }
 .ch b { font-family: var(--bold); font-weight: normal; }
 .ch button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .ch :focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
-.ch-l { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; }
+.ch.hid .ch-l { visibility: hidden; } .ch-p { position: relative; z-index: 1; }
+.ch-l { position: absolute; left: 0; bottom: calc(var(--low, 90px) + 6px); display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; }
 .ch-l p { max-width: 100%; box-sizing: border-box; margin: 0; padding: 5px 11px; border-radius: 5px; background: rgba(23,24,26,.88); pointer-events: none; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .ch .ev { color: var(--gold); }
 .ch-l b, .ch-m b { color: #fff; }

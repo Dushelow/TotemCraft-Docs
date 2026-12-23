@@ -39,12 +39,12 @@
 	function slide(low, up) {
 		if (calm.matches || !panel.animate) return null; var shut = 'inset(' + Math.max(0, panel.offsetHeight - low) + 'px -1px -1px -1px round 6px)', wide = 'inset(-24px -24px -24px -24px round 6px)', k = [{ clipPath: shut }, { clipPath: wide }], o = { duration: up ? 280 : 220, easing: 'cubic-bezier(.22,.8,.3,1)', fill: up ? 'none' : 'forwards' };
 		var run = [panel.animate(up ? k : k.reverse(), o)].concat([head, faces, log].map(function (e) { var f = [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }]; return e.animate(up ? f : f.reverse(), { duration: o.duration, easing: 'ease-out', fill: o.fill }); }));
-		if (up) return true; /* доехали: снимаем обрезку вместе с раскрытым видом, иначе она спрячет и поле */
+		if (up) { run[0].onfinish = function () { if (open) box.classList.add('hid'); }; return true; } /* доехали: снимаем обрезку вместе с раскрытым видом, иначе она спрячет и поле */
 		fold = { end: function () { fold = null; run.forEach(function (x) { x.onfinish = null; x.cancel(); }); } }; run[0].onfinish = function () { box.classList.remove('on'); fold.end(); }; return true;
 	}
 	function toggle(yes, typing) {
-		if (open === yes) return; open = yes; var low = bar.offsetHeight + 4; if (fold) { fold.end(); } ROOT.classList.toggle('ch-open', yes);
-		if (yes) { box.classList.add('on'); slide(low, true); } else { if (!slide(low, false)) box.classList.remove('on'); } call.setAttribute('aria-expanded', yes);
+		if (open === yes) return; open = yes; var low = bar.offsetHeight + 4; box.style.setProperty('--low', low + 'px'); box.classList.remove('hid'); if (fold) { fold.end(); } ROOT.classList.toggle('ch-open', yes);
+		if (yes) { box.classList.add('on'); if (!slide(low, true)) box.classList.add('hid'); } else { if (!slide(low, false)) box.classList.remove('on'); } call.setAttribute('aria-expanded', yes);
 		if (yes) { log.scrollTop = log.scrollHeight; if (!typing) close.focus({ preventScroll: true }); } else { input.blur(); if (box.contains(document.activeElement)) call.focus({ preventScroll: true }); note(''); }
 		ask();
 	}
@@ -115,10 +115,10 @@
 		else { var no = log.querySelector('.ch-no'); if (no && chat.length) no.remove(); }
 		tidy(); log.scrollTop = end || first ? log.scrollHeight : top;
 		var pop = first ? open || phone.matches ? [] : chat : news.filter(function (m) { return now - m[1] < 300; }); if (pop.length) put(pop.slice(-SHOWN));
-		seen = last; first = false;
+		if (!open && !fold) box.style.setProperty('--low', panel.offsetHeight + 'px'); seen = last; first = false;
 	}
 	/* Строки над свёрнутым чатом. Появляются только с новым сообщением и при открытии страницы, каждая живёт FADE и плавно гаснет.
-	   Раскрыли и закрыли чат: ничего не проигрывается заново, кто не дожил своё, просто остаётся на месте */
+	   Чат раскрывается поверх них, а они стоят на месте: сворачиваясь, он их снова открывает. Поэтому ничего не моргает. hid: чат закрыл их целиком */
 	var EASE = 'cubic-bezier(.22,.8,.3,1)';
 	function move(e, frames, ms, wait) { return calm.matches || !e.animate ? null : e.animate(frames, { duration: ms, delay: wait || 0, easing: EASE, fill: 'backwards' }); }
 	function put(list) {
@@ -128,7 +128,7 @@
 		var live = Array.prototype.filter.call(fresh.children, function (p) { return !p.gone; }); live.slice(0, Math.max(0, live.length - SHOWN)).forEach(function (p) { leave(p, 0); });
 	}
 	function leave(p, wait) {
-		if (p.gone) return; p.gone = true; var a = open ? null : move(p, [{ opacity: 1 }, { opacity: 0 }], 900, wait); if (!a) { p.remove(); return; }
+		if (p.gone) return; p.gone = true; var a = box.classList.contains('hid') ? null : move(p, [{ opacity: 1 }, { opacity: 0 }], 900, wait); if (!a) { p.remove(); return; }
 		a.effect.updateTiming({ fill: 'both', easing: 'ease-in-out' }); a.onfinish = function () { p.remove(); };
 	}
 	var misses = 0;

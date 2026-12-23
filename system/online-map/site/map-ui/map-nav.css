@@ -22,11 +22,12 @@
 @media (hover: none) { .tc-coords { display: none; } }
 /* Игра сейчас (map-live.js): поле ввода видно всегда, под ним онлайн, над ним последние строки. Раскрытый чат вырастает вверх, поле не сдвигается */
 .ch { position: absolute; z-index: 1150; left: 12px; bottom: 12px; width: 300px; max-width: calc(100% - 24px); display: flex; flex-direction: column; align-items: flex-start; gap: 6px; color: var(--text); font: 14px/20px var(--reg); pointer-events: none; }
-.ch[hidden], .ch [hidden], .ch.on .ch-l, .ch:not(.on) :is(.ch-h, .ch-i, .ch-f, .ch-m, .ch-e) { display: none; }
+.ch[hidden], .ch [hidden], .ch:not(.on) :is(.ch-h, .ch-i, .ch-f, .ch-m, .ch-e) { display: none; }
 .ch b { font-family: var(--bold); font-weight: normal; }
 .ch button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .ch :focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
-.ch-l { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; }
+.ch.hid .ch-l { visibility: hidden; } .ch-p { position: relative; z-index: 1; }
+.ch-l { position: absolute; left: 0; bottom: calc(var(--low, 90px) + 6px); display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; }
 .ch-l p { max-width: 100%; box-sizing: border-box; margin: 0; padding: 5px 11px; border-radius: 5px; background: rgba(23,24,26,.88); pointer-events: none; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .ch .ev { color: var(--gold); }
 .ch-l b, .ch-m b { color: #fff; }
@@ -106,11 +107,11 @@
 .m4-l { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: #2f8f46; color: #fff; font: normal 13px/22px Roboto-Bold, Arial, sans-serif; } .m4-l.b { background: #c9472a; }
 .tcm .pt { padding: 0 0 7px; background: none; cursor: grab; touch-action: none; z-index: 4; } .tcm .pt .m4-l { position: relative; width: 32px; height: 32px; font-size: 17px; box-shadow: 0 0 0 2px #0c0c0d, 0 3px 8px rgba(0, 0, 0, .5); } .tcm .pt::after { margin-left: -6px; top: calc(100% - 7px); border: 6px solid transparent; border-top-color: #0c0c0d; } .tcm .pt .ic-n { position: absolute; left: 50%; top: calc(100% + 6px); transform: translateX(-50%); } .tcm .pt.go { cursor: grabbing; } .tcm .pt.go .ic-n { visibility: hidden; } .tcm .pt:hover .m4-l { transform: scale(1.08); } .m4-l { transition: transform .12s; }
 .tcm .tm { z-index: 3; margin-top: -4px; padding: 3px 9px; border-radius: 5px; background: #4a4c52; color: #e4e2db; font: 13px/18px Roboto-Bold, Arial, sans-serif; box-shadow: 0 0 0 2px #0c0c0d; } .tcm .tm::after { border-top-color: #0c0c0d; } .tcm .tm:hover { background: #63656c; } .tcm .tm.on { background: var(--gd); color: #1b1c1e; }
-.m4-g { position: absolute; z-index: 8; left: 0; top: 0; display: flex; align-items: center; gap: 7px; padding: 4px 10px 4px 5px; border-radius: 6px; background: #0c0c0d; color: #f3f1ea; font-size: 13px; line-height: 20px; pointer-events: none; white-space: nowrap; } .m4-g[hidden], .m4-m[hidden] { display: none; } .m4-g[data-k=add] { padding-left: 10px; } .tcm[data-pick] .mp:not(.drag), .tcm[data-pick] .mp .ic { cursor: crosshair; }
+.m4-g { position: absolute; z-index: 8; left: 0; top: 0; display: flex; align-items: center; gap: 7px; padding: 4px 10px 4px 5px; border-radius: 6px; background: #0c0c0d; color: #f3f1ea; font-size: 13px; line-height: 20px; pointer-events: none; white-space: nowrap; } .m4-g[hidden], .m4-m[hidden], .m4-v .m4-d[hidden] { display: none; } .m4-g[data-k=add] { padding-left: 10px; } .tcm[data-pick] .mp:not(.drag), .tcm[data-pick] .mp .ic { cursor: crosshair; }
 /* Меточка от левой кнопки */
 .tcm .nt { margin-top: 5px; padding: 0; background: none; z-index: 3; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .55)); } .tcm .nt::after { display: none; } @media (prefers-reduced-motion: no-preference) { .tcm .nt .ic-i { animation: nt-in .1s ease-out; } } @keyframes nt-in { from { transform: translateY(-6px); } }
 /* Меню правой кнопки */
-.m4-m { position: absolute; z-index: 9; min-width: 236px; padding: 4px 0; background: var(--bg); border: 2px solid #111; border-radius: 6px; box-shadow: 0 4px 18px rgba(0, 0, 0, .45); font-size: 15px; animation: m3-in .12s; } .m4-m .m4-l { margin: 0 1px; }
+.m4-m { position: absolute; z-index: 9; min-width: 236px; padding: 4px 0; background: var(--bg); border: 2px solid #111; border-radius: 6px; box-shadow: 0 4px 18px rgba(0, 0, 0, .45); font-size: 15px; } .m4-m .m4-l { margin: 0 1px; }
 /* Рубрики и подсказки */
 .m4-t { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px 0; padding: 8px 6px 10px; } .m4-t button { display: grid; justify-items: center; gap: 5px; padding: 4px 0; border: 0; background: none; color: #d9d6cd; font-size: 12.5px; line-height: 16px; } .m4-t .ic-i { padding: 9px; border: 1px solid transparent; border-radius: 10px; background: #303236; transition: background .15s; } .m4-t button:hover { color: #fff; } .m4-t button:hover .ic-i { background: #3f4247; } .m4-t [aria-pressed=true] { color: var(--gd); } .m4-t [aria-pressed=true] .ic-i { background: #44391f; border-color: var(--gd); }
 .m4-n { display: block; line-height: 19px; } .m2-r .m4-n b { display: inline; } .m2-r.hi { background: #34363a; } .m2-c > .m2-hint:first-child { border-top: 1px solid #303236; } .m2-hint + .m4-t, .m2-hint + .m2-r { border-top: 0; } .m2-hint + .m4-t { padding-top: 0; }
