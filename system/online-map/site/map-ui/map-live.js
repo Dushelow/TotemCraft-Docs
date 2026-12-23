@@ -40,11 +40,11 @@
 		if (calm.matches || !panel.animate) return null; var shut = 'inset(' + Math.max(0, panel.offsetHeight - low) + 'px -1px -1px -1px round 6px)', wide = 'inset(-24px -24px -24px -24px round 6px)', k = [{ clipPath: shut }, { clipPath: wide }], o = { duration: up ? 280 : 220, easing: 'cubic-bezier(.22,.8,.3,1)', fill: up ? 'none' : 'forwards' };
 		var run = [panel.animate(up ? k : k.reverse(), o)].concat([head, faces, log].map(function (e) { var f = [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }]; return e.animate(up ? f : f.reverse(), { duration: o.duration, easing: 'ease-out', fill: o.fill }); }));
 		if (up) return true; /* доехали: снимаем обрезку вместе с раскрытым видом, иначе она спрячет и поле */
-		fold = { end: function () { fold = null; run.forEach(function (x) { x.onfinish = null; x.cancel(); }); } }; run[0].onfinish = function () { box.classList.remove('on'); fold.end(); }; return true;
+		fold = { end: function () { fold = null; run.forEach(function (x) { x.onfinish = null; x.cancel(); }); } }; run[0].onfinish = function () { box.classList.remove('on'); fold.end(); recall(); }; return true;
 	}
 	function toggle(yes, typing) {
 		if (open === yes) return; open = yes; var low = bar.offsetHeight + 4; if (fold) { fold.end(); } ROOT.classList.toggle('ch-open', yes);
-		if (yes) { box.classList.add('on'); slide(low, true); } else { if (!slide(low, false)) box.classList.remove('on'); } call.setAttribute('aria-expanded', yes); fresh.textContent = '';
+		if (yes) { box.classList.add('on'); slide(low, true); } else { if (!slide(low, false)) { box.classList.remove('on'); recall(); } } call.setAttribute('aria-expanded', yes); fresh.textContent = '';
 		if (yes) { log.scrollTop = log.scrollHeight; if (!typing) close.focus({ preventScroll: true }); } else { input.blur(); if (box.contains(document.activeElement)) call.focus({ preventScroll: true }); note(''); }
 		ask();
 	}
@@ -112,12 +112,12 @@
 		if (!chat.length && !log.children.length) log.appendChild(el('p', 'ch-no', 'Сегодня в общем чате пока тихо.'));
 		else { var no = log.querySelector('.ch-no'); if (no && chat.length) no.remove(); }
 		tidy(); log.scrollTop = end || first ? log.scrollHeight : top;
-		if (!open) { if (first) peek(); else { var now2 = news.filter(function (m) { return now - m[1] < 300; }).slice(-SHOWN); if (now2.length) put(now2); } if (first || news.length) quiet(FADE); }
+		if (!open) { if (first) { if (!phone.matches) peek(); } else { var now2 = news.filter(function (m) { return now - m[1] < 300; }).slice(-SHOWN); if (now2.length) put(now2); } if (first || news.length) quiet(FADE); }
 		seen = last; first = false;
 	}
 	/* Свёрнутый чат. Новая строка мягко встаёт снизу, прежние плавно поднимаются. Стало тихо: строки гаснут сверху вниз, карта чистая.
 	   Навели на поле: последние строки возвращаются и ждут, пока не уйдут с него */
-	var EASE = 'cubic-bezier(.22,.8,.3,1)', hush = 0, over = false;
+	var EASE = 'cubic-bezier(.22,.8,.3,1)', hush = 0, until = 0, over = false;
 	function move(e, frames, ms, wait) { return calm.matches || !e.animate ? null : e.animate(frames, { duration: ms, delay: wait || 0, easing: EASE, fill: 'backwards' }); }
 	function put(list) {
 		var kids = Array.prototype.slice.call(fresh.children), was = kids.map(function (p) { return p.getBoundingClientRect().top; });
@@ -129,9 +129,11 @@
 		if (p.gone) return; p.gone = true; var a = move(p, [{ opacity: 1 }, { opacity: 0 }], 900, wait); if (!a) { p.remove(); return; }
 		a.effect.updateTiming({ fill: 'both', easing: 'ease-in-out' }); a.onfinish = function () { p.remove(); };
 	}
-	function quiet(ms) { clearTimeout(hush); hush = setTimeout(function () { if (over || open) return; Array.prototype.filter.call(fresh.children, function (p) { return !p.gone; }).forEach(function (p, i) { leave(p, i * 180); }); }, ms); }
-	function peek() { if (open || phone.matches) return; var live = Array.prototype.filter.call(fresh.children, function (p) { return !p.gone; }); if (live.length) return; fresh.textContent = ''; put(all.slice(-SHOWN)); }
-	box.addEventListener('pointerenter', function (e) { if (e.pointerType !== 'mouse') return; over = true; clearTimeout(hush); peek(); });
+	function quiet(ms) { until = Math.max(until, Date.now() + ms); ms = until - Date.now(); clearTimeout(hush); hush = setTimeout(function () { if (over || open) return; Array.prototype.filter.call(fresh.children, function (p) { return !p.gone; }).forEach(function (p, i) { leave(p, i * 180); }); }, ms); }
+	/* Чат закрыли: последние строки остаются на виду, как после новой */
+	function recall() { if (open) return; peek(); quiet(FADE); }
+	function peek() { if (open) return; var live = Array.prototype.filter.call(fresh.children, function (p) { return !p.gone; }); if (live.length) return; fresh.textContent = ''; put(all.slice(-SHOWN)); }
+	box.addEventListener('pointerenter', function (e) { if (e.pointerType !== 'mouse') return; over = true; clearTimeout(hush); if (!fold) peek(); });
 	box.addEventListener('pointerleave', function () { over = false; quiet(2500); });
 	var misses = 0;
 	function ask() {

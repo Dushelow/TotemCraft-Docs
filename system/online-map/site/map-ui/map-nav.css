@@ -26,8 +26,8 @@
 .ch b { font-family: var(--bold); font-weight: normal; }
 .ch button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .ch :focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
-.ch-l { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; }
-.ch-l p { max-width: 100%; box-sizing: border-box; margin: 0; padding: 4px 26px 4px 10px; border-radius: 4px; background: linear-gradient(90deg, rgba(12,12,13,.86), rgba(12,12,13,.72) calc(100% - 40px), rgba(12,12,13,0)); pointer-events: none; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.ch-l { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; }
+.ch-l p { max-width: 100%; box-sizing: border-box; margin: 0; padding: 5px 11px; border-radius: 5px; background: rgba(23,24,26,.88); pointer-events: none; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .ch .ev { color: var(--gold); }
 .ch-l b, .ch-m b { color: #fff; }
 .ch .ch-b { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 14px 2px; color: var(--dim); font-size: 13px; }
