@@ -46,7 +46,7 @@
   });
   var spot = document.createElement('canvas'); spot.width = spot.height = 128; (function (x) { var g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(255,206,130,1)'); g.addColorStop(.35, 'rgba(255,180,95,.5)'); g.addColorStop(1, 'rgba(255,150,60,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); })(spot.getContext('2d'));
 
-  var shape = [], place = '', hour = 13, wind = 0, raf = 0, last = 0;
+  var shape = [], clipped = '', place = '', painted = 0, odd = 0, hour = 13, wind = 0, raf = 0, last = 0;
   function fit(c, w, h, d) { w = Math.ceil(w * d); h = Math.ceil(h * d); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } var x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, w, h); x.setTransform(d, 0, 0, d, 0, 0); return x; }
   /* Узор одним куском, без стыков: размер в единицах мира, поэтому при приближении он растёт вместе с землёй */
   function pattern(x, img, ox, oy, k, w, h, W, power, dx, dy, op) {
@@ -77,31 +77,30 @@
   }
 
   /* Край мира. Единицы те же, что у движка карты. Размеры мира: край отступает на INSET блоков, дно FLOOR, уровень моря SEA_Y. Из них: LOW (низ стены), SEA (вода у края), SIDE (насколько срезаны боковые углы) */
-  var INSET = 64, FLOOR = -64, SEA_Y = 62, LOW = 12 * (64 - FLOOR - INSET) - 20, SEA = 12 * (64 - SEA_Y - INSET), SIDE = 24 * (INSET + 8), B = 128, NB = Math.floor(2 * RX / B), rim = new Float32Array(NB).fill(960), rimR = new Float32Array(NB).fill(1e9), wetE = new Uint8Array(NB), wetR = new Float32Array(NB).fill(1e9), tone = new Uint8Array(NB * 3), wall = [[48, 48, 50], [42, 42, 44]], wallR = [1e9, 1e9], rev = 0;
-  /* По картинке карты узнаём, где начинается земля у дальнего края (деревья, горы) и где у ближнего края вода. Чем ближе вид, тем точнее, и найденное запоминается */
+  var INSET = 64, FLOOR = -64, SEA_Y = 62, LOW = 12 * (64 - FLOOR - INSET) - 20, SEA = 12 * (64 - SEA_Y - INSET), SIDE = 24 * (INSET + 8), B = 128, NB = Math.floor(2 * RX / B), wetE = new Uint8Array(NB), wetR = new Float32Array(NB).fill(1e9), tone = new Uint8Array(NB * 3), wall = [[48, 48, 50], [42, 42, 44]], wallR = [1e9, 1e9];
+  /* По картинке карты узнаём, где у ближнего края вода, и какого она цвета. Чем ближе вид, тем точнее, и найденное запоминается */
   function learn(a, W, H, sc, X0, Y0) {
     var res = 1 / sc, any = false, low = [[0, 0, 0, 0], [0, 0, 0, 0]]; function at(X, Y) { var i = Math.floor((X - X0) * sc), j = Math.floor((Y - Y0) * sc); return i < 0 || j < 0 || i >= W || j >= H || !a[(j * W + i) * 4 + 3] ? -1 : (j * W + i) * 4; }
     for (var b = 0; b < NB; b++) {
       var X = CX - RX + (b + .5) * B, far = Math.abs(X - CX); if (far > RX - SIDE) continue;
-      if (res < rimR[b] * .7) { var T = CY - RY + far / 2, i = at(X, T - 300); if (i >= 0 && at(X, T + 1300) >= 0) for (var d = -300; d < 1300; d += res) { i = at(X, T + d); if (i >= 0 && Math.max(Math.abs(a[i] - 26), Math.abs(a[i + 1] - 26), Math.abs(a[i + 2] - 26)) > 14) { rim[b] = d + res * .8; rimR[b] = res; any = true; break; } } }
       if (res < wetR[b] * .7) { var q = at(X, CY + RY - far / 2 + SEA - Math.max(60, res)); if (q >= 0) { wetE[b] = isWater(a, q) ? 1 : 0; tone[b * 3] = a[q]; tone[b * 3 + 1] = a[q + 1]; tone[b * 3 + 2] = a[q + 2]; wetR[b] = res; any = true; } }
       var e = at(X, CY + RY - far / 2 + LOW - Math.max(30, res * 1.2)), z = low[X < CX ? 0 : 1]; if (e >= 0) { z[3]++; for (var n = 0; n < 3; n++) z[n] += a[e + n]; }
-    } low.forEach(function (z, i) { if (z[3] > 12 && res < wallR[i] * .7) { wall[i] = [z[0] / z[3], z[1] / z[3], z[2] / z[3]]; wallR[i] = res; } }); if (any) { rev++; runs = null; }
+    } low.forEach(function (z, i) { if (z[3] > 12 && res < wallR[i] * .7) { wall[i] = [z[0] / z[3], z[1] / z[3], z[2] / z[3]]; wallR[i] = res; } }); if (any) { was = runs; runs = null; swap = performance.now(); }
   }
   function isWater(a, i) { return a[i + 2] > a[i] + 22 && a[i + 2] > a[i + 1] + 8 && a[i] < 105; }
-  var runs = null; function streams() { if (runs) return runs; runs = [[], []]; [-1, 1].forEach(function (side, n) { var from = -1, sum; for (var u = 0; u <= RX - SIDE; u += B) { var b = Math.floor((RX + side * (u + B / 2)) / B), on = u + B <= RX - SIDE && wetE[b]; if (on && from < 0) { from = u; sum = [0, 0, 0]; } if (on) for (var c = 0; c < 3; c++) sum[c] += tone[b * 3 + c]; if (!on && from >= 0) { var m = (u - from) / B; runs[n].push([from, u, sum.map(function (v) { return v / m; })]); from = -1; } } }); return runs; }
+  var runs = null, was = null, swap = 0; function streams() { if (runs) return runs; runs = [[], []]; [-1, 1].forEach(function (side, n) { var from = -1, sum; for (var u = 0; u <= RX - SIDE; u += B) { var b = Math.floor((RX + side * (u + B / 2)) / B), on = u + B <= RX - SIDE && wetE[b]; if (on && from < 0) { from = u; sum = [0, 0, 0]; } if (on) for (var c = 0; c < 3; c++) sum[c] += tone[b * 3 + c]; if (!on && from >= 0) { var m = (u - from) / B; runs[n].push([from, u, sum.map(function (v) { return v / m; })]); from = -1; } } }); return runs; }
 
   /* Вода: общая маска всего мира с подложки и точная для видимого места. Новая точная плавно сменяет прежнюю, поэтому блики не гаснут */
-  var world0 = null, M = null, old = null, settle = 0, geo = '', tmp = document.createElement('canvas'), acc = document.createElement('canvas');
+  var world0 = null, M = null, old = null, settle = 0, tmp = document.createElement('canvas'), acc = document.createElement('canvas');
   function toMask(x, W, H, sc, X0, Y0, blurry) { var im; try { im = x.getImageData(0, 0, W, H); } catch (e) { return false; } var a = im.data; if (!blurry) learn(a, W, H, sc, X0, Y0); for (var i = 0; i < a.length; i += 4) { var ok = isWater(a, i); a[i] = a[i + 1] = a[i + 2] = 255; a[i + 3] = ok ? 255 : 0; } x.putImageData(im, 0, 0); return true; }
   function whole() {
-    var I = [].slice.call(base.querySelectorAll('img')); if (!I.length || I.some(function (i) { return !i.complete; })) return setTimeout(whole, 400);
+    var I = [].slice.call(base.querySelectorAll('img')); if (!I.length || I.some(function (i) { return !i.complete || !i.getAttribute('src'); })) return setTimeout(whole, 400);
     var c = document.createElement('canvas'), x; c.width = 2304; c.height = 1536; x = c.getContext('2d', { willReadFrequently: true }); I.forEach(function (i) { if (i.naturalWidth) x.drawImage(i, (parseFloat(i.style.left) - 12.5) / 12.5 * 384, (parseFloat(i.style.top) - 25) / 12.5 * 384, 384, 384); });
     if (toMask(x, 2304, 1536, 1 / 256, WORLD / 8, WORLD / 4)) world0 = { c: c, x: WORLD / 8, y: WORLD / 4, w: 2304 * 256, h: 1536 * 256 };
   } whole();
   function findWater() {
     var w = mp.clientWidth, h = mp.clientHeight, d = Math.min(.5, 520 / Math.max(w, h)), box = mp.getBoundingClientRect(), c = document.createElement('canvas'), late = false, x; c.width = Math.ceil(w * d); c.height = Math.ceil(h * d); x = c.getContext('2d', { willReadFrequently: true });
-    [].slice.call(mp.querySelectorAll('.mp-l img')).sort(function (a, b) { return (+a.style.zIndex || 0) - (+b.style.zIndex || 0); }).forEach(function (i) { if (!i.complete) { late = true; return; } if (!i.naturalWidth) return; var r = i.getBoundingClientRect(); if (r.right < box.left || r.bottom < box.top || r.left > box.right || r.top > box.bottom) return; x.drawImage(i, (r.left - box.left) * d, (r.top - box.top) * d, r.width * d + .5, r.height * d + .5); });
+    [].slice.call(mp.querySelectorAll('.mp-l img')).sort(function (a, b) { return (+a.style.zIndex || 0) - (+b.style.zIndex || 0); }).forEach(function (i) { if (!i.complete || !i.getAttribute('src')) { late = true; return; } if (!i.naturalWidth) return; var r = i.getBoundingClientRect(); if (r.right < box.left || r.bottom < box.top || r.left > box.right || r.top > box.bottom) return; x.drawImage(i, (r.left - box.left) * d, (r.top - box.top) * d, r.width * d + .5, r.height * d + .5); });
     var k = parseFloat(base.style.width) / WORLD, X0 = -parseFloat(base.style.left) / k, Y0 = -parseFloat(base.style.top) / k; if (late) settle = setTimeout(findWater, 500);
     if (toMask(x, c.width, c.height, d * k, X0, Y0, late)) { old = M; M = { c: c, x: X0, y: Y0, w: c.width / d / k, h: c.height / d / k, t: performance.now() }; }
   }
@@ -120,13 +119,15 @@
 /* Толща под миром: начинается ровно тем цветом, которым кончается стена на картинках (он снят с них), и медленно темнеет */
   function stone(side, v) { var a = wall[side < 0 ? 0 : 1], q = [a, [a[0] * .8, a[1] * .77, a[2] * .82], [24, 22, 31]], i = v < .4 ? 0 : 1, u = v < .4 ? v / .4 : (v - .4) / .6; return q[i].map(function (c, n) { return mix(c, q[i + 1][n], u); }); }
   function falls(w, h, cx, cy, ry, k, now, light) {
-    var D = Math.min(1, window.devicePixelRatio || 1) * .75, x = fit(fall, w, h, D), t = calm.matches ? 0 : now / 1000, L = RY * .62 * k, S = streams(), X;
+    var D = Math.min(1, window.devicePixelRatio || 1) * .6, x = fit(fall, w, h, D), t = calm.matches ? 0 : now / 1000, L = RY * .62 * k, S = streams(), X, turn = was ? Math.min(1, (now - swap) / 900) : 1; if (turn === 1) was = null;
+    function same(q, l) { return l.some(function (z) { return Math.abs(z[0] - q[0]) < 1 && Math.abs(z[1] - q[1]) < 1; }); }
+    if (was) S = [0, 1].map(function (n) { return S[n].map(function (q) { return same(q, was[n]) ? q : [q[0], q[1], q[2], turn]; }).concat(was[n].filter(function (q) { return !same(q, S[n]); }).map(function (q) { return [q[0], q[1], q[2], 1 - turn]; })); });
     [-1, 1].forEach(function (side, n) {
       var a = side < 0 ? cx - w : -cx, b = side < 0 ? cx : w - cx, any = false; if (b < 0) return; x.save(); x.setTransform(D * side, -.5 * D, 0, D, cx * D, (cy + ry + SEA * k) * D); function rgba(c, o) { return 'rgba(' + c.map(function (v, i) { return Math.round(v * light[i] / 255); }) + ',' + o + ')'; }
       /* Струи: начинаются прозрачными ещё на воде, её же цветом, поэтому море перетекает через край без ступеньки */
       var lip = Math.max(5, Math.min(40, 260 * k)), list = S[n].filter(function (q) { return (q[1] - q[0]) * k > .6 && q[1] * k > a && q[0] * k < b; }); if (!list.length) return x.restore();
       T.width = fall.width; T.height = fall.height; X = T.getContext('2d'); X.setTransform(D * side, -.5 * D, 0, D, cx * D, (cy + ry + SEA * k) * D); a = Math.max(0, a - 2); b += 2;
-      list.forEach(function (q) { var c = q[2], up = [c[0] * 1.12 + 6, c[1] * 1.18 + 10, c[2] * 1.12 + 10], u0 = Math.max(q[0] * k, a), u1 = Math.min(q[1] * k, b), g = X.createLinearGradient(0, -lip, 0, L), z = lip / (L + lip); g.addColorStop(0, rgba(c, 0)); g.addColorStop(z, rgba(c, .8)); g.addColorStop(Math.min(.2, z * 2.2), rgba(c, .92)); g.addColorStop(.4, rgba(up, .6)); g.addColorStop(1, rgba(up, 0)); X.fillStyle = g; X.fillRect(u0, -lip, u1 - u0, L + lip); });
+      list.forEach(function (q) { var c = q[2], up = [c[0] * 1.12 + 6, c[1] * 1.18 + 10, c[2] * 1.12 + 10], u0 = Math.max(q[0] * k, a), u1 = Math.min(q[1] * k, b), g = X.createLinearGradient(0, -lip, 0, L), z = lip / (L + lip); g.addColorStop(0, rgba(c, 0)); g.addColorStop(z, rgba(c, .8)); g.addColorStop(Math.min(.2, z * 2.2), rgba(c, .92)); g.addColorStop(.4, rgba(up, .6)); g.addColorStop(1, rgba(up, 0)); X.globalAlpha = q[3] === undefined ? 1 : q[3]; X.fillStyle = g; X.fillRect(u0, -lip, u1 - u0, L + lip); }); X.globalAlpha = 1;
       var y1 = Math.min(L, b / 2 + h + 900);
       octaves(70, k, function (W, f) { [[1, 5, 34, .34, 'source-atop'], [1.7, 7, 52, .22, 'source-atop'], [1.3, 6, 42, .4, 'destination-out']].forEach(function (z) { var P = W * k * z[0], Q = P * z[1], p = X.createPattern(strand, 'repeat'); p.setTransform(new DOMMatrix([P / 256, 0, 0, Q / 256, 0, t * z[2] % Q])); X.globalCompositeOperation = z[4]; X.globalAlpha = f * z[3] * (z[4] === 'source-atop' ? .3 + .7 * light[1] / 255 : 1); X.fillStyle = p; X.fillRect(a, -lip, b - a, y1 + lip); }); });
       /* Мягкие бока у широких струй */
@@ -151,15 +152,15 @@
     raf = 0; var w = mp.clientWidth, h = mp.clientHeight; if (!w) return;
     var ox = parseFloat(base.style.left), oy = parseFloat(base.style.top), k = parseFloat(base.style.width) / WORLD, S = sky(hour);
     if (!k) return; var cx = ox + CX * k, cy = oy + CY * k, rx = RX * k, ry = RY * k, x;
-    var P = [], half = RX - SIDE, xa = Math.max(CX - half, (-20 - ox) / k), xb = Math.min(CX + half, (w + 20 - ox) / k), step = Math.max(B, 3 / k), low = function (X) { return CY + RY - Math.abs(X - CX) / 2 + LOW; };
-    if (geo !== ox + '_' + oy + '_' + k + '_' + rev || !shape.length) { if (xb > xa) { for (var X = xa; ; X += step) { X = Math.min(X, xb); P.push([X, CY - RY + Math.abs(X - CX) / 2 + rim[Math.max(0, Math.min(NB - 1, Math.floor((X - CX + RX) / B)))]]); if (X >= xb) break; } P.push([xb, low(xb)]); if (xa < CX && xb > CX) P.push([CX, low(CX)]); P.push([xa, low(xa)]); } else P = [[0, 0], [1, 0], [0, 1]];
-      shape = P.map(function (p) { return [ox + p[0] * k, oy + p[1] * k]; }); var clip = 'polygon(' + shape.map(function (p) { return p[0].toFixed(1) + 'px ' + p[1].toFixed(1) + 'px'; }).join(',') + ')'; layers.forEach(function (l) { l.style.clipPath = clip; }); }
+    /* Обрезка простая и всегда одна: бока и низ каменной стены. Дальний край вырезан в самих картинках (put в map-nav.js) */
+    var half = RX - SIDE, side = cy + ry - half * k / 2 + LOW * k; shape = [[cx - half * k, -50], [cx + half * k, -50], [cx + half * k, side], [cx, cy + ry + LOW * k], [cx - half * k, side]];
+    var clip = 'polygon(' + shape.map(function (p) { return p[0].toFixed(1) + 'px ' + p[1].toFixed(1) + 'px'; }).join(',') + ')'; if (clip !== clipped) { clipped = clip; layers.forEach(function (l) { l.style.clipPath = clip; }); }
     function outline(x) { x.beginPath(); shape.forEach(function (p, i) { if (i) x.lineTo(p[0], p[1]); else x.moveTo(p[0], p[1]); }); x.closePath(); }
     var corner = [[0, 0], [w, 0], [0, h], [w, h]].some(function (p) { return Math.abs(p[0] - cx) / rx + Math.abs(p[1] - cy) / ry > .985; });
 
-    var now = performance.now(), key = ox + '_' + oy + '_' + k; if (key !== place) { place = key; clearTimeout(settle); settle = setTimeout(findWater, 450); } geo = key + '_' + rev;
+    var now = performance.now(), key = [ox, oy, k, w, h].join(), moved = key !== place; if (moved) { place = key; clearTimeout(settle); settle = setTimeout(findWater, 450); }
     back.style.display = corner ? '' : 'none';
-    if (corner) {
+    if (corner && (moved || (odd = !odd))) {
       x = fit(back, w, h, 1); space(x, w, h, cx, cy, rx, ry, now);
       /* Падающая звезда изредка */
       if (!calm.matches) { if (!star && now > nextStar) { star = { t: now, x: Math.random() * w, y: Math.random() * h * .5 }; nextStar = now + 14000 + Math.random() * 20000; } if (star) { var u = (now - star.t) / 900; if (u > 1) star = null; else { var sx = star.x + u * 260, sy = star.y + u * 110, gr = x.createLinearGradient(sx, sy, sx - 90, sy - 38); gr.addColorStop(0, 'rgba(255,255,255,' + .8 * Math.sin(u * 3.14) + ')'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.strokeStyle = gr; x.lineWidth = 1.5; x.beginPath(); x.moveTo(sx, sy); x.lineTo(sx - 90, sy - 38); x.stroke(); } } }
@@ -176,14 +177,20 @@
     var rip = !calm.matches && !slow; water.style.display = rip ? '' : 'none'; if (rip) ripples(w, h, ox, oy, k, now, S.f > .5 ? .08 : .1);
 
     x = fit(shade, w, h, .5); x.save(); outline(x); x.clip(); x.fillStyle = 'rgb(' + S.l + ')'; x.fillRect(0, 0, w, h); var zoom = Math.log2(k) + 11; pattern(x, dark, ox, oy, k, w, h, 300000, S.s * (1 - ramp(zoom, 4.6, 6.4)), wind, wind * .5); pattern(x, dark, ox, oy, k, w, h, 21000, S.s * .8 * ramp(zoom, 5.6, 7.2), wind * 1.6, wind * .8);
-    var y = fit(glow, w, h, 1);
+    var y = S.f > .02 ? fit(glow, w, h, 1) : null;
     if (S.f > .02) lamps.forEach(function (l) {
       var X = ox + l.p[0] * k, Y = oy + l.p[1] * k, R = Math.max(l.city ? 62 : 26, (l.city ? 110 : 45) * 12 * k); if (X < -R || Y < -R || X > w + R || Y > h + R) return;
       x.globalCompositeOperation = 'lighter'; x.globalAlpha = S.f * .85; x.drawImage(spot, X - R * 1.25, Y - R * .75, R * 2.5, R * 1.5);
       y.globalCompositeOperation = 'lighter'; y.globalAlpha = S.f * Math.max(.12, Math.min(.5, 34 / R)); y.drawImage(spot, X - R, Y - R * .6, R * 2, R * 1.2);
       var e = Math.min(9, Math.max(3, R / 22)); l.d.forEach(function (d) { y.globalAlpha = S.f * d[2] * .8; y.drawImage(spot, X + d[0] * R * .85 - e, Y + d[1] * R - e, e * 2, e * 2); });
     });
-    x.restore(); x = fit(sky2, w, h, Math.min(2, window.devicePixelRatio || 1)); if (!calm.matches) birds(x, S, now, ox, oy, k, w, h);
+    x.restore();
+    if (corner) { /* у дальнего края свет ложится на деревья и горы, но не на космос за ними */
+      var box = mp.getBoundingClientRect(), m = fit(tmp, w, h, .5), any = false; [].forEach.call(mp.querySelectorAll('.mp-l img[data-rim]'), function (i) { var q = i.getBoundingClientRect(); if (!i.complete || !i.naturalWidth || q.right < box.left || q.left > box.right || q.bottom < box.top || q.top > box.bottom) return; any = true; m.drawImage(i, q.left - box.left, q.top - box.top, q.width, q.height); });
+      var far = 1000 * k; x.save(); x.beginPath(); x.moveTo(cx - rx, -9); x.lineTo(cx + rx, -9); x.lineTo(cx + rx, cy + far); x.lineTo(cx, cy - ry + far); x.lineTo(cx - rx, cy + far); x.closePath(); x.clip(); if (any) { x.globalCompositeOperation = 'destination-in'; x.drawImage(tmp, 0, 0, tmp.width * 2, tmp.height * 2); } else x.clearRect(0, 0, w, h); x.restore();
+    }
+    glow.style.display = S.f > .02 ? '' : 'none'; var fly = !calm.matches && Math.log2(k) + 11 > 6.2; sky2.style.display = fly ? '' : 'none'; if (fly) birds(fit(sky2, w, h, Math.min(2, window.devicePixelRatio || 1)), S, now, ox, oy, k, w, h);
+    painted = now;
   }
   function ask() { if (!raf) raf = requestAnimationFrame(paint); }
   new MutationObserver(paint).observe(base, { attributes: true, attributeFilter: ['style'] }); new ResizeObserver(ask).observe(mp);
@@ -203,6 +210,6 @@
   (function tick(t) {
     requestAnimationFrame(tick); if (document.hidden) { prev = 0; return; }
     if (prev) { seen++; if (t - prev > 45) late++; if (seen >= 90) { if (late > 45 && slow < 2) slow++; seen = late = 0; } } prev = t;
-    if (t - last < (calm.matches || slow > 1 ? 1000 : 50)) return; var d = Math.min(1000, t - last); last = t; sync(d); clock(); if (!calm.matches) wind += d / 170000; paint();
+    if (t - last < (calm.matches || slow > 1 ? 1000 : 32)) return; var d = Math.min(1000, t - last); last = t; sync(d); clock(); if (!calm.matches) wind += d / 170000; if (performance.now() - painted > 20) paint();
   })(0);
 })();
