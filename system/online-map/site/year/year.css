@@ -1,5 +1,5 @@
 /* Итоги года: листалка слева, выбор игрока и общие числа справа */
-.yr-page { background: #fff; } .yr-page .menu-con-backdrop, .tc-scrolled .yr-page .menu-con-backdrop { opacity: 1; background: #1a1a1a; } .yr-page .menu-btn-backtotop { display: none !important; }
+.yr-page { background: #fff; } .yr-page .menu-con-backdrop, .tc-scrolled .yr-page .menu-con-backdrop { opacity: 1; background: #1a1a1a; }
 .yr-w { max-width: 1160px; margin: 0 auto; padding: 112px 24px 72px; box-sizing: border-box; color: #0c0c0c; font: 17px/26px Roboto-Regular, Arial, sans-serif; } .yr-w * { box-sizing: border-box; }
 .yr-w h1 { margin: 0 0 28px; font: 32px/40px Roboto-Bold, Arial, sans-serif; } .yr-w h2 { margin: 0 0 10px; font: 21px/28px Roboto-Bold, Arial, sans-serif; } .yr-w p { margin: 0; }
 .yr-g { display: grid; grid-template-columns: 390px minmax(0, 1fr); gap: 54px; align-items: start; }

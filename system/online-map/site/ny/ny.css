@@ -1,30 +1,34 @@
 /* Новогодняя ёлка в правом нижнем углу. Пустые места вокруг неё не мешают нажимать на страницу */
-.ny { position: fixed; z-index: 90; right: 16px; bottom: 14px; width: 150px; pointer-events: none; user-select: none; -webkit-user-select: none; transition: transform .25s ease-out; }
+.ny { position: fixed; z-index: 90; right: 16px; bottom: 14px; width: 150px; pointer-events: none; user-select: none; -webkit-user-select: none; opacity: .8; transition: transform .25s ease-out, opacity .3s; }
+/* Без внимания ёлка полупрозрачная, под мышкой и по нажатию обычная */
+.ny.on, .ny.go { opacity: 1; } .ny:has(:focus-visible) { opacity: 1; } .ny.go { transition: opacity .15s; } .ny.go, .ny.go * { cursor: grabbing !important; }
+.ny-b, .ny-m, .ny-d { touch-action: none; }
 .ny img { display: block; width: 100%; height: auto; }
 .ny-m img + img { position: relative; }
-.ny-t { position: relative; z-index: 2; transform-origin: 50% 100%; } .ny-t > img:first-child { filter: drop-shadow(0 5px 7px rgba(0, 0, 0, .32)); } .ny-m img + img { filter: drop-shadow(0 4px 5px rgba(0, 0, 0, .3)); }
+.ny-t { position: relative; aspect-ratio: 3 / 4; z-index: 2; transform-origin: 50% 100%; } .ny-t > img:first-child { filter: drop-shadow(0 5px 7px rgba(0, 0, 0, .32)); } .ny-m img + img { filter: drop-shadow(0 4px 5px rgba(0, 0, 0, .3)); }
 /* Тень на полу под сугробом */
 .ny-t::before { content: ""; position: absolute; z-index: -1; left: -7%; right: -7%; bottom: -5%; height: 24%; background: radial-gradient(closest-side, rgba(0, 0, 0, .5), rgba(0, 0, 0, .22) 60%, transparent); }
-/* Салют: холст за ёлкой, больше её самой, нажимать сквозь него можно */
-.ny-f { position: absolute; z-index: 0; right: -16px; bottom: 60px; width: min(100vw, 400px); height: 400px; }
- .ny-l { position: absolute; inset: 0; opacity: .1; animation: ny-light 3.6s ease-in-out infinite; will-change: opacity; } .ny .l2 { animation-delay: -1.2s; } .ny .l3 { animation-delay: -2.4s; }
+/* Салют: холст за ёлкой, больше её самой, нажимать сквозь него можно. Место ставит скрипт */
+.ny-f { position: absolute; z-index: 0; width: min(100vw, 400px); height: 400px; }
+.ny-l { position: absolute; inset: 0; opacity: .1; animation: ny-light 3.6s ease-in-out infinite; will-change: opacity; } .ny .l2 { animation-delay: -1.2s; } .ny .l3 { animation-delay: -2.4s; }
 @keyframes ny-light { 0%, 70%, 100% { opacity: .08; } 30%, 40% { opacity: 1; } }
 /* Нажимается сама ёлка, а не прямоугольник вокруг неё */
 .ny .ny-b { position: absolute; z-index: 3; inset: 0 0 40px; margin: 0; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; clip-path: polygon(38% 0, 62% 0, 92% 62%, 100% 100%, 0 100%, 8% 62%); -webkit-tap-highlight-color: transparent; }
 .ny .ny-b:focus-visible { outline: 3px solid #f2c14e; outline-offset: -3px; }
-.ny .ny-d { position: relative; z-index: 4; width: max-content; min-width: 116px; margin: -12px auto 0; padding: 6px 14px 7px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 10px; background: #1a1a1a; color: #fff; box-shadow: 0 6px 16px rgba(0, 0, 0, .32); text-align: center; box-sizing: border-box; pointer-events: auto; }
+.ny .ny-d { position: relative; z-index: 4; width: max-content; min-width: 116px; margin: -12px auto 0; padding: 6px 14px 7px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 10px; background: #1a1a1a; color: #fff; box-shadow: 0 6px 16px rgba(0, 0, 0, .32); text-align: center; box-sizing: border-box; pointer-events: auto; cursor: grab; }
 .ny-d b { display: block; color: #f2c14e; font: 20px/24px Roboto-Bold, Arial, sans-serif; font-variant-numeric: tabular-nums; } .ny-d span { display: block; font: 13px/17px Roboto-Regular, Arial, sans-serif; }
-/* Тотем стоит за ёлкой и выходит из-за неё влево */
+/* Тотем стоит за ёлкой и выходит из-за неё влево, а у левого края экрана вправо */
 .ny-m { position: absolute; z-index: 1; left: 12%; bottom: 52px; width: 78%; opacity: 0; transform: translateX(0) scale(.9); transform-origin: 50% 100%; transition: transform .3s cubic-bezier(.4, 0, .7, .4), opacity .1s .22s; }
 .ny-h { position: absolute; inset: 0; transform: rotate(-14deg); transform-origin: 31% 67%; }
 .ny.on .ny-m { opacity: 1; pointer-events: auto; transform: translateX(-92%) rotate(-6deg); transition: transform .5s cubic-bezier(.3, 1.5, .5, 1), opacity .08s; }
 .ny.on .ny-h { animation: ny-wave .36s .3s ease-in-out infinite alternate; }
+.ny.rt .ny-m { transform: scale(-.9, .9); } .ny.rt.on .ny-m { transform: translateX(92%) rotate(6deg) scaleX(-1); } .ny.rt .ny-x { right: auto; left: 0; }
 @keyframes ny-wave { from { transform: rotate(-40deg); } to { transform: rotate(-4deg); } }
 .ny .ny-x { position: absolute; z-index: 5; right: 0; top: 18%; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: #1a1a1a; color: #fff; font: 18px/28px Arial, sans-serif; cursor: pointer; opacity: 0; transition: opacity .15s; }
-.ny.on .ny-x, .ny .ny-x:focus-visible { opacity: 1; pointer-events: auto; } .ny .ny-x:hover { background: #3a3a3a; }
-/* Кнопка «Наверх» стоит в том же углу: пока ёлка на экране, она выше */
-.tc-tree .menu-btn-backtotop { bottom: 272px; }
-@media (max-width: 800px) { .ny-f { right: -8px; bottom: 46px; width: min(100vw, 300px); height: 300px; } .ny { right: 8px; bottom: 8px; width: clamp(72px, 22vw, 94px); display: flex; flex-direction: column; align-items: flex-end; } .ny .ny-d { min-width: 92px; margin: -9px 0 0; padding: 4px 9px 5px; border-radius: 8px; } .ny-d b { font-size: 17px; line-height: 20px; } .ny-d span { font-size: 12px; line-height: 15px; } .ny-m { bottom: 42px; } .ny .ny-x { width: 32px; height: 32px; line-height: 32px; right: -4px; top: 6%; } .tc-tree .menu-btn-backtotop { bottom: 188px; } }
+.ny.on:not(.go) .ny-x, .ny .ny-x:focus-visible { opacity: 1; pointer-events: auto; } .ny .ny-x:hover { background: #3a3a3a; }
+/* Кнопка «Наверх» живёт в том же углу: пока там ёлка, кнопка выше неё */
+.tc-tree .menu-btn-backtotop { bottom: var(--ny-up, 272px); }
+@media (max-width: 800px) { .ny-f { width: min(100vw, 300px); height: 300px; } .ny { right: 8px; bottom: 8px; width: clamp(72px, 22vw, 94px); display: flex; flex-direction: column; align-items: flex-end; } .ny.rt { align-items: flex-start; } .ny .ny-d { min-width: 92px; margin: -9px 0 0; padding: 4px 9px 5px; border-radius: 8px; } .ny-d b { font-size: 17px; line-height: 20px; } .ny-d span { font-size: 12px; line-height: 15px; } .ny-m { bottom: 42px; } .ny .ny-x { width: 32px; height: 32px; line-height: 32px; right: -4px; top: 6%; } }
 @media (max-height: 460px) { .ny { display: none; } .tc-tree .menu-btn-backtotop { bottom: 20px; } }
 @media (prefers-reduced-motion: reduce) { .ny .ny-l { animation: none; opacity: .6; } .ny.on .ny-h { animation: none; } .ny, .ny .ny-m { transition: none; } }
 @media print { .ny { display: none; } }
