@@ -35,6 +35,11 @@ $tcMe = tc_me();
 				<span>Онлайн-карта</span>
 			</div>
 			</a>
+			<a href="/records">
+			<div class="menu-btn-select">
+				<span>Рекорды</span>
+			</div>
+			</a>
  			<a href='https://wiki.totemcraft.net' target="_blank">
 			<div class="menu-btn-select">
 				<span>Wiki</span>
@@ -81,6 +86,13 @@ $tcMe = tc_me();
 				</div>
 				<div class='mobile-menu-btn-select'>
 					<span>Онлайн-карта</span>
+				</div>
+				</a>
+				<a href="/records">
+				<div class='mobile-menu-btn-icon'>
+				</div>
+				<div class='mobile-menu-btn-select'>
+					<span>Рекорды</span>
 				</div>
 				</a>
  				<a href="https://wiki.totemcraft.net" target="_blank">

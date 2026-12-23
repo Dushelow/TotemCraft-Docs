@@ -7,6 +7,7 @@ require_once __DIR__ . '/lib/module/ny-store.php';
 $tcBand = tc_year_banner();
 $tcPreview = isset($_GET['preview']) && tc_session() !== '';
 $tcDoc = tc_site_clean(($tcPreview ? tc_site_draft() : tc_site_live())['doc']);
+if ($tcPreview) define('TC_EDIT', true);
 $tcHero = tc_block($tcDoc, 'hero');
 if ($tcPreview) header('Cache-Control: no-store');
 $tcAsset = fn(string $f) => '/lib/' . $f . '?v=' . (int) @filemtime(__DIR__ . '/lib/' . $f);
@@ -68,10 +69,10 @@ $tcAsset = fn(string $f) => '/lib/' . $f . '?v=' . (int) @filemtime(__DIR__ . '/
 						<div class='landing-ico-logo'>
 						</div>
 						<div class='landing-tx1-heading pulsate'>
-							<h1><?php echo str_replace("\n", "<br>\n", tc_e($tcHero['h'])); ?></h1>
+							<h1<?php echo tc_k($tcHero, 'h'); ?>><?php echo str_replace("\n", "<br>\n", tc_e($tcHero['h'])); ?></h1>
 						</div>
 						<div class='landing-tx2-heading'>
-							<?php echo tc_prose($tcHero['t']); ?>
+							<div<?php echo tc_k($tcHero, 't'); ?>><?php echo tc_prose($tcHero['t']); ?></div>
 							<div class='landing-btn-container'>
 							  <div class="build-btn-button copy-ip-button" data-ip="<?php echo tc_e($tcHero['ip']); ?>">
 							    <div class="build-ico-button">
@@ -83,6 +84,7 @@ $tcAsset = fn(string $f) => '/lib/' . $f . '?v=' . (int) @filemtime(__DIR__ . '/
 							      <span>Скопировать IP: <?php echo tc_e($tcHero['ip']); ?></span>
 							    </div>
 							  </div>
+							  <?php if (!empty(tc_block($tcDoc, 'join')['show'])): ?><a class="tc-how" href="#join">Как зайти</a><?php endif; ?>
 							  <?php if (!empty(tc_block($tcDoc, 'online')['show'])): ?><div class="tc-online" data-b="online" role="status"></div><?php endif; ?>
 							</div>
 						</div>

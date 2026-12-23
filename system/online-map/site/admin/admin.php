@@ -111,6 +111,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 			if (!$rev) tc_out(409, ['error' => 'Черновик изменили в другой вкладке. Обновите страницу.']);
 			tc_out(200, ['rev' => $rev, 'changed' => tc_site_state()['changed']]);
 		case 'site-publish': $error = tc_site_publish($me, (int) ($in['rev'] ?? -1)); if ($error) break; tc_out(200, tc_site_state());
+		case 'site-later': $error = tc_site_later($me, (int) ($in['rev'] ?? -1), is_string($in['when'] ?? null) ? $in['when'] : ''); if ($error) break; tc_out(200, tc_site_state());
 		case 'site-reset': case 'site-load': // бросить черновик или взять в него прошлую версию
 			$doc = $do === 'site-reset' ? tc_site_live()['doc'] : (preg_match('/^\d{8}-\d{6}-[0-9a-f]{4}$/', $id) ? tc_map_read("site-history/$id.json")['doc'] ?? null : null);
 			if (!$doc) { $error = 'Эта версия уже не хранится.'; break; }

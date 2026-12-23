@@ -7,7 +7,7 @@
 set -euo pipefail
 W=/var/www/totemcraft; BK=/root/site_backups/releases; VER=/var/lib/totemcraft-map/VERSION
 # Всё, что меняет выкладка: по этому списку делается и копия, и откат
-FILES="live.php me.php lib/module/who.php media.php lib/module/home-store.php lib/module/home-blocks.php lib/module/site-default.json lib/js/map-live.js lib/js/map-nav.js lib/css/map-nav.css lib/js/admin-site.js lib/js/home.js lib/js/home-preview.js lib/js/podium.js lib/css/home.css img/site/bg-soft.webp map.php map-add.php map-review.php 404.php admin.php cabinet.php lib/module/map-store.php lib/module/notice.php lib/module/sys-php.php lib/module/inc-menu.php lib/js/map-ui.js lib/js/map-icons.js lib/js/cabinet.js lib/css/map-ui.css lib/css/cabinet.css index.php lib/module/sys-css.php lib/module/sys-js.php lib/js/site.js lib/css/site.css lib/js/login.js lib/css/login.css lib/js/admin.js lib/css/admin.css img/site/bg-main.webp img/site/bg-main-s.webp img/site/hero-main.webp img/site/about-project.webp img/site/about-history.webp img/site/about-team.webp img/site/about-plugins.webp year.php lib/module/year-store.php lib/js/year.js lib/css/year.css lib/js/news.js lib/css/news.css img/year/year-1.webp img/year/year-2.webp img/year/year-3.webp img/year/year-4.webp img/year/year-5.webp img/year/year-6.webp img/year/year-7.webp img/year/year-8.webp img/year/year-9.webp lib/module/ny-store.php lib/js/ny.js lib/css/ny.css img/ny/ny-tree.webp img/ny/ny-light-1.webp img/ny/ny-light-2.webp img/ny/ny-light-3.webp img/ny/ny-totem.webp img/ny/ny-hand.webp"
+FILES="live.php me.php records.php lib/js/records.js lib/css/records.css lib/module/who.php media.php lib/module/home-store.php lib/module/home-blocks.php lib/module/site-default.json lib/js/map-live.js lib/js/map-nav.js lib/css/map-nav.css lib/js/admin-site.js lib/js/home.js lib/js/home-preview.js lib/js/podium.js lib/css/home.css img/site/bg-soft.webp map.php map-add.php map-review.php 404.php admin.php cabinet.php lib/module/map-store.php lib/module/notice.php lib/module/sys-php.php lib/module/inc-menu.php lib/js/map-ui.js lib/js/map-icons.js lib/js/cabinet.js lib/css/map-ui.css lib/css/cabinet.css index.php lib/module/sys-css.php lib/module/sys-js.php lib/js/site.js lib/css/site.css lib/js/login.js lib/css/login.css lib/js/admin.js lib/css/admin.css img/site/bg-main.webp img/site/bg-main-s.webp img/site/hero-main.webp img/site/about-project.webp img/site/about-history.webp img/site/about-team.webp img/site/about-plugins.webp year.php lib/module/year-store.php lib/js/year.js lib/css/year.css lib/js/news.js lib/css/news.css img/year/year-1.webp img/year/year-2.webp img/year/year-3.webp img/year/year-4.webp img/year/year-5.webp img/year/year-6.webp img/year/year-7.webp img/year/year-8.webp img/year/year-9.webp lib/module/ny-store.php lib/js/ny.js lib/css/ny.css img/ny/ny-tree.webp img/ny/ny-light-1.webp img/ny/ny-light-2.webp img/ny/ny-light-3.webp img/ny/ny-totem.webp img/ny/ny-hand.webp"
 
 page() { curl -sk --max-time 15 --resolve totemcraft.net:443:127.0.0.1 -o /tmp/tc-page -w '%{http_code}' "https://totemcraft.net/$1"; }
 smoke() { # живой сайт через свой nginx, без Cloudflare
@@ -17,13 +17,14 @@ smoke() { # живой сайт через свой nginx, без Cloudflare
 	want map 200 '"id":"' "карта с местами"
 	want "map-add?ids=u0000000000" 200 "" "приём заявок"
 	want year 200 "tc-year" "итоги года"
+	want records 200 "tc-top" "рекорды"
 	want live 200 '"online"' "онлайн и чат"
 	want me 200 '{"me":null}' "вход игроков"
 	want admin 302 "" "админ-панель"
 	want "lib/js/admin.js" 200 tcLogin "скрипт админ-панели"
 	want map-review 404 "" "закрытый вход ассистента"
 	# всё, что просят главная и карта, должно открываться: стили, скрипт, картинки
-	local u p; for p in "" map; do page "$p" >/dev/null || true; for u in $(grep -oE '(src|href)="/(lib|img)/[^"]+"' /tmp/tc-page | sed -E 's/^[a-z]+="\///;s/"$//;s/&amp;/\&/g' | sort -u); do want "$u" 200 "" "файл страницы /$p: $u"; done; done
+	local u p; for p in "" map records; do page "$p" >/dev/null || true; for u in $(grep -oE '(src|href)="/(lib|img)/[^"]+"' /tmp/tc-page | sed -E 's/^[a-z]+="\///;s/"$//;s/&amp;/\&/g' | sort -u); do want "$u" 200 "" "файл страницы /$p: $u"; done; done
 	return $bad
 }
 restore() { # $1: папка копии. Файла не было до выкладки: убираем ровно его
@@ -38,7 +39,7 @@ trim() { local n; ls -1 "$BK" | grep -E '^[0-9]{4}-[0-9-]+_[0-9-]+(\.failed|\.un
 case "${1:-}" in
 deploy)
 	SRC=$2; HERE=$(dirname "$(realpath "$0")"); P=$(mktemp -d /tmp/tc-release.XXXXXX); trap 'rm -r "${P:?}"' EXIT
-	cp "$SRC"/map.php "$SRC"/404.php "$SRC"/inc-menu.php "$SRC"/map-ui/* "$SRC"/admin/* "$SRC"/home/*.* "$SRC"/who/*.* "$SRC"/home/img/* "$SRC"/year/*.* "$SRC"/year/img/* "$SRC"/ny/*.* "$SRC"/ny/img/* "$P/"
+	cp "$SRC"/map.php "$SRC"/404.php "$SRC"/inc-menu.php "$SRC"/map-ui/* "$SRC"/admin/* "$SRC"/home/*.* "$SRC"/who/*.* "$SRC"/home/img/* "$SRC"/year/*.* "$SRC"/records/*.* "$SRC"/year/img/* "$SRC"/ny/*.* "$SRC"/ny/img/* "$P/"
 	echo "Тесты..."; bash "$HERE/tests/run.sh" "$P" || { echo TESTS_FAIL; exit 1; }
 	B=$BK/$(date +%Y-%m-%d_%H-%M-%S); mkdir -p "$B/site"; (cd "$W"; for f in $FILES; do [ ! -e "$f" ] || cp -a --parents "$f" "$B/site/"; done)
 	cp -a /usr/local/bin/map-places "$B/"; [ ! -e "$VER" ] || cp -a "$VER" "$B/"; cp -a /var/lib/totemcraft-map "$B/data"; echo "Копия: $B"

@@ -6,7 +6,7 @@
 	--gold: #f2c14e; --hover: #34363a; --reg: Roboto-Regular, Arial, sans-serif; --bold: Roboto-Bold, Arial, sans-serif;
 }
 .worldcontrol, .leaflet-control-layers, .progress, .coordbox { display: none !important; }
-.compass img, img.compass { width: 100px; height: auto; pointer-events: none; }
+.compass img, img.compass { content: url("data:image/svg+xml,<svg width='64' height='44' viewBox='0 0 64 44' xmlns='http://www.w3.org/2000/svg' style='background:%231b1c1e'><path fill='%23f2c14e' d='M43.200 18.400 30 30 26 22z'/><path fill='%2385878c' d='M12.800 33.600 30 30 26 22z'/><text x='52' y='19' text-anchor='middle' fill='%23f3f1ea' font-family='Roboto-Bold,Arial,sans-serif' font-size='14'>С</text></svg>"); width: 64px; height: auto; border-radius: 6px; pointer-events: none; }
 
 /* Кнопки масштаба */
 .leaflet-bar { border: 2px solid #111 !important; border-radius: 6px !important; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,.4) !important; }
@@ -136,7 +136,6 @@
 
 /* Телефон: кнопки и панель снизу, под большим пальцем */
 @media (max-width: 700px) {
-	.compass img, img.compass { width: 74px; }
 	.tc-bar { top: auto; bottom: 26px; left: 10px; }
 	.tc-bar button { width: 50px; height: 50px; }
 	.tc-panel { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 62%; }

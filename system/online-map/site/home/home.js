@@ -44,6 +44,7 @@
 			nums.forEach(function (e, j) { e.textContent = ''; if (rows[j]) { e.appendChild(el('b', '', num(rows[j][1]))); e.appendChild(document.createTextNode(word(rows[j][1], unit))); } });
 			list.textContent = '';
 			rows.forEach(function (r, j) { var li = el('li', j < 3 ? 'm' + (j + 1) : ''); li.appendChild(el('em', '', j + 1)); li.appendChild(face(r[2])); li.appendChild(el('b', '', r[0])); li.appendChild(el('span', '', num(r[1]) + '\u00a0' + word(r[1], unit))); list.appendChild(li); });
+			box.dataset.kind = tabs[i].dataset.kind; box.dispatchEvent(new CustomEvent('tc-kind')); // страница рекордов показывает место вошедшего
 			if (podium) podium.show(rows.slice(0, 3).map(function (r) { return [TC + 'skins/' + r[2], !!r[3]]; }));
 		}
 		tabs.forEach(function (t, i) {
@@ -78,13 +79,30 @@
 		});
 	}
 
+	/* ---------- Как зайти: какой случай открыт сразу, решают стили по устройству ---------- */
+	function join(box) {
+		all('.jn-t button', box).forEach(function (b, i, tabs) {
+			function mark() { var k = box.dataset.now || (window.matchMedia('(hover: none) and (pointer: coarse), (max-width: 700px)').matches ? 'ph' : 'pc'); tabs.forEach(function (x) { x.setAttribute('aria-pressed', x.dataset.j === k); }); }
+			b.addEventListener('click', function () { box.dataset.now = b.dataset.j; mark(); }); if (!i) mark();
+		});
+	}
+	/* ---------- Отсчёт ---------- */
+	function count(box) {
+		var g = box.querySelector('.tt-g'), W = [['день', 'дня', 'дней'], ['час', 'часа', 'часов'], ['минута', 'минуты', 'минут']];
+		(function tick() {
+			if (!box.isConnected) return; var s = Math.max(0, Math.floor(box.dataset.to - Date.now() / 1000)), v = [Math.floor(s / 86400), Math.floor(s % 86400 / 3600), Math.floor(s % 3600 / 60)];
+			if (!s && !box.querySelector('[data-k]')) return box.remove(); g.textContent = '';
+			v.forEach(function (n, i) { var d = el('div'); d.appendChild(el('b', '', n)); d.appendChild(el('span', '', word(n, [''].concat(W[i])))); g.appendChild(d); }); setTimeout(tick, 5000);
+		})();
+	}
+
 	/* ---------- Новости ---------- */
 	function news(box) { var d = box.querySelector('.nw-d'); if (d && window.tcNews) { d = JSON.parse(d.textContent); if (!window.tcNews(box, d, { places: d.places, skin: function (f) { return TC + 'skins/' + f; } })) box.remove(); } }
 
 	/* Предпросмотр (home-preview.js) зовёт это снова после каждой правки */
 	window.tcHome = function () {
 		if (podium) podium.stop(); podium = null; watch.forEach(function (o) { o.disconnect(); }); watch = [];
-		all('.rc').forEach(records); all('.bl').forEach(builds); all('.nw').forEach(news);
+		all('.rc').forEach(records); all('.bl').forEach(builds); all('.nw').forEach(news); all('.jn').forEach(join); all('.tt').forEach(count);
 	};
 	window.tcOnline = function () { if (last) online(last); ask(); };
 	window.tcHome(); window.tcOnline();
