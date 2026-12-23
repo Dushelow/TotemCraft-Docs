@@ -2,7 +2,7 @@
    Вошедший игрок пишет отсюда в общий чат (/me, do: say). Данные: /live. Не загрузилось или сервер молчит: карта работает как раньше, просто без этой кнопки. */
 (function () {
 	'use strict';
-	var SKINS = '/livemap/tc/skins/', FADE = 11000, KEEP = 100, Who = window.tcWho || null, ROOT = window.tcMapRoot || document.body; // новая карта: её окно, прежняя (?old=1): вся страница
+	var SKINS = '/livemap/tc/skins/', FADE = 11000, KEEP = 180, Who = window.tcWho || null, ROOT = window.tcMapRoot || document.body; // новая карта: её окно, прежняя (?old=1): вся страница
 	var open = false, seen = 0, first = true, timer = 0;
 	function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
 	function svg(size, path) { return '<svg viewBox="0 0 24 24" width="' + size + '" height="' + size + '" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true">' + path + '</svg>'; }

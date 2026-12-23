@@ -31,7 +31,7 @@ CONF = {"server": "/home/minecraft/server", "world": "2025", "out": "/var/lib/tc
         "said": "http://127.0.0.1:8124/said"}            # что игроки написали с карты, отдаёт tc_who.py
 MSK = datetime.timezone(datetime.timedelta(hours=3))   # журнал игры ведётся по Москве
 NICK = re.compile(r"\.?\w{2,16}")
-CHAT_KEEP, EVENT_KEEP, CHAT_HOURS = 60, 40, 24   # события не вытесняют разговор: у них свой предел
+CHAT_KEEP, EVENT_KEEP, CHAT_HOURS = 120, 40, 24   # события не вытесняют разговор: у них свой предел
 EVENTS = (1, 2, 3)             # виды строк: 0 игра, 1 событие из журнала, 2 хроника, 3 рыбалка, 4 Discord
 HOLD = 8                       # секунд ждём, не расскажет ли о той же смерти хроника
 TOP = 30                       # с запасом: на сайте 9, скрытых убирает админ-панель, следующие поднимаются
