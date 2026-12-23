@@ -1,5 +1,5 @@
 [Unit]
-Description=TotemCraft: daily copy of player statistics
+Description=TotemCraft: daily copy of player statistics, news and year results
 After=tc-records.service
 StartLimitIntervalSec=2h
 StartLimitBurst=4
@@ -8,6 +8,10 @@ StartLimitBurst=4
 Type=oneshot
 User=mapper
 ExecStart=/usr/bin/python3 /opt/tc-data/tc_days.py save
+# новости и итоги года считаются из снимков. Минус: их сбой не портит снимок, на сайте остаётся прежнее
+ExecStartPost=-/usr/bin/python3 /opt/tc-data/tc_news.py
+ExecStartPost=-/usr/bin/python3 /opt/tc-data/tc_year.py
+TimeoutStartSec=15min
 StateDirectory=tc-site
 StateDirectoryMode=0755
 Nice=19

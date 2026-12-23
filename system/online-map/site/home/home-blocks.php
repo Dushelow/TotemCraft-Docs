@@ -52,9 +52,18 @@ function tc_block_builds(array $b): string {
 	return "<section class='bl' data-b='{$b['id']}'><h2>" . tc_e($b['h']) . "</h2><div class='bl-g'><div class='bl-s'>$pics</div><div class='bl-c' aria-live='polite'><b>" . tc_e($list[0]['name']) . '</b><p>' . tc_e($list[0]['text'] ?? '') . "</p><a class='bl-b' href='/map#" . tc_e($list[0]['id']) . "'>Показать на карте</a>"
 		. (count($list) > 1 ? "<div class='bl-l'>$rows</div>" : '') . '</div></div></section>';
 }
+/* Новости: что показать, решил игровой сервер (data/tc_news.py). Его данных нет: останется место дня с карты. Рисует news.js */
+function tc_block_news(array $b): string {
+	$d = tc_feed('news.json', 600, 14 * 86400); $hide = array_map('strtolower', tc_block(tc_site_live()['doc'], 'records')['hide'] ?? []);
+	$ok = fn($i) => is_array($i) && is_string($i['x'] ?? null) && !in_array(strtolower((string) ($i['n'] ?? '')), $hide, true);
+	$rows = array_values(array_filter(is_array($d['rows'] ?? null) ? $d['rows'] : [], $ok)); $lead = $ok($d['lead'] ?? null) ? $d['lead'] : null;
+	$places = array_values(array_map(fn($p) => ['id' => $p['id'], 'name' => $p['name'], 'text' => $p['text'] ?? ''], array_filter(tc_map_read('places.json'), fn($p) => empty($p['hide']) && !empty($p['text']))));
+	if (!$rows && !$lead && !$places) return '';
+	return "<section class='nw' data-b='{$b['id']}'><script type='application/json' class='nw-d'>" . json_encode(['lead' => $lead, 'rows' => $rows, 'places' => $places], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) . '</script></section>';
+}
 function tc_blocks(array $doc): string {
 	$out = ''; $n = 0;
 	foreach ($doc['blocks'] as $b) if ($b['show']) $out .= match ($b['type']) {
-		'title' => tc_block_title($b), 'text' => tc_block_text($b, $b['img'] !== '' && $n++ % 2 === 1), 'records' => tc_block_records($b), 'builds' => tc_block_builds($b), default => ''};
+		'title' => tc_block_title($b), 'text' => tc_block_text($b, $b['img'] !== '' && $n++ % 2 === 1), 'records' => tc_block_records($b), 'builds' => tc_block_builds($b), 'news' => tc_block_news($b), default => ''};
 	return $out;
 }

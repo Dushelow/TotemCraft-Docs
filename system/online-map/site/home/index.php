@@ -2,6 +2,9 @@
 /* Главная страница. Тексты, картинки и порядок блоков правят в админ-панели, раздел «Сайт». ?preview: черновик, только для вошедшего */
 require_once __DIR__ . '/lib/module/home-store.php';
 require_once __DIR__ . '/lib/module/home-blocks.php';
+require_once __DIR__ . '/lib/module/year-store.php';
+require_once __DIR__ . '/lib/module/ny-store.php';
+$tcBand = tc_year_banner();
 $tcPreview = isset($_GET['preview']) && tc_session() !== '';
 $tcDoc = tc_site_clean(($tcPreview ? tc_site_draft() : tc_site_live())['doc']);
 $tcHero = tc_block($tcDoc, 'hero');
@@ -28,12 +31,18 @@ $tcAsset = fn(string $f) => '/lib/' . $f . '?v=' . (int) @filemtime(__DIR__ . '/
 <?php include 'lib/module/sys-css.php';?>
 <?php include 'lib/module/sys-js.php';?>
 <link rel="stylesheet" href="<?php echo $tcAsset('css/home.css'); ?>">
+<link rel="stylesheet" href="<?php echo $tcAsset('css/news.css'); ?>">
+<?php if ($tcBand !== ''): ?><link rel="stylesheet" href="<?php echo $tcAsset('css/year.css'); ?>">
+<script src="<?php echo $tcAsset('js/year.js'); ?>" defer data-cfasync="false"></script>
+<?php endif; ?><script src="<?php echo $tcAsset('js/news.js'); ?>" defer data-cfasync="false"></script>
 <script src="<?php echo $tcAsset('js/home.js'); ?>" data-podium="<?php echo $tcAsset('js/podium.js'); ?>" defer data-cfasync="false"></script>
+<?php echo tc_tree_tags($tcDoc); ?>
 <?php if ($tcPreview): ?><script src="<?php echo $tcAsset('js/home-preview.js'); ?>" defer data-cfasync="false"></script><?php endif; ?>
 
 </head>
 <body>
 <?php include 'lib/module/sys-php.php';?>
+<?php echo $tcBand; ?>
 <div class="page-con-content landing-con-override">
 	<div class="wavebar-con-container-master">
 		<div class="wavebar-con-wrap">

@@ -3,8 +3,8 @@
 window.tcAdminSite = function (A) {
 	'use strict';
 	var el = A.el, btn = A.btn, D = null, main = null, open = null, past = false, wide = 1280, saving = null, wait = 0, dirty = false, lost = false;
-	var HINT = { hero: 'Заголовок, описание, адрес сервера', online: 'Число приходит с сервера само', title: 'Заголовок по центру', text: 'Текст и картинка', records: 'Данные приходят с сервера сами', builds: 'Берутся из мест на карте' };
-	function name(b) { return { hero: 'Первый экран', online: 'Сколько играют' }[b.type] || b.h || 'Без заголовка'; }
+	var HINT = { hero: 'Заголовок, описание, адрес сервера', online: 'Число приходит с сервера само', title: 'Заголовок по центру', text: 'Текст и картинка', records: 'Данные приходят с сервера сами', builds: 'Берутся из мест на карте', news: 'Собираются сами каждое утро' };
+	function name(b) { return { hero: 'Первый экран', online: 'Сколько играют', news: 'Новости сервера' }[b.type] || b.h || 'Без заголовка'; }
 	function fixed(b) { return b.type === 'hero' || b.type === 'online'; }
 	function when(t) { return new Date(t * 1000).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }); }
 
@@ -81,6 +81,7 @@ window.tcAdminSite = function (A) {
 			return el('div', { className: 'sb' + (b.show ? '' : ' off') }, [el('button', { type: 'button', className: 'go', on: { click: function () { open = b.id; draw(); look(b.id); } } }, [el('b', {}, name(b)), el('small', {}, HINT[b.type])]),
 				b.type === 'hero' ? null : toggle(b.show, 'Показывать «' + name(b) + '»', function (v) { b.show = v; touch(b.id); draw(); })]);
 		}, function () { touch(); draw(); }));
+		main.appendChild(el('div', { className: 'rows gap' }, [check('Новогодняя ёлка в углу', D.doc.tree !== false, function (v) { if (v) delete D.doc.tree; else D.doc.tree = false; touch(); draw(); }, 'Появляется сама с 1 декабря по 8 января')]));
 		main.appendChild(el('div', { className: 'acts gap' }, [btn('Добавить текст с картинкой', function () { add('text'); }, 'small'), btn('Добавить заголовок', function () { add('title'); }, 'small')]));
 	}
 	function add(type) {
@@ -99,6 +100,7 @@ window.tcAdminSite = function (A) {
 		var put = function (x) { main.appendChild(x); };
 		if (b.type === 'hero') { put(field(b, 'h', 'Заголовок', 'textarea', { rows: 2, maxLength: 80 })); put(field(b, 't', 'Описание', 'textarea', { rows: 7, maxLength: 1200 })); put(field(b, 'ip', 'Адрес сервера на кнопке', 'input', { maxLength: 60, spellcheck: false })); }
 		if (b.type === 'online') { put(check('Показывать на сайте', b.show, function (v) { b.show = v; touch(b.id); draw(); })); put(el('p', { className: 'dim' }, 'Строка «Сейчас играют 12 из 50» под кнопкой с адресом. Обновляется раз в полминуты. Если сервер не отвечает, строка пропадает, а не показывает старое число.')); }
+		if (b.type === 'news') { put(check('Показывать на сайте', b.show, function (v) { b.show = v; touch(b.id); draw(); })); put(el('p', { className: 'dim' }, 'Новички, редкие достижения, места в рекордах, круглые числа. Если новичков не было или никто не играл, блок сам покажет другое, например одно из мест на карте. Кого не показывать, задаётся в блоке «Рекорды».')); }
 		if (b.type === 'title') { put(field(b, 'h', 'Заголовок', 'input', { maxLength: 90 })); put(field(b, 't', 'Подпись', 'input', { maxLength: 200 })); }
 		if (b.type === 'text') {
 			put(field(b, 'h', 'Заголовок', 'input', { maxLength: 90 })); put(field(b, 't', 'Текст', 'textarea', { className: 'big', maxLength: 6000 }));

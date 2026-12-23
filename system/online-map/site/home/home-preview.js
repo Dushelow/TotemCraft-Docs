@@ -11,6 +11,7 @@
 		fetch(location.href, { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (t) {
 			var d = new DOMParser().parseFromString(t, 'text/html');
 			['#tc-blocks', '.landing-tx1-heading', '.landing-tx2-heading'].forEach(function (s) { var a = document.querySelector(s), b = d.querySelector(s); if (a && b && a.innerHTML !== b.innerHTML) { a.innerHTML = b.innerHTML; if (s === '#tc-blocks') window.tcHome(); } });
+			var tree = 'script[data-img="/img/ny/"]'; if (!document.querySelector(tree) !== !d.querySelector(tree)) return location.reload(); // ёлку включили или выключили
 			window.tcOnline(); show(to);
 		}).catch(function () {}).then(function () { var again = going === 'again'; going = null; if (again) load(); });
 	}

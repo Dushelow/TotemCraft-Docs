@@ -99,6 +99,26 @@ ok "картинка открывается" 200 '' "$B/media?f=$IMG"; ok "и м
 cab "фото места" 200 "$IMG" '{"do":"save","id":"spawn","place":{"name":"Спавн","kind":"start",'$P',"img":"'$IMG'"}}'; cab "чужой адрес фото" 400 error '{"do":"save","id":"spawn","place":{"name":"Спавн",'$P',"img":"https://evil.example/x.webp"}}'
 cab "правка без фото его не теряет" 200 "$IMG" '{"do":"save","id":"spawn","place":{"name":"Спавн","kind":"start",'$P'}}'
 yes "фото из консоли" 'php "$T/src/map-places" photo spawn < "$T/p.png" >/dev/null'
+# новости: данные есть, скрытый ник не показан, данных нет - остаётся место дня
+echo '{"at":'$NOW',"day":"2026-12-22","lead":{"k":"new","h":"Новичок дня","n":"Bad_1","x":"скрытая новость"},"rows":[{"k":"rare","n":"Ann","h":"Редкое","x":"получает «Дело» <b>"}]}' > "$W/feed/news.json"; rm -f "$TC_MAP_DIR"/cache/news*
+cab "описание места" 200 '"text"' '{"do":"save","id":"spawn","place":{"name":"Спавн","text":"Начало пути","kind":"start",'$P'}}'
+ok "новости на главной" 200 "class='nw'" "$B/"; yes "новость есть, чужой код обезврежен" 'grep -q "получает «Дело»" "$T/r" && ! grep -q "Дело» <b>" "$T/r"'; yes "скрытый ник не в новостях" '! grep -q "скрытая новость" "$T/r"'; yes "место дня передано" 'grep -q "Начало пути" "$T/r"'
+echo 'мусор' > "$W/feed/news.json"; rm -f "$TC_MAP_DIR"/cache/news*; ok "вместо новостей мусор" 200 "class='nw'" "$B/"
+# итоги года: до праздника, в праздник, после, следующий год
+YR() { kill "$PID" 2>/dev/null; pkill -P "$PID" 2>/dev/null; wait "$PID" 2>/dev/null; TC_NOW=$(date -d "$1" +%s) php -S 127.0.0.1:$PORT -t "$W" "$T/router.php" >> "$T/log" 2>&1 & PID=$!; for i in $(seq 50); do curl -s -o /dev/null "$B/live" && break; sleep 0.1; done; rm -f "$TC_MAP_DIR"/cache/year*; }
+YR '2026-12-01 12:00 +0300'; ok "за месяц полосы нет" 200 '' "$B/"; yes "нет полосы" '! grep -q "class=.yb." "$T/r"'; yes "ёлка с 1 декабря" 'grep -q "js/ny.js" "$T/r"'
+YR '2026-12-23 12:00 +0300'; ok "до праздника полоса" 200 '28 декабря серверу год<' "$B/"; ok "страница до итогов" 200 '"soon":1798426800' "$B/year"; ok "игрока до итогов нет" 503 error "$B/year?json&nick=Ann"
+YR '2026-12-28 07:00 +0300'; ok "год не посчитался" 200 '' "$B/"; yes "не обещаем того, чего нет" '! grep -q "class=.yb." "$T/r"'
+Y='"titles":[["Соня","Ночей в кровати",""]],"total":{"hours":9},"people":{"Ann":{"m":600,"s":["a.png",false]},"Bad_1":{"m":900,"s":["b.png",true]},"Anna_K":{"m":60,"s":["c.png",false]},"123":{"m":5,"s":["c.png",false]}}'
+echo '{"at":'$NOW',"years":[2026]}' > "$W/feed/years.json"; echo '{"at":'$NOW',"year":2026,"to":"2026-12-28",'$Y'}' > "$W/feed/year-2026.json"; rm -f "$TC_MAP_DIR"/cache/year*
+ok "праздник" 200 '<b>Серверу год</b>' "$B/"; ok "страница итогов" 200 '"year":2026' "$B/year"; yes "список игроков наружу не отдаём" '! grep -q "Anna_K" "$T/r"'
+ok "игрок по нику" 200 '"nick":"Ann"' "$B/year?json&nick=aNN"; ok "ник из цифр" 200 '"nick":"123"' "$B/year?json&nick=123"; ok "похожие" 200 '"near":["Ann","Anna_K"]' "$B/year?json&nick=Anna"; ok "скрытого нет" 200 '"near":[]' "$B/year?json&nick=Bad_1"; ok "мусор вместо ника" 200 '"near":[]' "$B/year?json&nick=%3Cscript%3E"; ok "список вместо ника" 200 '"near":[]' "$B/year?json&nick[]=a"
+ok "ссылка на игрока" 200 'Ann: год на TotemCraft' "$B/year?nick=ann"; ok "чужой код в нике" 200 'tc-year' "$B/year?nick=%3Cscript%3Ey"; yes "обезврежен" '! grep -qF "<script>y" "$T/r"'
+YR '2027-01-20 12:00 +0300'; ok "праздник прошёл" 200 '' "$B/"; yes "полоса ушла" '! grep -q "class=.yb." "$T/r"'; yes "ёлки после каникул нет" '! grep -q "ny.js" "$T/r"';
+yes "ёлку выключили: запомнили и записали в историю" 'php -r '"'"'putenv("TC_NOW=1798700000"); require "$argv[1]/lib/module/ny-store.php"; $d = tc_site_default(); $on = tc_site_clean($d); $off = tc_site_clean(["tree" => false] + $d); exit(!isset($on["tree"]) && $off["tree"] === false && tc_tree_tags($on) !== "" && tc_tree_tags($off) === "" && str_contains(tc_site_diff($on, $off), "прятана новогодняя ёлка") ? 0 : 1);'"'"' "$W"'; ok "итоги остались" 200 '"year":2026' "$B/year"
+YR '2027-12-20 12:00 +0300'; ok "через год то же самое" 200 '28 декабря серверу 2 года<' "$B/"
+echo '{"at":'$NOW',"years":[2026,2027]}' > "$W/feed/years.json"; echo '{"at":'$NOW',"year":2027,"to":"2027-12-28",'$Y'}' > "$W/feed/year-2027.json"
+YR '2027-12-29 12:00 +0300'; ok "второй год" 200 '<b>Серверу 2 года</b>' "$B/"; ok "показан последний" 200 '"year":2027' "$B/year"; ok "первый никуда не делся" 200 '"year":2026' "$B/year?y=2026"; ok "неизвестный год" 200 '"year":2027' "$B/year?y=1999"
 # игровой сервер замолчал
 echo '{"at":'$((NOW - 600))',"online":2,"max":50,"players":[],"chat":[]}' > "$W/feed/live.json"; sleep 4; ok "старое число не висит" 200 '"online":null' "$B/live"
 rm -rf "$W/feed" "$TC_MAP_DIR/cache"; ok "без данных главная работает" 200 'Новая идея' "$B/"; yes "и без блока рекордов" '! grep -q "class=.rc." "$T/r"'; ok "онлайн без данных" 200 '"online":null' "$B/live"
