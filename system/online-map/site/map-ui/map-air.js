@@ -49,7 +49,7 @@
   });
   var spot = document.createElement('canvas'); spot.width = spot.height = 128; (function (x) { var g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(255,206,130,1)'); g.addColorStop(.35, 'rgba(255,180,95,.5)'); g.addColorStop(1, 'rgba(255,150,60,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); })(spot.getContext('2d'));
 
-  var shape = [], clipped = '', place = '', painted = 0, odd = 0, hour = 13, wind = 0, raf = 0, last = 0;
+  var shape = [], clipped = '', place = '', drawn = '', painted = 0, odd = 0, hour = 13, wind = 0, raf = 0, last = 0;
   function fit(c, w, h, d) { w = Math.ceil(w * d); h = Math.ceil(h * d); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } var x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, w, h); x.setTransform(d, 0, 0, d, 0, 0); return x; }
   /* Узор одним куском, без стыков: размер в единицах мира, поэтому при приближении он растёт вместе с землёй */
   function pattern(x, img, ox, oy, k, w, h, W, power, dx, dy, op) {
@@ -74,23 +74,22 @@
     starLayer(x, farStars, mx + t * 2, my + t * .6, st * .75, w, h); starLayer(x, nearStars, mx * 2.2 + t * 5, my * 2.2 + t * 1.5, st, w, h);
   }
   function sun(x, cx, cy, rx, ry) {
-    /* 6:00 солнце встаёт слева, 12:00 над миром, 18:00 садится справа. Луна напротив */
+    /* Стороны света как на карте: восток справа внизу, запад слева вверху. 6:00 солнце встаёт на востоке, 12:00 над миром, 18:00 садится на западе. Луна напротив */
     [[6, 'rgba(255,196,96,', '#ffd76a', '#fff2b8'], [18, 'rgba(170,196,255,', '#c9d4ea', '#eef3ff']].forEach(function (o) {
-      var v = ((hour - o[0] + 24) % 24) / 12 * Math.PI; var up = ramp(Math.sin(v), -.34, .3); up = up * up * (3 - 2 * up); if (up < .004) return; x.globalAlpha = up; var X = cx - Math.cos(v) * rx * 1.02, Y = cy - Math.sin(v) * ry * 1.14, q = Math.max(9, Math.min(17, rx / 34)), G = q * 6, e = x.createRadialGradient(X, Y, 0, X, Y, G); e.addColorStop(0, o[1] + '.5)'); e.addColorStop(.4, o[1] + '.14)'); e.addColorStop(1, o[1] + '0)');
+      var v = ((hour - o[0] + 24) % 24) / 12 * Math.PI; var up = ramp(Math.sin(v), -.34, .3); up = up * up * (3 - 2 * up); if (up < .004) return; x.globalAlpha = up; var X = cx + Math.cos(v) * rx * 1.22, Y = cy + Math.cos(v) * ry * 1.22 - Math.sin(v) * ry * (1.32 + .5 * Math.cos(v)), q = Math.max(9, Math.min(17, rx / 34)), G = q * 6, e = x.createRadialGradient(X, Y, 0, X, Y, G); e.addColorStop(0, o[1] + '.5)'); e.addColorStop(.4, o[1] + '.14)'); e.addColorStop(1, o[1] + '0)');
       x.fillStyle = e; x.fillRect(X - G, Y - G, G * 2, G * 2); x.fillStyle = o[2]; x.fillRect(X - q, Y - q, q * 2, q * 2); x.fillStyle = o[3]; x.fillRect(X - q * .6, Y - q * .6, q * 1.2, q * 1.2); x.globalAlpha = 1;
     });
   }
 
   /* Край мира. Единицы те же, что у движка карты. Размеры мира: край отступает на INSET блоков, дно FLOOR, уровень моря SEA_Y. Из них: LOW (низ стены), SEA (вода у края), SIDE (насколько срезаны боковые углы) */
-  var INSET = 64, FLOOR = -64, SEA_Y = 62, LOW = 12 * (64 - FLOOR - INSET) - 20, SEA = 12 * (64 - SEA_Y - INSET), SIDE = 24 * (INSET + 8), B = 128, NB = Math.floor(2 * RX / B), wetE = new Uint8Array(NB), wetR = new Float32Array(NB).fill(1e9), tone = new Uint8Array(NB * 3), wall = [[48, 48, 50], [42, 42, 44]], wallR = [1e9, 1e9];
+  var INSET = 64, FLOOR = -64, SEA_Y = 62, LOW = 12 * (64 - FLOOR - INSET) - 20, SEA = 12 * (64 - SEA_Y - INSET), SIDE = 24 * (INSET + 8), B = 128, NB = Math.floor(2 * RX / B), wetE = new Uint8Array(NB), wetR = new Float32Array(NB).fill(1e9), tone = new Uint8Array(NB * 3);
   /* По картинке карты узнаём, где у ближнего края вода, и какого она цвета. Чем ближе вид, тем точнее, и найденное запоминается */
   function learn(a, W, H, sc, X0, Y0) {
-    var res = 1 / sc, any = false, low = [[0, 0, 0, 0], [0, 0, 0, 0]]; function at(X, Y) { var i = Math.floor((X - X0) * sc), j = Math.floor((Y - Y0) * sc); return i < 0 || j < 0 || i >= W || j >= H || !a[(j * W + i) * 4 + 3] ? -1 : (j * W + i) * 4; }
+    var res = 1 / sc, any = false; function at(X, Y) { var i = Math.floor((X - X0) * sc), j = Math.floor((Y - Y0) * sc); return i < 0 || j < 0 || i >= W || j >= H || !a[(j * W + i) * 4 + 3] ? -1 : (j * W + i) * 4; }
     for (var b = 0; b < NB; b++) {
       var X = CX - RX + (b + .5) * B, far = Math.abs(X - CX); if (far > RX - SIDE) continue;
       if (res < wetR[b] * .7) { var q = at(X, CY + RY - far / 2 + SEA - Math.max(60, res)); if (q >= 0) { wetE[b] = isWater(a, q) ? 1 : 0; tone[b * 3] = a[q]; tone[b * 3 + 1] = a[q + 1]; tone[b * 3 + 2] = a[q + 2]; wetR[b] = res; any = true; } }
-      var e = at(X, CY + RY - far / 2 + LOW - Math.max(30, res * 1.2)), z = low[X < CX ? 0 : 1]; if (e >= 0) { z[3]++; for (var n = 0; n < 3; n++) z[n] += a[e + n]; }
-    } low.forEach(function (z, i) { if (z[3] > 12 && res < wallR[i] * .7) { wall[i] = [z[0] / z[3], z[1] / z[3], z[2] / z[3]]; wallR[i] = res; } }); if (any) { was = runs; runs = null; swap = performance.now(); }
+    } if (any) { was = runs; runs = null; swap = performance.now(); }
   }
   function isWater(a, i) { return a[i + 2] > a[i] + 22 && a[i + 2] > a[i + 1] + 8 && a[i] < 105; }
   var runs = null, was = null, swap = 0; function streams() { if (runs) return runs; runs = [[], []]; [-1, 1].forEach(function (side, n) { var from = -1, sum; for (var u = 0; u <= RX - SIDE; u += B) { var b = Math.floor((RX + side * (u + B / 2)) / B), on = u + B <= RX - SIDE && wetE[b]; if (on && from < 0) { from = u; sum = [0, 0, 0]; } if (on) for (var c = 0; c < 3; c++) sum[c] += tone[b * 3 + c]; if (!on && from >= 0) { var m = (u - from) / B; runs[n].push([from, u, sum.map(function (v) { return v / m; })]); from = -1; } } }); return runs; }
@@ -121,8 +120,51 @@
 
   /* Водопады: где у ближнего края вода, она льётся с мира вниз и растворяется в космосе */
   var T = document.createElement('canvas');
-/* Толща под миром: начинается ровно тем цветом, которым кончается стена на картинках (он снят с них), и медленно темнеет */
-  function stone(side, v) { var a = wall[side < 0 ? 0 : 1], q = [a, [a[0] * .8, a[1] * .77, a[2] * .82], [24, 22, 31]], i = v < .4 ? 0 : 1, u = v < .4 ? v / .4 : (v - .4) / .6; return q[i].map(function (c, n) { return mix(c, q[i + 1][n], u); }); }
+  /* Толща под миром продолжает стену с картинок: бедрок рваной полосой сходит на нет, дальше тот же сланец. Оба блока сняты с самого крупного масштаба, отдельно для левой и правой грани.
+     На стене (tc_edge.py) ряды блоков идут вниз от ROW, считая от нижнего угла мира на высоте 64: последний ряд всегда бедрок, на девять выше всегда сланец */
+  var ROW = 762, FADE = 9, BED = [null, null], slate = [null, null], tone0 = [[50, 50, 50], [44, 44, 44]], grown = 0;
+  [0, 1].forEach(function (n) {
+    var C = window.TC_MAP, bottom = CY + RY + ROW - 6, tx = CX / 384 - 1 + n, ty = Math.floor((bottom - 60) / 384), u = '', i = new Image(); if (!C || !C.tiles) return;
+    for (var z = 10; z >= 0; z--) u += '/' + ((tx >> z & 1) + 2 * (ty >> z & 1));
+    i.onload = function () {
+      var c = document.createElement('canvas'), x; c.width = c.height = 384; x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(i, 0, 0); var a = x.getImageData(0, 0, 384, 384).data;
+      function block(up) { /* среднее по нескольким одинаковым блокам ряда: так уходит шум сжатия */
+        var P = [], m = [0, 0, 0]; for (var j = 0; j < 12; j++) for (var e = 0; e < 12; e++) {
+          var sum = [0, 0, 0], k = 0; for (var b = 1; b < 12; b++) { var sx = n ? e : 11 - e, X = n ? 12 * b + sx : 372 - 12 * b + sx, Y = bottom - 12 * up - 6 * b + (n ? 6 - (sx >> 1) : sx >> 1) + j - ty * 384; if (Y < 0 || Y > 383) continue; k++; for (var v = 0; v < 3; v++) sum[v] += a[(Y * 384 + X) * 4 + v]; }
+          if (!k) return null; P.push(sum.map(function (v, q) { m[q] += v / k / 144; return v / k; }));
+        } return { p: P, m: m };
+      }
+      function paintTo(im, W, bx, by, p) { for (var j = 0; j < 12; j++) for (var e = 0; e < 12; e++) { var o = ((by * 12 + j) * W + bx * 12 + e) * 4; for (var v = 0; v < 4; v++) im.data[o + v] = p[j * 12 + e][v]; } }
+      var bed = block(0), sl = block(FADE); if (!bed || !sl) return; var t = document.createElement('canvas'), q = t.getContext('2d'), im, s = 5 + n;
+      /* сланец: только отличие точек от среднего, чтобы под ним были видны крупные пятна породы */
+      t.width = t.height = 12; im = q.createImageData(12, 12); paintTo(im, 12, 0, 0, sl.p.map(function (p) { var d = p[0] + p[1] + p[2] - sl.m[0] - sl.m[1] - sl.m[2], w = d > 0 ? 255 : 0; return [w, w, w, Math.min(255, Math.abs(d) / (d > 0 ? 765 - sl.m[0] * 3 : sl.m[0] * 3) * 255)]; })); q.putImageData(im, 0, 0); slate[n] = t;
+      t = document.createElement('canvas'); q = t.getContext('2d'); t.width = 48 * 12; t.height = FADE * 12; im = q.createImageData(t.width, t.height);
+      for (var by = 0; by < FADE; by++) for (var bx = 0; bx < 48; bx++) { s = (s * 16807) % 2147483647; if (s / 2147483647 > (by - 1) / (FADE - 1)) paintTo(im, t.width, bx, by, bed.p.map(function (p) { return p.concat(255); })); }
+      q.putImageData(im, 0, 0); BED[n] = t; tone0[n] = sl.m.map(Math.round); grown++;
+    }; i.src = C.tiles + u + C.ext;
+  });
+  /* Рисунок породы для вида издалека, когда отдельные блоки уже не видны: крупные пиксели, темнее и светлее поровну */
+  var rock = (function () {
+    var N = 128, c = document.createElement('canvas'), x, s = 71, g = []; c.width = c.height = N; x = c.getContext('2d'); var im = x.createImageData(N, N); function r() { s = (s * 16807) % 2147483647; return s / 2147483647; }
+    [32, 16, 8].forEach(function (n) { var a = []; for (var i = 0; i < n * n; i++) a.push(r()); g.push([n, a]); });
+    for (var j = 0; j < N; j++) for (var i = 0; i < N; i++) {
+      var v = 0; g.forEach(function (o, l) { var n = o[0], u = i / N * n, w = j / N * n, X = u | 0, Y = w | 0, fx = u - X, fy = w - Y, X1 = (X + 1) % n, Y1 = (Y + 1) % n, A = o[1]; v += [.4, .35, .25][l] * ((A[Y * n + X] * (1 - fx) + A[Y * n + X1] * fx) * (1 - fy) + (A[Y1 * n + X] * (1 - fx) + A[Y1 * n + X1] * fx) * fy); });
+      v = Math.round(((v - .5) * 2.6 + (r() - .5) * .5) * 4) / 4; v = Math.max(-1, Math.min(1, v)); var p = (j * N + i) * 4; im.data[p] = im.data[p + 1] = im.data[p + 2] = v > 0 ? 255 : 0; im.data[p + 3] = Math.abs(v) * (v > 0 ? 60 : 150);
+    } x.putImageData(im, 0, 0); return c;
+  })();
+  /* Одна грань толщи. Начало координат в нижнем углу мира, ось x вдоль края, y вниз */
+  function face(x, n, k, a, b, dep) {
+    var y0 = (LOW - 40) * k, H = dep + 60 * k; if (b <= a) return; x.fillStyle = 'rgb(' + tone0[n] + ')'; x.fillRect(a, y0, b - a, H);
+    function lay(img, sx, sy, dy, power) { if (power < .01) return; var p = x.createPattern(img, 'repeat'); p.setTransform(new DOMMatrix([sx, 0, 0, sy, 0, dy])); x.globalAlpha = power; x.fillStyle = p; x.fillRect(a, y0, b - a, H); x.globalAlpha = 1; }
+    var near = ramp(k, .1, .3), T3 = tone0[n].join();
+    x.imageSmoothingEnabled = false; octaves(300, k, function (W, f) { lay(rock, W * k / 128, W * k / 170, ROW * k, f * mix(.8, .35, near)); }); x.imageSmoothingEnabled = true;
+    octaves(1500, k, function (W, f) { lay(rock, W * k / 128, W * k / 300, ROW * k, f * mix(.55, .4, near)); });
+    /* у самой стены порода ровная, как на ней: пятна проступают глубже */
+    var top = x.createLinearGradient(0, LOW * k, 0, (LOW + 1500) * k); top.addColorStop(0, 'rgba(' + T3 + ',1)'); top.addColorStop(1, 'rgba(' + T3 + ',0)'); x.fillStyle = top; x.fillRect(a, y0, b - a, (LOW + 1500) * k - y0);
+    if (slate[n]) lay(slate[n], k, k, ROW * k, near);
+    if (BED[n]) { var p = x.createPattern(BED[n], 'repeat-x'); p.setTransform(new DOMMatrix([k, 0, 0, k, 0, (ROW - 12) * k])); x.fillStyle = p; x.fillRect(a, y0, b - a, H); }
+    var g = x.createLinearGradient(0, LOW * k, 0, LOW * k + dep); g.addColorStop(0, 'rgba(12,11,20,0)'); g.addColorStop(.45, 'rgba(12,11,20,.38)'); g.addColorStop(1, 'rgba(12,11,20,.82)'); x.fillStyle = g; x.fillRect(a, y0, b - a, H);
+  }
   function falls(w, h, cx, cy, ry, k, now, light) {
     var D = Math.min(1, window.devicePixelRatio || 1) * .6, x = fit(fall, w, h, D), t = calm.matches ? 0 : now / 1000, L = RY * .62 * k, S = streams(), X, turn = was ? Math.min(1, (now - swap) / 900) : 1; if (turn === 1) was = null;
     function same(q, l) { return l.some(function (z) { return Math.abs(z[0] - q[0]) < 1 && Math.abs(z[1] - q[1]) < 1; }); }
@@ -160,7 +202,7 @@
     /* Обрезка простая и всегда одна: бока и низ каменной стены. Дальний край вырезан в самих картинках (put в map-nav.js) */
     var half = RX - SIDE, side = cy + ry - half * k / 2 + LOW * k; var roof = cy - ry - 3000 * k - 50; shape = [[cx - half * k, roof], [cx + half * k, roof], [cx + half * k, side], [cx, cy + ry + LOW * k], [cx - half * k, side]];
     var clip = 'polygon(' + shape.map(function (p) { return (p[0] - PAD - V.lx).toFixed(0) + 'px ' + (p[1] - PAD - V.ly).toFixed(0) + 'px'; }).join(',') + ')'; if (clip !== clipped) { clipped = clip; layers.forEach(function (l) { l.style.clipPath = clip; }); }
-    function outline(x) { x.beginPath(); shape.forEach(function (p, i) { if (i) x.lineTo(p[0], p[1]); else x.moveTo(p[0], p[1]); }); x.closePath(); }
+    function outline(x) { x.beginPath(); (corner ? shape.slice(0, 2).concat(low[1].slice().reverse(), low[0]) : shape).forEach(function (p, i) { if (i) x.lineTo(p[0], p[1]); else x.moveTo(p[0], p[1]); }); x.closePath(); }
     var corner = [[0, 0], [w, 0], [0, h], [w, h]].some(function (p) { return Math.abs(p[0] - cx) / rx + Math.abs(p[1] - cy) / ry > .985; });
 
     var now = performance.now(), key = [ox, oy, k, w, h].join(), moved = key !== place; if (moved) { place = key; clearTimeout(settle); settle = setTimeout(findWater, 450); }
@@ -170,14 +212,13 @@
       x = fit(back, sw, sh, 1); space(x, sw, sh, cx - PAD, cy - PAD, rx, ry, now);
       /* Падающая звезда изредка */
       if (!calm.matches) { if (!star && now > nextStar) { star = { t: now, x: Math.random() * sw, y: Math.random() * sh * .5 }; nextStar = now + 14000 + Math.random() * 20000; } if (star) { var u = (now - star.t) / 900; if (u > 1) star = null; else { var sx = star.x + u * 260, sy = star.y + u * 110, gr = x.createLinearGradient(sx, sy, sx - 90, sy - 38); gr.addColorStop(0, 'rgba(255,255,255,' + .8 * Math.sin(u * 3.14) + ')'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.strokeStyle = gr; x.lineWidth = 1.5; x.beginPath(); x.moveTo(sx, sy); x.lineTo(sx - 90, sy - 38); x.stroke(); } } }
-      x = fit(slab, w, h, 1); sun(x, cx, cy, rx, ry);
-      /* Толща мира: продолжает каменную стену с картинок без шва. Свет слева, правая грань темнее */
-      var L = S.l.map(function (v) { return v / 255; }), dep = ry * .2;
-      [[-1], [1]].forEach(function (z) {
-        x.save(); x.setTransform(z[0], -.5, 0, 1, cx, cy + ry + (LOW - 40) * k); var N = 26, len = (RX - SIDE) * k; x.beginPath(); x.moveTo(0, 0);
-        for (var i = 0; i < N; i++) { var e = dep * (.62 + .38 * Math.abs(Math.sin(i * 2.3 + z[0]) * Math.cos(i * .9))) * Math.min(1, (1 - i / N) * 6 + .02); x.lineTo(len * i / N, e); x.lineTo(len * (i + 1) / N, e); } x.lineTo(len, 0); x.closePath();
-        var g = x.createLinearGradient(0, 0, 0, dep); [0, .4, 1].forEach(function (v) { g.addColorStop(v, 'rgb(' + stone(z[0], v).map(function (c, n) { return Math.round(c * L[n]); }) + ')'); }); x.fillStyle = g; x.fill(); x.restore();
-      });
+    }
+    /* Толща мира. Перерисовывается, только когда сдвинулась карта или солнце */
+    var dep = ry * .2, len = half * k, N = 26, low = [[], []], skin = key + Math.round(hour * 60) + '_' + grown;
+    [-1, 1].forEach(function (z, n) { for (var i = 0; i < N; i++) { var e = LOW * k + dep * (.62 + .38 * Math.abs(Math.sin(i * 2.3 + z) * Math.cos(i * .9))) * Math.min(1, (1 - i / N) * 6 + .02); [i, i + 1].forEach(function (q) { low[n].push([cx + z * len * q / N, cy + ry - len * q / N / 2 + e]); }); } });
+    if (corner && skin !== drawn) {
+      drawn = skin; x = fit(slab, w, h, 1); sun(x, cx, cy, rx, ry);
+      low.forEach(function (P, n) { var z = n ? 1 : -1, y = cy + ry + (LOW - 40) * k; x.save(); x.beginPath(); x.moveTo(cx, y); P.forEach(function (p) { x.lineTo(p[0], p[1]); }); x.lineTo(cx + z * len, y - len / 2); x.closePath(); x.clip(); x.transform(z, -.5, 0, 1, cx, cy + ry); face(x, n, k, Math.max(0, n ? -cx : cx - w), Math.min(len, n ? w - cx : cx), dep); x.restore(); });
     }
     fall.style.display = corner ? '' : 'none'; if (corner) falls(w, h, cx, cy, ry, k, now, S.l);
     /* Блики на воде */
