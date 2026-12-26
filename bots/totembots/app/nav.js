@@ -610,7 +610,10 @@ function install(mv, bot) {
     // отвечал «пути нет», и бот терял хозяина на 3 с (стенд 22.12)
     if (fy0 === null && !trapCheck) {
       const e = mv.bot.entity, q = e && e.position;
-      if (q && e.onGround === false && Math.floor(q.x) === node.x && Math.floor(q.z) === node.z && Math.abs(q.y - node.y) < 1.5 && !hatchMoves.length) {
+      // на лестнице и лиане тело тоже «не на земле», но не падает: оставался один ход вниз, и пересчёт пути посреди лестницы
+      // поворачивал бота обратно - из ямы лез по кругу, за хозяином отставал на 40-70 бл. (стенд 23-26.12)
+      const holds = [0, -1].some((dy) => CLIMBABLE.test((blk(node.x, node.y + dy, node.z) || {}).name || ''));
+      if (q && !holds && e.onGround === false && Math.floor(q.x) === node.x && Math.floor(q.z) === node.z && Math.abs(q.y - node.y) < 1.5 && !hatchMoves.length) {
         const f = support(cx, cz, node.y, node.y - 40);
         if (f !== null) { const m = new Move(node.x, Math.floor(f + EPS), node.z, node.remainingBlocks, 1, [], []); m.feet = f; m.cell = [node.x, node.z]; if (m.y < node.y) return [m]; }
       }

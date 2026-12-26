@@ -62,7 +62,8 @@ function install(bot, tb) {
     return new Promise((res) => { st.waiters.push({ res, until: Date.now() + ms }); setTimeout(res, ms + 60); });   // физика встала - не ждать вечно
   };
 
-  bot.prependListener('path_update', (r) => joinPath(bot, st, r));
+  bot.prependListener('path_update', (r) => { joinPath(bot, st, r); keepCourse(bot, st, r); });
+  bot.on('path_reset', (why) => { if (!/^(goal_moved|chunk_loaded)$/.test(why)) st.path = null; });   // застрял, блок сменился - прежняя дорога не годится
 
   // новый путь на ходу: модуль пути строит его от клетки под ногами, а тело уже за её серединой - первая точка оказывалась
   // сбоку или позади, бот доворачивал к ней и терял ход (рывки «за мной»: вперёд и бег нажаты, упора нет, а за 0,3 с
@@ -278,6 +279,19 @@ function joinPath(bot, st, r) {
   J.push(now); r.path.length = 0; r.status = 'partial';
   bot.pathfinder.setMovements(bot.pathfinder.movements);   // сброс поиска, цель та же: следующий такт считает от клетки под ногами
   return true;
+}
+/**
+ * Пока поиск не закончен, не бросать дорогу, по которой уже идёт. Модуль пути отдаёт «лучшее на сейчас» каждые 40 мс, и лучшее
+ * прыгает между двумя выходами: бот долез до верха лестницы, спрыгнул в яму и пошёл к другой (стенд 26.12), ходил туда-сюда
+ * по дому три минуты (игра 24.12). Сменить - если новая начинается с прежней или ближе к цели не меньше чем на половину своей
+ * длины. Прошёл прежнюю до конца или поиск закончен - берёт новую.
+ */
+function keepCourse(bot, st, r) {
+  const C = st.path, g = bot.pathfinder && bot.pathfinder.goal; if (!r || r.status !== 'partial' || !C || !C.length || C === r.path || !g || !g.heuristic) return false;
+  const last = C[C.length - 1], same = (n) => Math.floor(n.x) === Math.floor(last.x) && Math.floor(n.z) === Math.floor(last.z) && Math.abs(n.y - last.y) < 1;
+  if (r.path.some(same)) return false;
+  if (r.path.length && g.heuristic(last) - g.heuristic(r.path[r.path.length - 1]) > r.path.length * 0.5) return false;
+  const keep = C.slice(); r.path.length = 0; r.path.push(...keep); return true;
 }
 /** Стена между телом и точкой: на прямой есть клетка, занятая и у ног, и у головы (дверь и калитка - не стена). */
 function walledOff(bot, p, n) {
@@ -556,4 +570,4 @@ class GoalFollowCalm extends goals.GoalFollow {
   }
 }
 
-module.exports = { install, gotoPath, GoalFollowCalm, wrap, speedOf, ownerRunning, jumpAhead };
+module.exports = { install, gotoPath, GoalFollowCalm, wrap, speedOf, ownerRunning, jumpAhead, keepCourse };

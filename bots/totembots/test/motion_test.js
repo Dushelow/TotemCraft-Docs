@@ -134,6 +134,18 @@ async function main() {
     ok('камера смотрит туда же, куда видимая голова, а не куда тело', c && Math.abs(c.yaw - b.last.yaw) < 1e-3 && Math.abs(c.yaw - Math.PI / 2) > 0.1, c && c.yaw);
     ok('время камеры - такт тела', c && c.t === b._motion.tickAt);
   } else ok('glfeed подключается', false);
+
+  // поиск ещё идёт: начатую дорогу не бросать ради чуть лучшей в другую сторону (стенд 26.12: с верха лестницы обратно в яму)
+  {
+    const { keepCourse } = require('../app/motion'), P = (...xs) => xs.map(([x, y, z]) => ({ x: x + 0.5, y, z: z + 0.5 })), g = { heuristic: (n) => Math.abs(n.x) + Math.abs(n.z) }, bot = { pathfinder: { goal: g } };
+    const cur = () => P([20, 4, 0], [20, 5, 0]), far = (len, end) => P(...Array.from({ length: len }, (_, i) => [i === len - 1 ? end : 25 + i, 0, 0]));
+    const run = (c, path, status = 'partial') => { const r = { status, path }; keepCourse(bot, { path: c }, r); return r.path; };
+    ok('чуть лучшая в обход - идёт дальше прежней', run(cur(), far(20, 17)).length === 2);
+    ok('намного ближе к цели - берёт новую', run(cur(), far(20, 5)).length === 20);
+    ok('новая продолжает прежнюю - берёт новую', run(cur(), P([20, 4, 0], [20, 5, 0], [19, 5, 0])).length === 3);
+    ok('поиск закончен - берёт новую', run(cur(), far(20, 17), 'success').length === 20);
+    ok('прежняя пройдена - берёт новую', run([], far(20, 17)).length === 20);
+  }
 }
 
 main().then(() => {

@@ -13,6 +13,7 @@
 //   hold     - «жди здесь»: удары, мобы, хозяин проходит насквозь, перезаход; вернуться на ту же клетку
 //   patrol   - по точкам и кругом: мобы, удары, стена на маршруте; все точки по порядку, «стой» - сразу
 //   team     - двое за хозяином: не в одной точке, оба рядом
+//   out      - бот сбит в пруд, в яму или в дверной проём, а хозяин ждёт дальше: выбраться сразу
 //   work     - двое добывают одно: делят поровну, не лезут к одному блоку, лишнего нет
 // node test/companion_live_test.js <функция> [заходов=10]   SEED=число - повторить набор; VERBOSE=1 - журнал провалов
 const { execSync } = require('child_process');
@@ -135,6 +136,7 @@ F.roof = async () => {
   top = Y + h + 1.2; const zc = (z0 + z1) / 2 + 0.5;
   await tp(O, x0 + 1.5, top, zc - 1); await tp(A, x0 + (slope ? 1.5 : ri(1, 4) + 0.5), top, zc + 1); await sleep(900);
   await order(A, 'за мной'); await sleep(600 + rnd() * 1200);
+  if (process.env.VERBOSE) poll(400, () => { const p = pos(A), o = pos(O); note(`  след ${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)} хозяин ${o.x.toFixed(1)} ${o.y.toFixed(1)} ${o.z.toFixed(1)} разрыв ${dist().toFixed(1)} ${['forward', 'jump', 'sprint'].filter((k) => A.bot.controlState[k]).join(',')} ${(A.lastPath || {}).status}`); });
   if (rnd() < 0.5) every(4, 8, () => hit(A));
   const y1 = pos(A).y, g = gap(), hop = rnd() < 0.7; let up = 0, left = Date.now(); poll(100, () => { if (pos(O).y > Y + 1.5) left = Date.now(); else if (pos(A).y > Y + 0.8 && A.bot.entity.onGround) up = Math.max(up, (Date.now() - left) / 1000); });
   // прочь с крыши и дальше ломаной по полю; последняя точка бывает под крышей
@@ -186,6 +188,25 @@ F.calm = async () => {
   if (flat(pos(A), { x: x1 + 0.5, z: z + 0.5 }) > 2) bad.push('до места дела не дошёл');
   if (stop > 0.4) bad.push(`останавливался на ${stop.toFixed(1)} с`); if (off > 2.5) bad.push(`крюк ${off.toFixed(1)}`);
   return { bad, info: `${follow ? 'за мной' : 'без дел'}${up ? ', хозяин на крыше' : ''}: отошёл ${far.toFixed(1)}, на хозяина ${Math.round(look / n * 100)}%; мимо: дошёл за ${sec.toFixed(1)} с, стоял ${stop.toFixed(1)} с` };
+};
+// сбили в пруд, в яму с лестницей или прямо в двери: выбраться и дойти, удары по дороге - как в игре
+F.out = async () => {
+  const bad = [], kind = process.env.KIND || any(['пруд', 'пруд', 'яма', 'дверь']);
+  if (kind === 'дверь') {   // в дверях сбило с места: отойти, пока хозяин стоит
+    door(); const inside = rnd() < 0.7; await tp(O, 801.5, Y, inside ? -652.5 : -661.5); await tp(A, 801.5, Y, inside ? -654.3 : -657.6); await order(A, 'за мной'); await sleep(1200);
+    ow('setblock 801 150 -656 oak_door[facing=south,half=lower,open=true]'); ow('setblock 801 151 -656 oak_door[facing=south,half=upper,open=true]');
+    const x = 801.2 + rnd() * 0.5, z = -655.9 + rnd() * 0.9; await tp(A, x, Y, z);
+    const t = await until(() => { const p = pos(A); return !(Math.abs(p.x - 801.5) < 1 && Math.abs(p.z + 655.5) < 0.95); }, 6000);
+    if (t === null) bad.push(`не вышел из дверей: ${pos(A).x.toFixed(1)} ${pos(A).z.toFixed(1)}`); return { bad, info: `дверь ${x.toFixed(1)} ${z.toFixed(1)}: ${t === null ? '-' : t.toFixed(1)} с` };
+  }
+  const pond = kind === 'пруд', edge = rnd() < 0.6;
+  let x = pond ? ri(805, 820) : ri(827, 837), z = pond ? ri(-696, -681) : ri(-677, -663); if (pond && edge) { if (rnd() < 0.5) x = any([805, 820]); else z = any([-696, -681]); }
+  if (pond && x >= 811 && x <= 815 && z >= -690 && z <= -686) x = 809; if (!pond && Math.abs(z + 670) < 2) z = -675;
+  const s = process.env.WHERE || any(['угол', 'поле', 'загон', 'север']); await tp(O, ...at(s)); await tp(A, x + 0.5, pond ? 148 : 146, z + 0.5); await order(A, 'за мной');
+  if (rnd() < 0.5) every(2, 5, () => hit(A)); if (process.env.VERBOSE) poll(500, () => { const p = pos(A); note(`  след ${A.mode} цель ${A.bot.pathfinder.goal ? A.bot.pathfinder.goal.constructor.name : '-'} путь:${(A.lastPath || {}).status} ${p.x.toFixed(2)} ${p.y.toFixed(2)} ${p.z.toFixed(2)} ${A._waterBy || ''} ${['forward', 'jump', 'sprint'].filter((k) => A.bot.controlState[k]).join(',')} путь ${(A.bot._navPath || []).slice(0, 3).map((q) => `${q.x},${q.y},${q.z}`).join(' ')}`); });
+  const lim = pond ? 12000 : 10000, t = await until(() => pos(A).y >= Y - 0.05 && A.bot.entity.onGround && !A.bot.entity.isInWater, lim);
+  if (t === null) bad.push(`не выбрался за ${lim / 1000} с: ${pos(A).x.toFixed(1)} ${pos(A).y.toFixed(1)} ${pos(A).z.toFixed(1)}`);
+  return { bad, info: `${kind} ${x} ${z}${pond && edge ? ' у края' : ''}, хозяин: ${s}; выбрался за ${t === null ? '-' : t.toFixed(1)} с` };
 };
 F.corridor = async () => {
   const k = ri(776, 782);
@@ -267,7 +288,8 @@ F.hold = async () => {
   for (const w of what) {
     note('[помеха] ' + w);
     if (w === 'удары') { for (let i = 0; i < 4; i++) { hit(A); await sleep(700); } await ret(w, 10000); }
-    if (w === 'моб') { const a = rnd() * 6.28; husk(Math.round(post.x + Math.cos(a) * 8), Math.round(post.z + Math.sin(a) * 8)); await until(() => mobsLeft(), 3000); if (await until(() => !mobsLeft(), 45000) === null) bad.push('моб жив'); await ret(w, 15000); }
+    // не в загоне за стеной: оттуда кадавру не выйти, а боту его не достать
+    if (w === 'моб') { let a = rnd() * 6.28; for (const pen = (q) => { const x = post.x + Math.cos(q) * 8, z = post.z + Math.sin(q) * 8; return x > 785 && x < 795 && z > -666 && z < -654; }; pen(a);) a += 0.5; husk(Math.round(post.x + Math.cos(a) * 8), Math.round(post.z + Math.sin(a) * 8)); await until(() => mobsLeft(), 3000); if (await until(() => !mobsLeft(), 45000) === null) bad.push('моб жив'); await ret(w, 15000); }
     if (w === 'сквозь') { const a = rnd() * 6.28; await tp(O, post.x + Math.cos(a) * 5, Y, post.z + Math.sin(a) * 5); await sleep(400); const ov = overlap(A, O, true); await push(post.x - Math.cos(a) * 5, post.z - Math.sin(a) * 5); if (ov.s > 0.5) bad.push(`мешал ${ov.s.toFixed(1)} с`); await ret(w, 12000); }
     if (w === 'снос') { const s = any(['вышка', 'загон', 'угол', 'комната']); ow(`minecraft:tp TbAlex ${at(s).join(' ')}`); await sleep(1500); await ret(`снос (${s})`, 45000); }
     if (w === 'ушёл') { await walk(ST[any(['угол', 'дальний'])], true); await sleep(6000); await ret(w, 2000); }
@@ -315,7 +337,9 @@ F.patrol = async () => {
   const off = shut >= 0 ? 0 : seq.filter((v, i) => i && v !== (seq[i - 1] + 1) % pts.length).length; if (off > 1) bad.push(`порядок сбился ${off} раз: ${seq.map((v) => v + 1)}`);
   await until(() => !A.guard.fighting, 20000);
   for (const x of timers) x.stop || clearTimeout(x); await sleep(800);   // удары на посту проверяет hold
-  await order(A, 'стой'); await sleep(700); const p1 = pos(A).clone(); await sleep(3000); if (flat(pos(A), p1) > 1.3 || A.mode !== 'hold') bad.push(`«стой» не остановило: прошёл ${flat(pos(A), p1).toFixed(1)}, режим ${A.mode}`);
+  // от моба на посту отбивается и возвращается: место - где застал приказ (раньше бой с пауком считался «не остановился»)
+  await order(A, 'стой'); await sleep(700); const p1 = pos(A).clone(); await sleep(3000);
+  if (await until(() => A.mode === 'hold' && !A.guard.fighting && flat(pos(A), p1) <= 1.3, 12000) === null) bad.push(`«стой» не остановило: в стороне на ${flat(pos(A), p1).toFixed(1)}, режим ${A.mode}`);
   return { bad, info: `${ring ? 'круг' : 'точки'} ${pts.length}, мобов ${nm}, ${shut >= 0 ? 'точка заложена' : wall < 0.8 ? 'стена' : 'без стены'}; два круга за ${t === null ? '-' : t.toFixed(0)} с` };
 };
 F.team = async () => {
@@ -382,7 +406,7 @@ F.work = async () => {
     const s = (Date.now() - t0) / 1000, v = vn() - v0, corr = LOG.filter((l) => /сервер вернул/.test(l)).length; if (v > 0) r.bad.push(`Vulcan ${v}`);
     T.push(s); if (!r.bad.length) good++;
     console.log(`${r.bad.length ? 'НЕТ' : 'ДА '} ${n}: ${r.info}; ${s.toFixed(0)} с${ms ? `, замирания ${ms} мс` : ''}${corr ? `, поправок ${corr}` : ''}${r.bad.length ? ' | ' + r.bad.join('; ') : ''}`);
-    if (r.bad.length && process.env.VERBOSE) console.log(LOG.slice(-70).join('\n'));
+    if ((r.bad.length || process.env.VERBOSE === '2') && process.env.VERBOSE) console.log(LOG.slice(-70).join('\n'));
     if (FN === 'portal') { for (const t of [O, A]) { calm(t); ow(`minecraft:tp ${t.opts.name} 800.5 ${Y} -671.5`); } await until(() => [O, A].every((t) => t.bot && t.bot.game && /overworld/.test(t.bot.game.dimension)), 10000); await sleep(1500); }
   }
   console.log(`--- спутник «${FN}»: ${good} из ${N} (SEED ${SEED}), время ${Math.min(...T).toFixed(0)}-${Math.max(...T).toFixed(0)} с`);

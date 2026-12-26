@@ -51,5 +51,11 @@ for (const [fall, want] of [[7, true], [3, false]]) {
 // 5. падает, а цель сменилась: путь - от места приземления
 { const mk = () => { const b = world(() => {}); b.entity.position = new Vec3(0.5, 71.4, 0.5); b.entity.onGround = false; return b; };
   const r = find(mk(), [0, 71, 0], new goals.GoalNear(6, 65, 0, 1)); check('в воздухе - путь от места приземления', r.status === 'success' && r.path[0].y === 65, r.path.slice(0, 4).map((p) => `${p.x},${p.y},${p.z}`).join(' ')); }
+// 6. на лестнице посреди ямы (тело не на земле) - путь вверх, а не через всю яму к другой лестнице
+for (const y of [66, 67, 68, 69, 70]) {
+  const mk = () => { const b = world((set) => { for (let x = -3; x <= 15; x++) for (let z = -9; z <= 9; z++) for (let h = 62; h <= 69; h++) if (!(x >= 0 && x <= 12 && z >= -6 && z <= 6 && h >= 66)) set(x, h, z, 'stone'); for (let h = 66; h <= 69; h++) { set(0, h, -3, 'ladder', { facing: 'east', ...W }); set(12, h, 3, 'ladder', { facing: 'west', ...W }); } });
+    b.entity.position = new Vec3(0.49, y + 0.2, -2.5); b.entity.onGround = false; return b; };
+  const r = find(mk(), [0, y, -3], new goals.GoalNear(-3, 70, 0, 1)); check(`лестница, высота ${y}: дальше вверх`, r.status === 'success' && r.path.length <= 7, `${r.status}, шагов ${r.path.length}`);
+}
 console.log(`--- крыши и полы: ${ok} из ${all}`);
 process.exitCode = ok === all ? 0 : 1;

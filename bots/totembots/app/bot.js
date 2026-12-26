@@ -777,7 +777,10 @@ class TotemBot extends EventEmitter {
         // последнее место из другого мира - не годится (после портала бежал туда «куда глаза глядят», 24.11): ждать у портала
         if (L && L.name === this.followName && L.dim !== b.game.dimension) { if (!this.lostReported) { this.lostReported = true; this._seekLast = false; try { b.pathfinder.setGoal(null); } catch {} this.event(`${this.followName} не видно в этом мире - жду его здесь, у портала`, true); } return; }
         if (L && L.name === this.followName && Date.now() - L.at < 60000) {
-          if (!this._seekLast) { this._seekLast = true; this.log(`${this.followName} не видно - иду, где видно было последний раз: ${Math.floor(L.pos.x)} ${Math.floor(L.pos.y)} ${Math.floor(L.pos.z)}`); b.pathfinder.setGoal(new goals.GoalNear(L.pos.x, L.pos.y, L.pos.z, 1.5)); }
+          // пришёл и ждёт, а его отбросило - вернуться: за 15 с ударов уносило на 6 бл. (стенд 23.12)
+          const off = this._seekLast && !b.pathfinder.isMoving() && b.entity.onGround && b.entity.position.distanceTo(L.pos) > 3 && Date.now() - (this._seekAt || 0) > 4000;
+          if (off) { this._seekAt = Date.now(); b.pathfinder.setGoal(new goals.GoalNear(L.pos.x, L.pos.y, L.pos.z, 1.5)); }
+          if (!this._seekLast) { this._seekAt = Date.now(); this._seekLast = true; this.log(`${this.followName} не видно - иду, где видно было последний раз: ${Math.floor(L.pos.x)} ${Math.floor(L.pos.y)} ${Math.floor(L.pos.z)}`); b.pathfinder.setGoal(new goals.GoalNear(L.pos.x, L.pos.y, L.pos.z, 1.5)); }
         } else if (!this.lostReported) { this.lostReported = true; this._seekLast = false; this.event(`${this.followName} пропал из виду (далеко или в другом измерении)`, true); }
       }
     }
@@ -3222,10 +3225,13 @@ class TotemBot extends EventEmitter {
     const b = this.bot;
     const r = Math.min(24, +a.radius || 8);
     const center = a.x !== undefined ? new Vec3(+a.x, +a.y, +a.z) : b.entity.position.clone();
+    // недостижимое пропустить в этот заход и ещё 5 с, а не навсегда: вещь, что катилась или ещё не давалась, бот больше не видел,
+    // и вдвоём докапывали лишнее (стенд 23.12: 19 из 16)
+    const skip = (this._pickSkip = this._pickSkip || new Map()), tried = new Set(); for (const [id, t] of skip) if (t < Date.now()) skip.delete(id);
     let got = 0;
     for (let round = 0; round < 40; round++) {
       this.check(tok);
-      const items = Object.values(b.entities).filter((e) => e.name === 'item' && e.isValid && !this.takenThing(e.id) && e.position.distanceTo(center) <= r)
+      const items = Object.values(b.entities).filter((e) => e.name === 'item' && e.isValid && !tried.has(e.id) && !skip.has(e.id) && !this.takenThing(e.id) && e.position.distanceTo(center) <= r)
         .sort((x, y) => x.position.distanceTo(b.entity.position) - y.position.distanceTo(b.entity.position));
       if (!items.length) break;
       const it = items[0]; this.claimThing(it.id, 12000);   // к одной вещи двое не бегут (team.js)
@@ -3234,7 +3240,7 @@ class TotemBot extends EventEmitter {
       } catch (e) { if (e instanceof Cancelled) throw e; }
       for (let i = 0; i < 10 && it.isValid; i++) await sleep(150);
       if (!it.isValid) got++;
-      else { it.isValid = false; }   // недостижимо - пропускаем
+      else { tried.add(it.id); skip.set(it.id, Date.now() + 5000); }
     }
     return got ? `подобрал вещи (${got} кучек)` : 'вещей рядом нет';
   }
