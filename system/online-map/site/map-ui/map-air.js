@@ -130,27 +130,32 @@
   function sun(x, cx, cy, rx, ry) {
     /* Стороны света как на карте: восток справа внизу, запад слева вверху. 6:00 солнце встаёт на востоке, 12:00 над миром, 18:00 садится на западе. Луна напротив */
     [[6, 'rgba(255,196,96,', '#ffd76a', '#fff2b8'], [18, 'rgba(170,196,255,', '#c9d4ea', '#eef3ff']].forEach(function (o) {
-      var v = ((hour - o[0] + 24) % 24) / 12 * Math.PI; var up = ramp(Math.sin(v), -.34, .3); up = up * up * (3 - 2 * up); if (up < .004) return; x.globalAlpha = up; var X = cx + Math.cos(v) * rx * 1.22, Y = cy + Math.cos(v) * ry * 1.22 - Math.sin(v) * ry * (1.32 + .5 * Math.cos(v)), q = Math.max(9, Math.min(17, rx / 34)), G = q * 6, e = x.createRadialGradient(X, Y, 0, X, Y, G); e.addColorStop(0, o[1] + '.5)'); e.addColorStop(.4, o[1] + '.14)'); e.addColorStop(1, o[1] + '0)');
+      var v = ((hour - o[0] + 24) % 24) / 12 * Math.PI; var up = ramp(Math.sin(v), -.34, .3); up = up * up * (3 - 2 * up); if (up < .004) return; x.globalAlpha = up; var X = cx + Math.cos(v) * rx * 1.22, Y = cy + Math.cos(v) * ry * 1.22 - Math.sin(v) * ry * (1.32 + .5 * Math.cos(v)), q = rx / 34, G = q * 6, e = x.createRadialGradient(X, Y, 0, X, Y, G); e.addColorStop(0, o[1] + '.5)'); e.addColorStop(.4, o[1] + '.14)'); e.addColorStop(1, o[1] + '0)');
       x.fillStyle = e; x.fillRect(X - G, Y - G, G * 2, G * 2); x.fillStyle = o[2]; x.fillRect(X - q, Y - q, q * 2, q * 2); x.fillStyle = o[3]; x.fillRect(X - q * .6, Y - q * .6, q * 1.2, q * 1.2); x.globalAlpha = 1;
     });
   }
 
   /* Край мира. Единицы те же, что у движка карты. Размеры мира: край отступает на INSET блоков, дно FLOOR, уровень моря SEA_Y. Из них: LOW (низ стены), SEA (вода у края), SIDE (насколько срезаны боковые углы) */
-  var INSET = 64, FLOOR = -64, SEA_Y = 62, LOW = 12 * (64 - FLOOR - INSET) - 20, SEA = 12 * (64 - SEA_Y - INSET), SIDE = 24 * (INSET + 8), B = 128, NB = Math.floor(2 * RX / B), wetE = new Uint8Array(NB), wetR = new Float32Array(NB).fill(1e9), tone = new Uint8Array(NB * 3);
-  /* По картинке карты узнаём, где у ближнего края вода, и какого она цвета. Чем ближе вид, тем точнее, и найденное запоминается */
-  function learn(a, W, H, sc, X0, Y0) {
-    var res = 1 / sc, any = false; function at(X, Y) { var i = Math.floor((X - X0) * sc), j = Math.floor((Y - Y0) * sc); return i < 0 || j < 0 || i >= W || j >= H || !a[(j * W + i) * 4 + 3] ? -1 : (j * W + i) * 4; }
-    for (var b = 0; b < NB; b++) {
-      var X = CX - RX + (b + .5) * B, far = Math.abs(X - CX); if (far > RX - SIDE) continue;
-      if (res < wetR[b] * .7) { var q = at(X, CY + RY - far / 2 + SEA - Math.max(60, res)); if (q >= 0) { wetE[b] = isWater(a, q) ? 1 : 0; tone[b * 3] = a[q]; tone[b * 3 + 1] = a[q + 1]; tone[b * 3 + 2] = a[q + 2]; wetR[b] = res; any = true; } }
-    } if (any) { was = runs; runs = null; swap = performance.now(); }
+  var INSET = 64, FLOOR = -64, SEA_Y = 62, LOW = 12 * (64 - FLOOR - INSET) - 20, SEA = 12 * (64 - SEA_Y - INSET), SIDE = 24 * (INSET + 8), B = 128, NB = Math.floor(2 * RX / B), wetE = new Uint8Array(NB), tone = new Uint8Array(NB * 3);
+  /* Где у ближнего края вода и какого она цвета: узнаём один раз по картинкам среднего масштаба, поэтому водопады не меняются, пока человек приближает карту */
+  var asked = false; function shore() {
+    var C = window.TC_MAP; if (asked || !C || !C.tiles) return; asked = true; var Z = 4, res = Math.pow(2, 11 - Z), side = 384 * res, need = {}, left = 0;
+    for (var b = 0; b < NB; b++) { var X = CX - RX + (b + .5) * B, far = Math.abs(X - CX), Y = CY + RY - far / 2 + SEA - res; if (far > RX - SIDE) continue; var id = Math.floor(X / side) + '_' + Math.floor(Y / side); (need[id] = need[id] || []).push([b, X, Y]); }
+    function ready() { if (--left) return; was = runs || [[], []]; runs = null; swap = performance.now(); }
+    Object.keys(need).forEach(function (id) {
+      var q = id.split('_'), u = '', i = new Image(); left++; for (var z = Z - 1; z >= 0; z--) u += '/' + ((q[0] >> z & 1) + 2 * (q[1] >> z & 1));
+      i.onerror = ready; i.onload = function () {
+        var c = document.createElement('canvas'), x, a; c.width = c.height = 384; x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(i, 0, 0); a = x.getImageData(0, 0, 384, 384).data;
+        need[id].forEach(function (p) { var o = (Math.floor(p[2] / res - q[1] * 384) * 384 + Math.floor(p[1] / res - q[0] * 384)) * 4; if (!a[o + 3]) return; wetE[p[0]] = isWater(a, o) ? 1 : 0; for (var v = 0; v < 3; v++) tone[p[0] * 3 + v] = a[o + v]; }); ready();
+      }; i.src = C.tiles + u + C.ext;
+    });
   }
   function isWater(a, i) { return a[i + 2] > a[i] + 22 && a[i + 2] > a[i + 1] + 8 && a[i] < 105; }
   var runs = null, was = null, swap = 0; function streams() { if (runs) return runs; runs = [[], []]; [-1, 1].forEach(function (side, n) { var from = -1, sum; for (var u = 0; u <= RX - SIDE; u += B) { var b = Math.floor((RX + side * (u + B / 2)) / B), on = u + B <= RX - SIDE && wetE[b]; if (on && from < 0) { from = u; sum = [0, 0, 0]; } if (on) for (var c = 0; c < 3; c++) sum[c] += tone[b * 3 + c]; if (!on && from >= 0) { var m = (u - from) / B; runs[n].push([from, u, sum.map(function (v) { return v / m; })]); from = -1; } } }); return runs; }
 
   /* Вода: общая маска всего мира с подложки и точная для видимого места. Новая точная плавно сменяет прежнюю, поэтому блики не гаснут */
   var world0 = null, M = null, old = null, settle = 0, tmp = document.createElement('canvas'), acc = document.createElement('canvas');
-  function toMask(x, W, H, sc, X0, Y0, blurry) { var im; try { im = x.getImageData(0, 0, W, H); } catch (e) { return false; } var a = im.data; if (!blurry) learn(a, W, H, sc, X0, Y0); for (var i = 0; i < a.length; i += 4) { var ok = isWater(a, i); a[i] = a[i + 1] = a[i + 2] = 255; a[i + 3] = ok ? 255 : 0; } x.putImageData(im, 0, 0); return true; }
+  function toMask(x, W, H, sc, X0, Y0) { var im; try { im = x.getImageData(0, 0, W, H); } catch (e) { return false; } var a = im.data; for (var i = 0; i < a.length; i += 4) { var ok = isWater(a, i); a[i] = a[i + 1] = a[i + 2] = 255; a[i + 3] = ok ? 255 : 0; } x.putImageData(im, 0, 0); return true; }
   function whole() {
     var I = [].slice.call(base.querySelectorAll('img')); if (!I.length || I.some(function (i) { return !i.complete || !i.getAttribute('src'); })) return setTimeout(whole, 400);
     var c = document.createElement('canvas'), x; c.width = 2304; c.height = 1536; x = c.getContext('2d', { willReadFrequently: true }); I.forEach(function (i) { if (i.naturalWidth) x.drawImage(i, (parseFloat(i.style.left) - 12.5) / 12.5 * 384, (parseFloat(i.style.top) - 25) / 12.5 * 384, 384, 384); });
@@ -160,10 +165,12 @@
     var w = mp.clientWidth, h = mp.clientHeight, d = Math.min(.5, 520 / Math.max(w, h)), box = mp.getBoundingClientRect(), c = document.createElement('canvas'), late = false, x; c.width = Math.ceil(w * d); c.height = Math.ceil(h * d); x = c.getContext('2d', { willReadFrequently: true });
     [].slice.call(mp.querySelectorAll('.mp-l img')).sort(function (a, b) { return (+a.style.zIndex || 0) - (+b.style.zIndex || 0); }).forEach(function (i) { if (!i.complete || !i.getAttribute('src')) { late = true; return; } if (!i.naturalWidth) return; var r = i.getBoundingClientRect(); if (r.right < box.left || r.bottom < box.top || r.left > box.right || r.top > box.bottom) return; x.drawImage(i, (r.left - box.left) * d, (r.top - box.top) * d, r.width * d + .5, r.height * d + .5); });
     var k = mp.view.k, X0 = -mp.view.x / k, Y0 = -mp.view.y / k; if (late) settle = setTimeout(findWater, 500);
-    if (toMask(x, c.width, c.height, d * k, X0, Y0, late)) { old = M; M = { c: c, x: X0, y: Y0, w: c.width / d / k, h: c.height / d / k, t: performance.now() }; }
+    if (toMask(x, c.width, c.height, d * k, X0, Y0)) { old = M; M = { c: c, x: X0, y: Y0, w: c.width / d / k, h: c.height / d / k, t: performance.now() }; }
   }
-  /* Два соседних размера узора плавно перетекают друг в друга, пока меняется масштаб */
-  function octaves(size, k, fn) { var lv = Math.log2(size) - (soft === null ? Math.log2(k) : soft - 11), n = Math.floor(lv), f = lv - n; fn(Math.pow(2, n), 1 - f); fn(Math.pow(2, n + 1), f); }
+  /* Узоры закреплены за миром: у каждого свой постоянный размер, рисунок растёт вместе с землёй и живёт четыре ступени масштаба, плавно проступая и тая. Поэтому формы не подменяются */
+  function octaves(size, k, fn) { var lv = Math.log2(size) - soft + 11, n = 2 * Math.floor(lv / 2), f = Math.cos((lv - n) * Math.PI / 4); f *= f; fn(Math.pow(2, n), f); fn(Math.pow(2, n + 2), 1 - f); }
+  /* Размер, постоянный на экране. Сразу после зума он ещё растянут вместе с картой и плавно возвращается к своему */
+  function onScreen(px, k) { return px * k / Math.pow(2, soft - 11); }
   function ripples(w, h, ox, oy, k, now, power) {
     var D = .5, x = fit(water, w, h, D), tm = now / 1000, X, Y;
     function lay(m, u) { if (!m || u <= 0) return; var a = ox + m.x * k, b = oy + m.y * k, W = m.w * k, H = m.h * k; if (u < 1) { x.globalCompositeOperation = 'destination-out'; x.globalAlpha = u; x.fillRect(a, b, W, H); x.globalCompositeOperation = 'lighter'; } else { x.clearRect(a, b, W, H); x.globalCompositeOperation = 'source-over'; } x.globalAlpha = u; x.drawImage(m.c, a, b, W, H); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; }
@@ -218,7 +225,7 @@
     var y0 = (LOW - 40) * k, H = dep + 60 * k; if (b <= a) return; x.fillStyle = 'rgb(' + tone0[n] + ')'; x.fillRect(a, y0, b - a, H);
     function lay(img, sx, sy, dy, power) { if (power < .01) return; var p = x.createPattern(img, 'repeat'); p.setTransform(new DOMMatrix([sx, 0, 0, sy, 0, dy])); x.globalAlpha = power; x.fillStyle = p; x.fillRect(a, y0, b - a, H); x.globalAlpha = 1; }
     var near = ramp(Math.pow(2, soft - 11), .03, .1), T3 = tone0[n].join();
-    x.imageSmoothingEnabled = false; octaves(420, k, function (W, f) { lay(rock, W * k / 128, W * k / 128, ROW * k, f * .75 * (1 - near)); }); octaves(2600, k, function (W, f) { lay(rock, W * k / 128, W * k / 128, ROW * k, f * .55 * (1 - near)); }); x.imageSmoothingEnabled = true;
+    [[12288, .5], [65536, .6]].forEach(function (z) { var c = z[0] * k / 128; x.imageSmoothingEnabled = c < 1; lay(rock, c, c, ROW * k, z[1] * ramp(Math.log2(c), -2, 0) * (1 - near)); }); x.imageSmoothingEnabled = true;
     var top = x.createLinearGradient(0, LOW * k, 0, (LOW + 260) * k); top.addColorStop(0, 'rgba(' + T3 + ',1)'); top.addColorStop(1, 'rgba(' + T3 + ',0)'); x.fillStyle = top; x.fillRect(a, y0, b - a, (LOW + 260) * k - y0);
     var own = near > 0 && cliff(n); if (own) { var lv = Math.min(4, Math.max(0, Math.floor(-Math.log2(k)))), z = k * (1 << lv); lay(own[lv], z, z, ROW * k, near); }
     var g = x.createLinearGradient(0, LOW * k, 0, LOW * k + dep); g.addColorStop(0, 'rgba(8,8,16,0)'); g.addColorStop(.3, 'rgba(8,8,16,.3)'); g.addColorStop(1, 'rgba(8,8,16,.85)');
@@ -233,13 +240,13 @@
     [-1, 1].forEach(function (side, n) {
       var a = side < 0 ? cx - w : -cx, b = side < 0 ? cx : w - cx, any = false; if (b < 0) return; x.save(); x.setTransform(D * side, -.5 * D, 0, D, cx * D, (cy + ry + SEA * k) * D); function rgba(c, o) { return 'rgba(' + c.map(function (v, i) { return Math.round(v * light[i] / 255); }) + ',' + o + ')'; }
       /* Струи: начинаются прозрачными ещё на воде, её же цветом, поэтому море перетекает через край без ступеньки */
-      var lip = Math.max(5, Math.min(40, 260 * k)), list = S[n].filter(function (q) { return (q[1] - q[0]) * k > .6 && q[1] * k > a && q[0] * k < b; }); if (!list.length) return x.restore();
+      var lip = Math.max(onScreen(3, k), 260 * k), list = S[n].filter(function (q) { return (q[1] - q[0]) * k > .3 && q[1] * k > a && q[0] * k < b; }); if (!list.length) return x.restore();
       T.width = fall.width; T.height = fall.height; X = T.getContext('2d'); X.setTransform(D * side, -.5 * D, 0, D, cx * D, (cy + ry + SEA * k) * D); a = Math.max(0, a - 2); b += 2;
-      list.forEach(function (q) { var c = q[2], up = [c[0] * 1.12 + 6, c[1] * 1.18 + 10, c[2] * 1.12 + 10], u0 = Math.max(q[0] * k, a), u1 = Math.min(q[1] * k, b), g = X.createLinearGradient(0, -lip, 0, L), z = lip / (L + lip); g.addColorStop(0, rgba(c, 0)); g.addColorStop(z, rgba(c, .8)); g.addColorStop(Math.min(.2, z * 2.2), rgba(c, .92)); g.addColorStop(.4, rgba(up, .6)); g.addColorStop(1, rgba(up, 0)); X.globalAlpha = q[3] === undefined ? 1 : q[3]; X.fillStyle = g; X.fillRect(u0, -lip, u1 - u0, L + lip); }); X.globalAlpha = 1;
+      list.forEach(function (q) { var c = q[2], up = [c[0] * 1.12 + 6, c[1] * 1.18 + 10, c[2] * 1.12 + 10], u0 = Math.max(q[0] * k, a), u1 = Math.min(q[1] * k, b), g = X.createLinearGradient(0, -lip, 0, L), z = lip / (L + lip); g.addColorStop(0, rgba(c, 0)); g.addColorStop(z, rgba(c, .8)); g.addColorStop(Math.min(.2, z * 2.2), rgba(c, .92)); g.addColorStop(.4, rgba(up, .6)); g.addColorStop(1, rgba(up, 0)); X.globalAlpha = (q[3] === undefined ? 1 : q[3]) * ramp((q[1] - q[0]) * k, .3, 1.5); X.fillStyle = g; X.fillRect(u0, -lip, u1 - u0, L + lip); }); X.globalAlpha = 1;
       var y1 = Math.min(L, b / 2 + h + 900);
-      octaves(70, k, function (W, f) { [[1, 5, 34, .34, 'source-atop'], [1.7, 7, 52, .22, 'source-atop'], [1.3, 6, 42, .4, 'destination-out']].forEach(function (z) { var P = W * k * z[0], Q = P * z[1], p = X.createPattern(strand, 'repeat'); p.setTransform(new DOMMatrix([P / 256, 0, 0, Q / 256, 0, t * z[2] % Q])); X.globalCompositeOperation = z[4]; X.globalAlpha = f * z[3] * (z[4] === 'source-atop' ? .3 + .7 * light[1] / 255 : 1); X.fillStyle = p; X.fillRect(a, -lip, b - a, y1 + lip); }); });
+      octaves(70, k, function (W, f) { [[1, 5, 34, .34, 'source-atop'], [1.7, 7, 52, .22, 'source-atop'], [1.3, 6, 42, .4, 'destination-out']].forEach(function (z) { var P = W * k * z[0], Q = P * z[1], p = X.createPattern(strand, 'repeat'); p.setTransform(new DOMMatrix([P / 256, 0, 0, Q / 256, 0, t * z[2] / (70 * z[0] * z[1]) % 1 * Q])); X.globalCompositeOperation = z[4]; X.globalAlpha = f * z[3] * (z[4] === 'source-atop' ? .3 + .7 * light[1] / 255 : 1); X.fillStyle = p; X.fillRect(a, -lip, b - a, y1 + lip); }); });
       /* Мягкие бока у широких струй */
-      X.globalCompositeOperation = 'destination-out'; X.globalAlpha = 1; S[n].forEach(function (q) { var u0 = q[0] * k, u1 = q[1] * k, e = Math.min(22, (u1 - u0) * .28); if (u1 - u0 < 8 || u1 < a || u0 > b) return; [[u0, 1], [u1, -1]].forEach(function (z) { var o = X.createLinearGradient(z[0], 0, z[0] + e * z[1], 0); o.addColorStop(0, 'rgba(0,0,0,.95)'); o.addColorStop(1, 'rgba(0,0,0,0)'); X.fillStyle = o; X.fillRect(Math.min(z[0], z[0] + e * z[1]), -lip, e, y1 + lip); }); });
+      X.globalCompositeOperation = 'destination-out'; X.globalAlpha = 1; S[n].forEach(function (q) { var u0 = q[0] * k, u1 = q[1] * k, e = Math.min(900 * k, (u1 - u0) * .28); if (e < .3 || u1 < a || u0 > b) return; [[u0, 1], [u1, -1]].forEach(function (z) { var o = X.createLinearGradient(z[0], 0, z[0] + e * z[1], 0); o.addColorStop(0, 'rgba(0,0,0,.95)'); o.addColorStop(1, 'rgba(0,0,0,0)'); X.fillStyle = o; X.fillRect(Math.min(z[0], z[0] + e * z[1]), -lip, e, y1 + lip); }); });
       x.setTransform(1, 0, 0, 1, 0, 0); x.drawImage(T, 0, 0); x.restore();
     });
   }
@@ -250,7 +257,7 @@
     var near = ramp(Math.log2(k) + 11, 6.2, 6.8); if (near > .5 && S.f < .5 && t > nextBird && !flocks.length) { var R = Math.random() < .5 ? 1 : -1, n = 2 + Math.random() * 3 | 0; flocks.push({ x: (w * (R > 0 ? .1 + Math.random() * .45 : .45 + Math.random() * .45) - ox) / k, y: (h * (.15 + Math.random() * .6) - oy) / k, k: k, t: t, r: R, v: 52 + Math.random() * 16, n: n, a: (Math.random() - .5) * .5 }); nextBird = t + 45000 + Math.random() * 45000; }
     flocks = flocks.filter(function (f) {
       var u = (t - f.t) / 1000 * f.v / f.k, X = ox + (f.x + u * f.r) * k, Y = oy + (f.y + u * f.a) * k; var age = (t - f.t) / 1000; if (age > 6 || Math.abs(Math.log2(k / f.k)) > 1.5) return false;
-      var inside = 1 - Math.abs(ox + CX * k - X) / (RX * k) - Math.abs(oy + CY * k - Y) / (RY * k); x.globalAlpha = near * ramp(inside, .02, .06) * ramp(age, 0, .8) * (1 - ramp(age, 4.8, 6)) * .85; if (x.globalAlpha > .01) for (var i = 0; i < f.n; i++) {
+      var inside = 1 - Math.abs(ox + CX * k - X) / (RX * k) - Math.abs(oy + CY * k - Y) / (RY * k); x.globalAlpha = near * ramp(inside, .02, .06) * ramp(age, 0, .8) * (1 - ramp(age, 4.8, 6)) * (1 - ramp(Math.abs(Math.log2(k / f.k)), .3, 1.2)) * .85; if (x.globalAlpha > .01) for (var i = 0; i < f.n; i++) {
         var row = (i + 1) >> 1, side = i % 2 ? 1 : -1, bx = X - f.r * row * 7 + Math.sin(t / 900 + i) * 2, by = Y + side * row * 4.5 + Math.cos(t / 1100 + i * 2) * 2, c = Math.sin(t / 120 + i * 1.7) * 1.5;
         [['rgba(10,14,30,.25)', 6, 14], ['#f4f2ea', 0, 0]].forEach(function (z) { x.strokeStyle = z[0]; x.lineWidth = 1.1; x.beginPath(); x.moveTo(bx + z[1] - 2.7, by + z[2] - c); x.lineTo(bx + z[1], by + z[2]); x.lineTo(bx + z[1] + 2.7, by + z[2] - c); x.stroke(); });
       } return true;
@@ -263,7 +270,7 @@
     var V = mp.view; if (clipped === V.lay) return; clipped = V.lay; var half = RX - SIDE, side = CY + RY - half / 2 + LOW, roof = CY - RY - 3000 - 50 / V.k;
     var clip = 'polygon(' + [[CX - half, roof], [CX + half, roof], [CX + half, side], [CX, CY + RY + LOW], [CX - half, side]].map(function (p) { return ((V.x + p[0] * V.k - V.lx) / V.s).toFixed(2) + 'px ' + ((V.y + p[1] * V.k - V.ly) / V.s).toFixed(2) + 'px'; }).join(',') + ')'; layers.forEach(function (l) { l.style.clipPath = clip; });
   }
-  function ease(d) { if (!mp.view) return; var z = Math.log2(mp.view.k) + 11; if (soft === null || Math.abs(z - soft) > 2.5 || Math.abs(z - soft) < .01) soft = z; else soft += (z - soft) * (1 - Math.exp(-d / 450)); }
+  function ease(d) { if (!mp.view) return; var z = Math.log2(mp.view.k) + 11; if (soft === null || Math.abs(z - soft) < .01) soft = z; else soft += (z - soft) * (1 - Math.exp(-d / 450)); }
   function paint() {
     raf = 0; var V = mp.view, sw = mp.clientWidth, sh = mp.clientHeight; if (!sw || !V) return; if (soft === null) ease(0); pad(V.zoom); var w = sw + 2 * PAD, h = sh + 2 * PAD;
     var ox = V.x + PAD, oy = V.y + PAD, k = V.k, S = sky(hour);
@@ -279,31 +286,31 @@
     space.style.display = slab.style.display = corner ? '' : 'none'; if (corner) { skyPaint(sw, sh); if (!calm.matches && now > nextStar && !slow) { nextStar = now + 14000 + Math.random() * 20000; comet.style.left = Math.random() * sw + 'px'; comet.style.top = Math.random() * sh * .5 + 'px'; comet.animate([{ transform: 'rotate(23deg) translateX(0)', opacity: 0 }, { opacity: .8, offset: .5 }, { transform: 'rotate(23deg) translateX(280px)', opacity: 0 }], 900); } }
     turn++; move(S);
     /* Толща мира. Перерисовывается, только когда сдвинулась карта или солнце */
-    var dep = ry * .5, len = half * k, N = COLS, low = [[], []], skin = key + Math.round(hour * 60) + '_' + grown + '_' + soft.toFixed(1);
+    var dep = ry * .5, len = half * k, N = COLS, low = [[], []], skin = key + Math.round(hour * 60) + '_' + grown + '_' + Math.round(soft * 20);
     [-1, 1].forEach(function (z, n) { for (var i = 0; i < N; i++) { var e = LOW * k + ry * ROOT[n][i]; [i, i + 1].forEach(function (q) { low[n].push([cx + z * len * q / N, cy + ry - len * q / N / 2 + e]); }); } });
     if (corner && skin !== drawn) {
       drawn = skin; x = fit(slab, w, h, 1); sun(x, cx, cy, rx, ry);
       low.forEach(function (P, n) { var z = n ? 1 : -1, y = cy + ry + (LOW - 40) * k; x.save(); x.beginPath(); x.moveTo(cx, y); P.forEach(function (p) { x.lineTo(p[0], p[1]); }); x.lineTo(cx + z * len, y - len / 2); x.closePath(); x.clip(); x.transform(z, -.5, 0, 1, cx, cy + ry); face(x, n, k, Math.max(0, n ? -cx : cx - w), Math.min(len, n ? w - cx : cx), dep); x.restore(); });
     }
-    fall.style.display = corner ? '' : 'none'; if (corner && (moved || slow !== 1 || turn % 2)) falls(w, h, cx, cy, ry, k, now, S.l);
+    fall.style.display = corner ? '' : 'none'; if (corner) shore(); if (corner && (moved || slow !== 1 || turn % 2)) falls(w, h, cx, cy, ry, k, now, S.l);
     /* Блики на воде */
     var rip = !calm.matches && !slow; water.style.display = rip ? '' : 'none'; if (rip) ripples(w, h, ox, oy, k, now, S.f > .5 ? .08 : .1);
 
     /* Тени облаков: размытые, хватает четверти точек. На самом слабом устройстве стоят */
-    x = fit(haze, w, h, .25); x.save(); outline(x); if (corner) { x.clip(); x.beginPath(); x.moveTo(cx, cy - ry + 700 * k); x.lineTo(cx + rx, cy + 700 * k); x.lineTo(cx + rx, h + 9); x.lineTo(cx - rx, h + 9); x.lineTo(cx - rx, cy + 700 * k); x.closePath(); } x.clip(); var power = S.s * .6, far = 1 - ramp(soft, 2, 3.4), wide = 1 - ramp(soft, 5, 7.5); /* издали тени самих облаков, ближе один и тот же мягкий узор, привязанный к земле, двух размеров */
-    inky(x, cx, cy, k, power * far); pattern(x, dark, ox, oy, k, w, h, 120000, power * (1 - far) * wide, wind * .35, wind * .2); pattern(x, dark, ox, oy, k, w, h, 18000, power * (1 - wide), wind * .2, wind * .12);
+    x = fit(haze, w, h, .25); x.save(); outline(x); if (corner) { x.clip(); x.beginPath(); x.moveTo(cx, cy - ry + 700 * k); x.lineTo(cx + rx, cy + 700 * k); x.lineTo(cx + rx, h + 9); x.lineTo(cx - rx, h + 9); x.lineTo(cx - rx, cy + 700 * k); x.closePath(); } x.clip(); var power = S.s * .6, far = 1 - ramp(soft, 2, 3.4); /* один узор на всех масштабах, закреплён за землёй. Издали к нему добавляются тени самих облаков и тают вместе с ними */
+    inky(x, cx, cy, k, power * far); pattern(x, dark, ox, oy, k, w, h, 70000, power * (1 - .5 * far), wind * .3, wind * .18);
     x.restore();
     /* Цвет света и огни стоят на месте: рисуем, только когда сдвинулась карта, прошло время или догрузился край */
-    var plain = S.l.every(function (v) { return v > 253; }), rims = corner ? [].filter.call(mp.querySelectorAll('.mp-l img[data-rim]'), function (i) { return i.complete && i.naturalWidth; }) : [], glows = key + Math.round(hour * 30) + '_' + rims.length;
+    var plain = S.l.every(function (v) { return v > 253; }), rims = corner ? [].filter.call(mp.querySelectorAll('.mp-l img[data-rim]'), function (i) { return i.complete && i.naturalWidth; }) : [], glows = key + Math.round(hour * 30) + '_' + rims.length + (S.f > .02 ? '_' + Math.round(soft * 40) : '');
     shade.style.display = plain ? 'none' : ''; glow.style.display = S.f > .02 ? '' : 'none'; if (glows !== lit) { lit = glows; if (!plain) light(); }
     function light() {
     x = fit(shade, w, h, .5); x.save(); outline(x); x.clip(); x.fillStyle = 'rgb(' + S.l + ')'; x.fillRect(0, 0, w, h);
     var y = S.f > .02 ? fit(glow, w, h, 1) : null;
     if (S.f > .02) lamps.forEach(function (l) {
-      var X = ox + l.p[0] * k, Y = oy + l.p[1] * k, R = Math.max(l.city ? 62 : 26, (l.city ? 110 : 45) * 12 * k); if (X < -R || Y < -R || X > w + R || Y > h + R) return;
+      var X = ox + l.p[0] * k, Y = oy + l.p[1] * k, R = Math.max(onScreen(l.city ? 62 : 26, k), (l.city ? 110 : 45) * 12 * k); if (X < -R || Y < -R || X > w + R || Y > h + R) return;
       x.globalCompositeOperation = 'lighter'; x.globalAlpha = S.f * .85; x.drawImage(spot, X - R * 1.25, Y - R * .75, R * 2.5, R * 1.5);
       y.globalCompositeOperation = 'lighter'; y.globalAlpha = S.f * Math.max(.12, Math.min(.5, 34 / R)); y.drawImage(spot, X - R, Y - R * .6, R * 2, R * 1.2);
-      var e = Math.min(9, Math.max(3, R / 22)); l.d.forEach(function (d) { y.globalAlpha = S.f * d[2] * .8; y.drawImage(spot, X + d[0] * R * .85 - e, Y + d[1] * R - e, e * 2, e * 2); });
+      var e = onScreen(Math.min(9, Math.max(3, R / 22)), k); l.d.forEach(function (d) { y.globalAlpha = S.f * d[2] * .8; y.drawImage(spot, X + d[0] * R * .85 - e, Y + d[1] * R - e, e * 2, e * 2); });
     });
     x.restore();
     if (corner) { /* у дальнего края свет ложится на деревья и горы, но не на космос за ними */
@@ -338,6 +345,6 @@
   (function tick(t) {
     requestAnimationFrame(tick); if (document.hidden || !t) { prev = 0; return; } if (!document.hasFocus() || t - prev > 250) { prev = seen = late = bad = sum = 0; }
     if (prev) { seen++; sum += t - prev; if (t - prev > 38) late++; if (seen >= 45) { bad = late > 15 && t > 6000 ? bad + 1 : 0; var avg = sum / seen; if (trial) { if (++trial.n > 1) { if (avg > trial.avg * .8) { level(trial.slow); done = true; } else level(slow, true); trial = null; bad = 0; } } else if (bad > 1 && slow < 2 && !done) { trial = { slow: slow, avg: avg, n: 0 }; bad = 0; level(slow + 1); } seen = late = sum = 0; } } prev = t;
-    var busy = t - dragAt < 150; if (t - last < (calm.matches || slow > 1 ? 1000 : busy ? (slow ? 120 : 64) : slow ? 50 : 32)) return; var d = Math.min(1000, t - last); last = t; sync(d); ease(d); clock(); if (!calm.matches && slow < 2) { wind += d / 170000; flow += d / 1000; } if (performance.now() - painted > 20 && performance.now() - zoomAt > 160) paint();
+    var busy = t - dragAt < 150; if (t - last < ((calm.matches || slow > 1) && mp.view && soft !== null && Math.abs(Math.log2(mp.view.k) + 11 - soft) < .02 ? 1000 : busy ? (slow ? 120 : 64) : slow ? 50 : 32)) return; var d = Math.min(1000, t - last); last = t; sync(d); clock(); if (!calm.matches && slow < 2) { wind += d / 170000; flow += d / 1000; } if (performance.now() - painted > 20 && performance.now() - zoomAt > 160) { ease(d); paint(); }
   })(0);
 })();
