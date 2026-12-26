@@ -264,7 +264,7 @@
       drawn = skin; x = fit(slab, w, h, 1); sun(x, cx, cy, rx, ry);
       low.forEach(function (P, n) { var z = n ? 1 : -1, y = cy + ry + (LOW - 40) * k; x.save(); x.beginPath(); x.moveTo(cx, y); P.forEach(function (p) { x.lineTo(p[0], p[1]); }); x.lineTo(cx + z * len, y - len / 2); x.closePath(); x.clip(); x.transform(z, -.5, 0, 1, cx, cy + ry); face(x, n, k, Math.max(0, n ? -cx : cx - w), Math.min(len, n ? w - cx : cx), dep); x.restore(); });
     }
-    fall.style.display = corner ? '' : 'none'; if (corner && (moved || !slow || (slow === 1 && turn % 2))) falls(w, h, cx, cy, ry, k, now, S.l);
+    fall.style.display = corner ? '' : 'none'; if (corner && (moved || slow !== 1 || turn % 2)) falls(w, h, cx, cy, ry, k, now, S.l);
     /* Блики на воде */
     var rip = !calm.matches && !slow; water.style.display = rip ? '' : 'none'; if (rip) ripples(w, h, ox, oy, k, now, S.f > .5 ? .08 : .1);
 
