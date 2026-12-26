@@ -51,7 +51,7 @@ function TMap(box, opt) {
   function k() { return Math.pow(2, me.z - 11); }
   me.screen = function (p) { return [(p[0] - me.c[0]) * k() + box.clientWidth / 2, (p[1] - me.c[1]) * k() + box.clientHeight / 2]; };
   me.at = function (sx, sy) { return [(sx - box.clientWidth / 2) / k() + me.c[0], (sy - box.clientHeight / 2) / k() + me.c[1]]; };
-  var lastZ, turned = -1e4, still = 0, from = null, full = true, home = null, homeZ, size = ''; function snap(v) { var d = window.devicePixelRatio || 1; return Math.round(v * d) / d; }
+  var lastZ, turned = -1e4, still = 0, from = null, full = true, home = null, homeZ, lay = 0, size = ''; function snap(v) { var d = window.devicePixelRatio || 1; return Math.round(v * d) / d; }
   /* Перетаскивание: слои сдвигаются целиком, это делает видеокарта. Картинки, метки и линии расставляются заново, только когда сдвинулись дальше запаса STEP */
   function rest() { goal = null; me.draw(); }
   var STEP = 96, cover = null, scaled = false; function slide() {
@@ -59,21 +59,22 @@ function TMap(box, opt) {
     if (me.z !== homeZ) { /* щипок или перелёт: слои растягиваются, метки остаются своего размера. Вышли за нарисованное или масштаб ушёл далеко: рисуем заново */
       var a = me.at(0, 0), b = me.at(box.clientWidth, box.clientHeight); if (s < .7 || s > 1.38 || a[0] < cover[0] || a[1] < cover[1] || b[0] > cover[2] || b[1] > cover[3]) return false;
       if (me.z !== lastZ) { lastZ = me.z; turned = performance.now(); clearTimeout(still); still = setTimeout(rest, 130); }
-      scaled = true; me.s = [0, 0]; shift(s); pins.forEach(function (n) { var p = me.screen(n.p); n.e.style.left = p[0] + 'px'; n.e.style.top = p[1] - 5 + 'px'; }); return true;
+      scaled = true; me.s = [0, 0]; shift(s); setPins(); return true;
     }
     if (scaled) return false; var o = me.screen([0, 0]), dx = snap(o[0] - from[0]), dy = snap(o[1] - from[1]); if (Math.abs(dx) > STEP || Math.abs(dy) > STEP) return false;
     me.s = [dx, dy]; shift(1); return true;
   }
+  function setPins() { var w = box.clientWidth, h = box.clientHeight; pins.forEach(function (n) { var p = me.screen(n.p); n.e.style.left = p[0] + 'px'; n.e.style.top = p[1] - 5 + 'px'; var d = p[0] < -90 - STEP || p[1] < -10 - STEP || p[0] > w + 90 + STEP || p[1] > h + 40 + STEP || (n.min && me.z < n.min) ? 'none' : '';  if (n.d !== d) { n.d = d; n.e.style.display = d; } }); }
   function shift(s) {
     var h = me.screen(home), o = me.screen([0, 0]), sc = s === 1 ? '' : ' scale(' + s + ')', X = s === 1 ? snap(h[0]) : h[0], Y = s === 1 ? snap(h[1]) : h[1]; L.style.transform = T.style.transform = 'translate3d(' + X + 'px,' + Y + 'px,0)' + sc;
     P.style.transform = 'translate3d(' + me.s[0] + 'px,' + me.s[1] + 'px,0)'; svg.style.transform = s === 1 ? P.style.transform : 'translate3d(' + (o[0] - s * from[0]) + 'px,' + (o[1] - s * from[1]) + 'px,0)' + sc;
-    box.view = { x: o[0], y: o[1], k: k(), lx: X, ly: Y, s: s, zoom: performance.now() - turned < 120 }; if (box.onview) box.onview();
+    box.view = { x: o[0], y: o[1], k: k(), lx: X, ly: Y, s: s, lay: lay, zoom: performance.now() - turned < 120 }; if (box.onview) box.onview();
   }
   function draw() {
     raf = 0; var w = box.clientWidth, h = box.clientHeight, q = k(); if (!w) return;
     me.c[0] = Math.max(153216, Math.min(633216, me.c[0])); me.c[1] = Math.max(274598, Math.min(517798, me.c[1])); if (slide()) return; full = scaled = false; me.s = [0, 0]; size = w + '_' + h;
     /* Картинки стоят относительно точки home, она меняется только с масштабом или далеко от неё */
-    var o = me.screen([0, 0]), far = home && me.screen(home), going = me.z !== lastZ && lastZ !== undefined, M = going ? Math.max(w, h) * .23 : STEP + 32, again = !home || homeZ !== me.z || Math.abs(far[0]) > 6000 || Math.abs(far[1]) > 6000; from = o; if (again) { home = me.c.slice(); homeZ = me.z; base.style.cssText = 'left:' + -home[0] * q + 'px;top:' + -home[1] * q + 'px;width:' + 786432 * q + 'px;height:' + 786432 * q + 'px'; }
+    var o = me.screen([0, 0]), far = home && me.screen(home), going = me.z !== lastZ && lastZ !== undefined, M = going ? Math.max(w, h) * .23 : STEP + 32, again = !home || homeZ !== me.z || Math.abs(far[0]) > 6000 || Math.abs(far[1]) > 6000; from = o; if (again) { lay++; home = me.c.slice(); homeZ = me.z; base.style.cssText = 'left:' + -home[0] * q + 'px;top:' + -home[1] * q + 'px;width:' + 786432 * q + 'px;height:' + 786432 * q + 'px'; }
     var tz = Math.max(0, Math.min(11, Math.ceil(me.z - .35))), seen = {}, a = me.at(-M, -M), b = me.at(w + M, h + M); cover = [a[0], a[1], b[0], b[1]];
     /* Сначала вид в четыре раза крупнее: его картинок две-четыре, приходят сразу и видно, что где. Поверх ложится чёткий, но только когда масштаб остановился: иначе колесо запрашивает картинки всех масштабов по пути */
     var now = performance.now(); if (me.z !== lastZ) { turned = lastZ === undefined ? -1e4 : now; lastZ = me.z; clearTimeout(still); still = setTimeout(rest, 130); }
@@ -89,7 +90,7 @@ function TMap(box, opt) {
     Object.keys(tiles).forEach(function (id) { var t = tiles[id]; if (!seen[id] && !t.dataset.ok) { if (t.wait) { t.wait.onload = null; t.wait.src = 'data:,'; t.wait = null; } t.src = 'data:,'; t.remove(); delete tiles[id]; } });
     Object.keys(tiles).forEach(function (id) { var g = id.split('_').map(Number), S2 = 384 * Math.pow(2, 11 - g[0]), p = [(g[1] * S2 - home[0]) * q, (g[2] * S2 - home[1]) * q], t = tiles[id], on = seen[id] ? '1' : ''; if (t.dataset.on !== on) t.dataset.on = on; if (!again && t.placed) return; t.placed = 1; t.style.left = p[0] + 'px'; t.style.top = p[1] + 'px'; t.style.width = t.style.height = S2 * q + .6 + 'px'; });
     clearTimeout(clean); clean = setTimeout(sweep, 400);
-    pins.forEach(function (n) { var p = me.screen(n.p); n.e.style.left = p[0] + 'px'; n.e.style.top = p[1] - 5 + 'px'; n.e.style.display = p[0] < -90 - STEP || p[1] < -10 - STEP || p[0] > w + 90 + STEP || p[1] > h + 40 + STEP || (n.min && me.z < n.min) ? 'none' : ''; });
+    setPins();
     shift(1); if (opt.after) opt.after(w, h); svg.textContent = ''; lines.forEach(function (l) {
       if (l.ring) { var g = document.createElementNS(NS, 'polygon'); [['points', l.ring.map(function (p) { return me.screen(p).join(','); }).join(' ')], ['stroke', '#f2c14e'], ['stroke-width', 3], ['stroke-dasharray', '9 7'], ['fill', '#f2c14e'], ['fill-opacity', .13]].forEach(function (z) { g.setAttribute(z[0], z[1]); }); svg.appendChild(g); return; }
       if (l.path) { [['rgba(12,12,13,.6)', l.w + 3], [l.c, l.w]].forEach(function (y) { var g = document.createElementNS(NS, 'polyline'); [['points', l.path.map(function (p) { return me.screen(p).map(Math.round).join(','); }).join(' ')], ['fill', 'none'], ['stroke', y[0]], ['stroke-width', y[1]], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['stroke-dasharray', l.dash || 'none']].forEach(function (z) { g.setAttribute(z[0], z[1]); }); svg.appendChild(g); }); return; }
