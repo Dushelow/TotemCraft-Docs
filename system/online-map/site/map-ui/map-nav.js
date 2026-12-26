@@ -35,14 +35,20 @@ function TMap(box, opt) {
   /* Дальний край мира: над землёй картинка залита фоном. Вырезаем его по точкам один раз при загрузке, и за деревьями и горами видно космос (map-air.js) */
   box.tile = url; function put(t, z, x, y, under) { // under: крупная картинка под чёткой, её край чуть подрезаем, чтобы не выглядывал размытым
     var S = 384 * Math.pow(2, 11 - z), tip = px(-10000, 64, -10000), X = x * S - tip[0], far = Math.max(Math.abs(X), Math.abs(X + S)), u = url(z, x, y); t.at = [z, x, y]; // номер и адрес нужны живой карте (map-world.js)
-    if (y * S > tip[1] + far / 2 + 1000 || !t.addEventListener) { t.src = u; return; }
+    /* Ближние и боковые края тоже режем в самой картинке: резать весь слой на каждом кадре дорого */
+    var low = px(10000, 0, 10000)[1] - 20, wide = 24e4 - 1728, near = Math.max(0, X, -X - S), rim = y * S <= tip[1] + far / 2 + 1000, cut = far > wide || (y + 1) * S > low - far / 2;
+    if (near >= wide || y * S >= low - near / 2) { setTimeout(function () { t.dispatchEvent(new Event('error')); }); return; }
+    if (!rim && !cut || !t.addEventListener) { t.src = u; return; }
     var i = new Image(); if (t.fetchPriority) i.fetchPriority = t.fetchPriority; t.wait = i;
     i.onerror = function () { t.dispatchEvent(new Event('error')); };
     i.onload = function () {
-      if (t.wait !== i) return; var n = i.naturalWidth, c = document.createElement('canvas'), q, m; c.width = c.height = n; q = c.getContext('2d', { willReadFrequently: true }); q.drawImage(i, 0, 0); m = q.getImageData(0, 0, n, n); var a = m.data, top = [];
+      if (t.wait !== i) return; var n = i.naturalWidth, c = document.createElement('canvas'), q, m; c.width = c.height = n; q = c.getContext('2d', { willReadFrequently: true }); q.drawImage(i, 0, 0);
+      if (rim) { m = q.getImageData(0, 0, n, n); var a = m.data, top = [];
       for (var j = 0; j < n; j++) { var end = Math.min(n, Math.ceil((tip[1] + Math.abs(X + (j + .5) * S / n) / 2 + 1000 - y * S) * n / S)); for (var h = 0; h < end; h++) { var o = (h * n + j) * 4; if (Math.max(Math.abs(a[o] - 26), Math.abs(a[o + 1] - 26), Math.abs(a[o + 2] - 26)) > 16) break; } top[j] = Math.max(0, h); }
       for (j = 0; j < n; j++) { h = under && top[j] ? Math.min(n, Math.max(top[j], top[j - 1] || 0, top[j + 1] || 0) + 1) : top[j]; while (h-- > 0) a[(h * n + j) * 4 + 3] = 0; }
-      q.putImageData(m, 0, 0); c.toBlob(function (b) { if (t.wait !== i || !b) return; var l = URL.createObjectURL(b); t.dataset.rim = 1; t.addEventListener('load', function () { URL.revokeObjectURL(l); }, { once: true }); t.src = l; });
+      q.putImageData(m, 0, 0); }
+      if (cut) { var e = n / S, v = under ? 1 : 0; q.globalCompositeOperation = 'destination-in'; q.setTransform(e, 0, 0, e, -X * e, -y * S * e - v); q.beginPath(); q.moveTo(-wide, tip[1] - 1e5); q.lineTo(wide, tip[1] - 1e5); q.lineTo(wide, low - wide / 2); q.lineTo(0, low); q.lineTo(-wide, low - wide / 2); q.fill(); }
+      c.toBlob(function (b) { if (t.wait !== i || !b) return; var l = URL.createObjectURL(b); if (rim) t.dataset.rim = 1; t.addEventListener('load', function () { URL.revokeObjectURL(l); }, { once: true }); t.src = l; });
     }; i.src = u;
   }
   /* Подложка: весь мир крупными кусками, всегда под картой. Пока грузится чёткое, видно её, а не пустоту */
@@ -69,11 +75,19 @@ function TMap(box, opt) {
   /* Метку двигает видеокарта: через left и top браузер раскладывал бы и рисовал все метки заново в каждом кадре */
   function pin(n, x, y) { n.e.xy = [x, y]; n.e.style.translate = snap(x) + 'px ' + snap(y) + 'px'; }
   function setPins() { var w = BW, h = BH, q = k(); /* размер экрана читаем один раз: если читать между сдвигами меток, браузер пересчитывает страницу на каждую метку */ pins.forEach(function (n) { var p = [(n.p[0] - me.c[0]) * q + w / 2, (n.p[1] - me.c[1]) * q + h / 2]; var d = p[0] < -90 - STEP || p[1] < -10 - STEP || p[0] > w + 90 + STEP || p[1] > h + 40 + STEP || (n.min && me.z < n.min) ? 'none' : ''; if (!d || n.d !== d) pin(n, p[0], p[1] - 5); if (n.d !== d) { n.d = d; n.e.style.display = d; } }); }
+  /* Крупные размытые картинки под чёткими не видно, а рисовать их стоит столько же: прячем, пока чёткие закрывают весь экран. Прозрачностью, а не visibility: так они готовы вернуться в тот же кадр */
+  function void_(x, y, S) { var X = Math.max(0, x - 393216, 393216 - x - S), Y = Math.max(0, y - 396198, 396198 - y - S); return X / 24e4 + Y / 121600 > 1.02; } /* за краем мира картинок нет и ждать их незачем */
+  function cull() {
+    var a = me.at(-2, -2), b = me.at(BW + 2, BH + 2), top = 0; Object.keys(sheets).forEach(function (lv) {
+      var S = sheets[lv].S; if (+lv < top) return; for (var x = Math.floor(a[0] / S); x <= b[0] / S; x++) for (var y = Math.floor(a[1] / S); y <= b[1] / S; y++) { var t = tiles[lv + '_' + x + '_' + y]; if (void_(x * S, y * S, S)) continue; if (!t || !t.dataset.ok || t.dataset.none) return; } top = +lv;
+    });
+    function see(e, on) { if (e.dim !== !on) { e.dim = !on; e.style.opacity = on ? '' : 0; } } see(base, !top); Object.keys(sheets).forEach(function (lv) { see(sheets[lv].e, +lv >= top); });
+  }
   function shift(s) {
     var o = me.screen([0, 0]), sc = s === 1 ? '' : ' scale(' + s + ')', q = k(), going = performance.now() - turned < 120, X = going ? o[0] : snap(o[0]), Y = going ? o[1] : snap(o[1]);
     /* Каждый масштаб картинок лежит на своём листе в родном размере: листы только двигает и растягивает видеокарта, сами картинки больше не раскладываются и не рисуются заново */
     function place(e, x, y, u) { e.style.transform = 'translate3d(' + (X + x * q) + 'px,' + (Y + y * q) + 'px,0) scale(' + u * q + ')'; } place(base, 0, 0, 256);
-    Object.keys(sheets).forEach(function (lv) { var h = sheets[lv]; place(h.e, h.x * h.S, h.y * h.S, h.S / 384); });
+    Object.keys(sheets).forEach(function (lv) { var h = sheets[lv]; place(h.e, h.x * h.S, h.y * h.S, h.S / 384); }); cull();
     P.style.transform = 'translate3d(' + me.s[0] + 'px,' + me.s[1] + 'px,0)'; svg.style.transform = s === 1 ? P.style.transform : 'translate3d(' + (o[0] - s * from[0]) + 'px,' + (o[1] - s * from[1]) + 'px,0)' + sc;
     box.view = { x: o[0], y: o[1], k: q, w: BW, h: BH, s: s, zoom: going }; if (box.onview) box.onview();
   }
@@ -89,7 +103,7 @@ function TMap(box, opt) {
     jobs.forEach(function (job) { var lv = job[0], a = job[1], b = job[2];
       var S = 384 * Math.pow(2, 11 - lv); if (lv > 3) for (var x = Math.floor(a[0] / S); x <= b[0] / S; x++) for (var y = Math.floor(a[1] / S); y <= b[1] / S; y++) {
         var id = lv + '_' + x + '_' + y, t = tiles[id]; seen[id] = 1;
-        if (!t) { t = tiles[id] = el('img', { alt: '', style: 'opacity:0', on: { load: function () { this.dataset.ok = 1; this.style.opacity = 1; clearTimeout(clean); clean = setTimeout(sweep, 250); }, error: function () { this.dataset.ok = 1; } } }); var rough = job === jobs[0]; if (rough) t.fetchPriority = 'high'; put(t, lv, x, y, rough); var h = sheets[lv]; if (!h) { h = sheets[lv] = { e: el('div', { className: 'mp-v', style: 'z-index:' + lv }), S: S, x: x, y: y }; T.appendChild(h.e); } t.style.zIndex = lv; t.style.left = (x - h.x) * 384 + 'px'; t.style.top = (y - h.y) * 384 + 'px'; h.e.appendChild(t); }
+        if (!t) { t = tiles[id] = el('img', { alt: '', style: 'opacity:0', on: { load: function () { this.dataset.ok = 1; this.style.opacity = 1; cull(); clearTimeout(clean); clean = setTimeout(sweep, 250); }, error: function () { this.dataset.ok = this.dataset.none = 1; } } }); var rough = job === jobs[0]; if (rough) t.fetchPriority = 'high'; put(t, lv, x, y, rough); var h = sheets[lv]; if (!h) { h = sheets[lv] = { e: el('div', { className: 'mp-v', style: 'z-index:' + lv }), S: S, x: x, y: y }; T.appendChild(h.e); } t.style.zIndex = lv; t.style.left = (x - h.x) * 384 + 'px'; t.style.top = (y - h.y) * 384 + 'px'; h.e.appendChild(t); }
       }
     });
     /* Проскочили масштаб или место, а картинка ещё в пути: отменяем, чтобы не задерживала нужные */

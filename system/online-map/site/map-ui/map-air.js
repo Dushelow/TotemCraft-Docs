@@ -14,9 +14,12 @@
   /* Сколько движения тянет устройство: 0 всё, 1 без бликов и реже, 2 движется только сама карта. Начинаем с догадки, дальше смотрим на настоящие кадры и запоминаем на сутки */
   var slow = matchMedia('(pointer: coarse)').matches || (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4 ? 1 : 0;
   try { var kept = JSON.parse(localStorage.getItem('tcAir2') || 'null'); if (kept && Date.now() - kept.at < 864e5) slow = Math.max(slow, kept.slow); } catch (e) {}
+  /* Браузер без видеокарты: всё рисует процессор, и дороже всего слои во весь экран, особенно со смешением цвета. Там без бликов и теней облаков, а цвет суток ложится простой краской */
+  var bare = (function () { try { var g = document.createElement('canvas').getContext('webgl', { failIfMajorPerformanceCaveat: true }), e = g && g.getExtension('WEBGL_lose_context'); if (e) e.loseContext(); return !g; } catch (x) { return true; } })(); if (bare) slow = 2;
+  var tint = document.createElement('div'); tint.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none'; if (bare) mp.insertBefore(tint, shade);
+  function paintOf(c) { var a = Math.max(.001, 1 - (c[0] + c[1] + c[2]) / 765); return 'rgba(' + c.map(function (v) { return Math.round(Math.max(0, 115 * (v / 255 - 1 + a) / a)); }) + ',' + a.toFixed(3) + ')'; }
   function level(n, keep) { slow = n; drawn = lit = ''; if (keep) try { localStorage.setItem('tcAir2', JSON.stringify({ slow: n, at: Date.now() })); } catch (e) {} }
-  function pad(zoom) { var w = mp.view.w, v = Math.round(zoom ? Math.max(w, mp.view.h) * .22 : Math.min(96, w * .12)); if (v === PAD) return; PAD = v; ground.forEach(function (c) { c.style.left = c.style.top = -v + 'px'; c.style.width = c.style.height = 'calc(100% + ' + 2 * v + 'px)'; }); }
-  var layers = [].slice.call(mp.querySelectorAll('.mp-l'));
+  function pad(zoom) { var w = mp.view.w, v = Math.round(zoom ? Math.max(w, mp.view.h) * .22 : Math.min(160, w * .12)); if (v === PAD) return; PAD = v; ground.forEach(function (c) { c.style.left = c.style.top = -v + 'px'; c.style.width = c.style.height = 'calc(100% + ' + 2 * v + 'px)'; }); }
 
   /* Бесшовный узор облаков: белый цвет, меняется только прозрачность */
   function cloud(rgb, lo, hi, thin) {
@@ -53,7 +56,7 @@
   });
   var spot = document.createElement('canvas'); spot.width = spot.height = 128; (function (x) { var g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(255,206,130,1)'); g.addColorStop(.35, 'rgba(255,180,95,.5)'); g.addColorStop(1, 'rgba(255,150,60,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); })(spot.getContext('2d'));
 
-  var shape = [], clipped = '', place = '', drawn = '', baseAt = null, fade = null, lvl = null, lit = '', turn = 0, painted = 0, hour = 13, wind = 0, raf = 0, last = 0, soft = null; /* soft: масштаб с задержкой. Узоры выбирают размер по нему, поэтому после приближения перетекают, а не сменяются рывком */
+  var shape = [], place = '', drawn = '', baseAt = null, fade = null, lvl = null, lit = '', turn = 0, painted = 0, hour = 13, wind = 0, raf = 0, last = 0, soft = null; /* soft: масштаб с задержкой. Узоры выбирают размер по нему, поэтому после приближения перетекают, а не сменяются рывком */
   /* Огни места: готовая картинка, её только двигает и растягивает видеокарта. Размер верный в каждом кадре, ничего не раздувается и не догоняет масштаб. Обычное наложение, без сложения света: соседние огни не сливаются в белое пятно */
   lamps.forEach(function (l) {
     var c = document.createElement('canvas'), x, W = 128; c.width = 256; c.height = 154; x = c.getContext('2d'); x.globalAlpha = .45; x.drawImage(spot, 0, 0, 256, 154); x.globalCompositeOperation = 'lighter';
@@ -86,16 +89,17 @@
   var SKY = [ { P: 1700, Q: 850, D: .125, f: .06, v: [5, 1.5], o: .3, draw: function (x, w, h) { pattern(x, mist, 0, 0, 1, w, h, 1700, 1, 0, 0); } }, { P: 1040, Q: 520, D: .125, f: .096, v: [-4, 2], o: .2, draw: function (x, w, h) { pattern(x, mist, 0, 0, 1, w, h, 1040, 1, 0, 0); } },
     { P: 512, Q: 512, D: 1, f: .06, v: [2, .6], star: .75, img: farStars }, { P: 512, Q: 512, D: 1, f: .132, v: [5, 1.5], star: 1, img: nearStars } ], skySize = '', skyHour = '', space = document.createElement('div');
   space.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none'; mp.insertBefore(space, slab); space.append(back);
-  SKY.forEach(function (l) { l.e = document.createElement('canvas'); l.e.style.cssText = 'position:absolute;left:0;top:0;will-change:transform'; space.append(l.e); });
+  SKY.forEach(function (l) { l.e = document.createElement('canvas'); l.e.style.cssText = 'position:absolute;left:0;top:0;will-change:transform'; if (!bare) space.append(l.e); });
   function skyPaint(w, h) {
-    if (skySize !== w + '_' + h) { skySize = w + '_' + h; SKY.forEach(function (l) {
+    if (bare) skySize = w + '_' + h; else if (skySize !== w + '_' + h) { skySize = w + '_' + h; SKY.forEach(function (l) {
       var W = w + l.P, H = h + l.Q, x; l.e.style.width = W + 'px'; l.e.style.height = H + 'px'; x = fit(l.e, W, H, l.D); if (l.img) { x.fillStyle = x.createPattern(l.img, 'repeat'); x.fillRect(0, 0, W, H); } else l.draw(x, W, H); }); }
-    var at = Math.round(hour * 30); if (skyHour === at + skySize) return; skyHour = at + skySize;
-    for (var i = 0; SPACE[i + 1][0] < hour; i++); var a = SPACE[i], b = SPACE[i + 1], u = (hour - a[0]) / (b[0] - a[0]), x = fit(back, w, h, .25), st = mix(a[3], b[3], u);
+    var at = Math.round(hour * (bare ? 3 : 30)); if (skyHour === at + skySize) return; skyHour = at + skySize;
+    for (var i = 0; SPACE[i + 1][0] < hour; i++); var a = SPACE[i], b = SPACE[i + 1], u = (hour - a[0]) / (b[0] - a[0]), x = fit(back, w, h, bare ? 1 : .25), st = mix(a[3], b[3], u);
     function col(n) { return 'rgb(' + a[n].map(function (v, q) { return Math.round(mix(v, b[n][q], u)); }) + ')'; } var g = x.createLinearGradient(0, 0, w * .4, h); g.addColorStop(0, col(1)); g.addColorStop(1, col(2)); x.fillStyle = g; x.fillRect(0, 0, w, h);
-    SKY.forEach(function (l) { l.e.style.opacity = l.star ? l.star * st : l.o; });
+    SKY.forEach(function (l) { var o = l.star ? l.star * st : l.o; if (!bare) l.e.style.opacity = o; else if (l.img) { x.globalAlpha = o; x.fillStyle = x.createPattern(l.img, 'repeat'); x.fillRect(0, 0, w, h); x.globalAlpha = 1; } else pattern(x, mist, 0, 0, 1, w, h, l.P, o, 0, 0); });
   }
   function skyMove(cx, cy, w, h) {
+    if (bare) return; /* небо одной картинкой, стоит на месте */
     SKY.forEach(function (l) { var X = (cx - w / 2) * l.f + flow * l.v[0], Y = (cy - h / 2) * l.f + flow * l.v[1]; l.e.style.transform = 'translate3d(' + (((X % l.P) + l.P) % l.P - l.P).toFixed(2) + 'px,' + (((Y % l.Q) + l.Q) % l.Q - l.Q).toFixed(2) + 'px,0)'; });
   }
 
@@ -134,7 +138,7 @@
   function spotOn(V, w, h) { var k = V.k; return [w / 2 + (V.x + CX * k - w / 2) * FAR - WIDE * RX * k / 2, h / 2 + (V.y + CY * k - h / 2) * FAR - WIDE * RY * k / 2 - .06 * RY * k]; }
   function drift(V, w, h, S) {
     /* Приближаем: облака растворяются постепенно, вместе с масштабом, а не в один миг */
-    var k = V.k, high = ((1 - ramp(Math.log2(k) + 11, 2, 3.4)) * .85).toFixed(2), now = performance.now(); if (live) high = '0.00'; if (over.high !== high) { over.high = high; over.style.opacity = high; over.gone = +high ? 0 : now + 900; }
+    var k = V.k, high = ((1 - ramp(Math.log2(k) + 11, 2, 3.4)) * .85).toFixed(2), now = performance.now(); if (live || bare) high = '0.00'; if (over.high !== high) { over.high = high; over.style.opacity = high; over.gone = +high ? 0 : now + 900; }
     if (over.gone !== undefined && over.gone && now > over.gone) return;
     var P = spotOn(V, w, h); over.style.transform = 'translate3d(' + P[0].toFixed(2) + 'px,' + P[1].toFixed(2) + 'px,0) scale(' + (WIDE * RX * k / FW).toFixed(5) + ')';
     if (+high && (part || now - puffAt > (slow ? 600 : 320)) && now - Math.max(dragAt, zoomAt) > 200) { if (!part) { var tone = S.l.join(); if (puffKey && (slow > 1 || calm.matches) && tone === puffKey) return; puffKey = tone; if (slow < 2 && !calm.matches) sail += Math.min(.8, (now - puffAt) / 1000); puffAt = now; } do weather(S, V, w, h); while (part && !level0); }
@@ -308,11 +312,7 @@
   }
   /* Небо и облачка: только сдвиг готовых картинок, поэтому на каждом кадре */
   function move(S) { var V = mp.view; if (!V) return; var w = V.w, h = V.h; if (space.style.display !== 'none') { skyMove(V.x + CX * V.k, V.y + CY * V.k, w, h); sun(V.x + CX * V.k, V.y + CY * V.k, RX * V.k, RY * V.k); } S = S || sky(hour); drift(V, w, h, S); lights(V, w, h, S.f * (past + (1 - past) * (1 - ramp(soft, 5, 7)) * .8)); }
-  /* Обрезка картинок карты по краю мира, в точках экрана. Края не видно: обрезки нет, видеокарте не нужна маска */
-  function trim() {
-    var V = mp.view, k = V.k, w = V.w, h = V.h, cx = V.x + CX * k, cy = V.y + CY * k, half = (RX - SIDE) * k, roof = cy - RY * k - 3000 * k - 50, side = cy + RY * k - half / 2 + LOW * k;
-    var clip = !edge(cx, cy, w, h, k) ? '' : 'polygon(' + [[cx - half, roof], [cx + half, roof], [cx + half, side], [cx, cy + (RY + LOW) * k], [cx - half, side]].map(function (p) { return p[0].toFixed(2) + 'px ' + p[1].toFixed(2) + 'px'; }).join(',') + ')'; if (clip !== clipped) { clipped = clip; layers.forEach(function (l) { l.style.clipPath = clip; }); }
-  }
+  /* Картинки карты обрезаны по краю мира ещё при загрузке (put в map-nav.js): обрезать слой на каждом кадре дорого */
   function edge(cx, cy, w, h, k) { return [[0, 0], [w, 0], [0, h], [w, h]].some(function (p) { return Math.abs(p[0] - cx) / RX / k + Math.abs(p[1] - cy) / RY / k > .985; }); }
   /* Живая карта (map-world.js): рисует землю, воду, свет, погоду и облака вместо бликов, теней, огней и облаков отсюда. live: она уже на экране, past: сколько от прежнего вида осталось (уходит плавно).
      Включается, когда на сервере есть данные мира. Не вышло: всё остаётся как без неё */
@@ -329,7 +329,6 @@
     if (!k) return; var cx = ox + CX * k, cy = oy + CY * k, rx = RX * k, ry = RY * k, x;
     /* Обрезка простая и всегда одна: бока и низ каменной стены. Дальний край вырезан в самих картинках (put в map-nav.js) */
     var half = RX - SIDE, side = cy + ry - half * k / 2 + LOW * k; var roof = cy - ry - 3000 * k - 50; shape = [[cx - half * k, roof], [cx + half * k, roof], [cx + half * k, side], [cx, cy + ry + LOW * k], [cx - half * k, side]];
-    trim();
     function outline(x) { x.beginPath(); (corner ? shape.slice(0, 2).concat(low[1].slice().reverse(), low[0]) : shape).forEach(function (p, i) { if (i) x.lineTo(p[0], p[1]); else x.moveTo(p[0], p[1]); }); x.closePath(); }
     var corner = edge(cx, cy, w, h, k);
 
@@ -354,20 +353,21 @@
     var rip = !calm.matches && !slow && past; water.style.display = rip ? '' : 'none'; if (rip && (moved || turn % 2)) ripples(w, h, ox, oy, k, now, S.f > .5 ? .08 : .1);
 
     /* Тени облаков: размытые, хватает четверти точек. На самом слабом устройстве стоят */
-    haze.style.display = past ? '' : 'none'; if (past && (moved || !(turn % 4) || Math.abs(soft - Math.log2(k) - 11) > .01)) shadows(); function shadows() {
+    haze.style.display = past && !bare ? '' : 'none'; if (past && !bare && (moved || !(turn % 4) || Math.abs(soft - Math.log2(k) - 11) > .01)) shadows(); function shadows() {
     x = fit(haze, w, h, .25); x.save(); outline(x); if (corner) { x.clip(); x.beginPath(); x.moveTo(cx, cy - ry + 700 * k); x.lineTo(cx + rx, cy + 700 * k); x.lineTo(cx + rx, h + 9); x.lineTo(cx - rx, h + 9); x.lineTo(cx - rx, cy + 700 * k); x.closePath(); } x.clip(); var power = S.s * .6, far = 1 - ramp(soft, 2, 3.4); /* один узор на всех масштабах, закреплён за землёй. Издали к нему добавляются тени самих облаков и тают вместе с ними */
     inky(x, cx, cy, k, power * far); pattern(x, dark, ox, oy, k, w, h, 70000, power * (1 - .5 * far), wind * .3, wind * .18);
     x.restore(); }
     /* Цвет света и огни стоят на месте: рисуем, только когда сдвинулась карта, прошло время или догрузился край */
     var plain = S.l.every(function (v) { return v > 253; }), /* с живой картой огни мест видны издалека, вблизи их сменяют настоящие лампы */ lampy = S.f > .02 && past > .01, rims = corner ? [].filter.call(mp.querySelectorAll('.mp-l img[data-rim]'), function (i) { return i.complete && i.naturalWidth; }) : [], glows = key + Math.round(hour * 30) + '_' + rims.length + (lampy ? '_' + Math.round(past * 20) : '');
-    shade.style.display = plain || !past && !corner ? 'none' : ''; if (glows !== lit) { lit = glows; if (!plain) light(); }
+    shade.style.display = plain || bare || !past && !corner ? 'none' : ''; if (bare) { tint.style.display = !plain && past ? '' : 'none'; if (!plain) tint.style.background = paintOf(S.l); } if (glows !== lit) { lit = glows; if (!plain && !bare) light(); }
     function light() {
     x = fit(shade, w, h, .5); x.save(); outline(x); x.clip(); x.fillStyle = 'rgb(' + S.l + ')'; x.fillRect(0, 0, w, h);
     /* земля у огней светлее. Пятно закреплено за миром и растёт вместе с картой, поэтому при зуме перерисовывать его не нужно */
     if (lampy) { x.globalCompositeOperation = 'lighter'; x.globalAlpha = S.f * .85 * past; lamps.forEach(function (l) { var X = ox + l.p[0] * k, Y = oy + l.p[1] * k, R = (l.city ? 140 : 60) * 12 * k; if (R > 2 && X > -R && Y > -R && X < w + R && Y < h + R) x.drawImage(spot, X - R, Y - R * .6, R * 2, R * 1.2); }); }
     x.restore();
     if (corner) { /* у дальнего края свет ложится на деревья и горы, но не на космос за ними */
-      var box = mp.getBoundingClientRect(), m = fit(tmp, w, h, .5), any = false; rims.forEach(function (i) { var q = i.getBoundingClientRect(); if (q.right < box.left || q.left > box.right || q.bottom < box.top || q.top > box.bottom) return; any = true; m.drawImage(i, q.left - box.left + PAD, q.top - box.top + PAD, q.width, q.height); });
+      /* место картинки считаем сами: спрашивать браузер значит заставить его пересчитать страницу */
+      var m = fit(tmp, w, h, .5), any = false; rims.forEach(function (i) { var D = 384 * Math.pow(2, 11 - i.at[0]) * k, X = ox + i.at[1] * D, Y = oy + i.at[2] * D; if (X > w || Y > h || X + D < 0 || Y + D < 0) return; any = true; m.drawImage(i, X, Y, D, D); });
       var far = 1000 * k; x.save(); x.beginPath(); x.moveTo(cx - rx, -9); x.lineTo(cx + rx, -9); x.lineTo(cx + rx, cy + far); x.lineTo(cx, cy - ry + far); x.lineTo(cx - rx, cy + far); x.closePath(); x.clip(); if (any) { x.globalCompositeOperation = 'destination-in'; x.drawImage(tmp, 0, 0, tmp.width * 2, tmp.height * 2); } else x.clearRect(0, 0, w, h); x.restore();
     }
     }
@@ -377,10 +377,10 @@
   function ask() { if (!raf) raf = requestAnimationFrame(paint); }
   /* Карта сдвинулась: пока хватает запаса, двигаем готовые слои. Сменился масштаб или запас кончился: рисуем сразу */
   mp.onview = function () {
-    trim(); var V = mp.view, d = drawnAt, w = V.w, h = V.h; if (!d || d[3] !== w || d[4] !== h) return paint();
+    var V = mp.view, d = drawnAt, w = V.w, h = V.h; if (!d || d[3] !== w || d[4] !== h) return paint();
     var s = V.k / d[2], q = s === 1 ? window.devicePixelRatio || 1 : 1e3, X, Y, full = function (o, n) { return o <= 1 && o + s * (n + 2 * PAD) >= n - 1; }; X = V.x + PAD - s * (d[0] + PAD); Y = V.y + PAD - s * (d[1] + PAD);
     if ((s !== 1 && !V.zoom && V.s === 1) || s < .7 || s > 1.45 || !full(X - PAD, w) || !full(Y - PAD, h)) return paint();
-    dragAt = performance.now(); if (s !== 1) zoomAt = dragAt; var t = 'translate3d(' + Math.round(X * q) / q + 'px,' + Math.round(Y * q) / q + 'px,0)' + (s === 1 ? '' : ' scale(' + s + ')'); ground.forEach(function (c) { c.style.transform = t; }); move();
+    dragAt = performance.now(); if (s !== 1) zoomAt = dragAt; var t = 'translate3d(' + Math.round(X * q) / q + 'px,' + Math.round(Y * q) / q + 'px,0)' + (s === 1 ? '' : ' scale(' + s + ')'); ground.forEach(function (c) { if (c.style.display !== 'none') c.style.transform = t; }); move(); /* спрятанные слои не трогаем: при показе их всё равно рисуют заново */
   }; if (mp.view) paint(); new ResizeObserver(ask).observe(mp);
 
   /* Часы: игровое время и время устройства, слева от стрелки севера. Игровое приходит с сервера вместе с чатом (/live), между ответами идёт само */
@@ -398,6 +398,6 @@
   (function tick(t) {
     requestAnimationFrame(tick); if (document.hidden || !t) { prev = 0; return; } if (!document.hasFocus() || t - prev > 250) { prev = seen = late = bad = sum = 0; }
     if (prev) { seen++; sum += t - prev; if (t - prev > 38) late++; if (seen >= 45) { bad = late > 15 && t > 6000 ? bad + 1 : 0; var avg = sum / seen; if (trial) { if (++trial.n > 1) { if (avg > trial.avg * .8) { level(trial.slow); done = true; } else level(slow, true); trial = null; bad = 0; } } else if (bad > 1 && live && world.worse()) bad = 0; else if (bad > 1 && slow < 2 && !done) { trial = { slow: slow, avg: avg, n: 0 }; bad = 0; level(slow + 1); } seen = late = sum = 0; } } prev = t;
-    var busy = t - dragAt < 150; if (t - last < ((calm.matches || slow > 1) && mp.view && soft !== null && Math.abs(Math.log2(mp.view.k) + 11 - soft) < .02 ? 1000 : busy ? (slow ? 120 : 64) : slow ? 50 : 32)) return; var d = Math.min(1000, t - last); last = t; sync(d); clock(); if (!calm.matches && slow < 2) { wind += d / 170000; flow += d / 1000; } if (performance.now() - painted > 20 && performance.now() - zoomAt > 160) { ease(d); paint(); }
+    var busy = t - dragAt < 150; if (t - last < ((calm.matches || slow > 1) && mp.view && soft !== null && Math.abs(Math.log2(mp.view.k) + 11 - soft) < .02 ? 1000 : busy ? (slow ? 120 : 64) : slow ? 50 : 32)) return; var d = Math.min(1000, t - last); last = t; sync(d); clock(); if (busy && !live) return; /* карту тянут: рисунок едет вместе с ней, перерисовывать его незачем */ if (!calm.matches && slow < 2) { wind += d / 170000; flow += d / 1000; } if (performance.now() - painted > 20 && performance.now() - zoomAt > 160) { ease(d); paint(); }
   })(0);
 })();
