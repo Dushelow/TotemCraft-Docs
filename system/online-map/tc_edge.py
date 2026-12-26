@@ -133,7 +133,7 @@ def cut(img, deep, tx, ty):
     kind = np.where((y > ground - 34 + 20 * r) & (cloud(c + 1700, y, 13) + .12 * r > .76), MOSS, kind)
     kind = np.where((y > e["floor"][c]) & (y <= top), SEA, kind)
     pic = blocks()[kind, sy, np.broadcast_to(sx, y.shape)]; rock = (kind != DIRT) & (kind != SEA) & (kind != MOSS)
-    mean = blocks().mean((1, 2, 3))[kind]; pic = pic * np.where(rock, 1 + .5 * ((122 - 44 * d) / mean - 1), 1)[..., None]     # соседние породы ближе по яркости
+    mean = blocks().mean((1, 2, 3))[kind]; pic = pic * np.where(rock, 1 + .6 * ((126 - 30 * d) / mean - 1), 1)[..., None]     # соседние породы ближе по яркости
     # уступы: выступающий блок светлее, сверху у него кромка, под ним и справа от него тень
     step = lambda a, b: np.floor(bumps(a, b) * 15)
     q, over, side_ = step(c, y), step(c, y + 1), step(c - 1, y); ledge = 1 + .035 * (q - 7)
@@ -142,7 +142,9 @@ def cut(img, deep, tx, ty):
     zero = np.zeros_like(y); hang = (cloud(c + 2600, zero, 17) - .5) * 70 * (.35 + .65 * noise(c + 40, zero)); green, seen = vine()
     leaf = (y <= ground) & (y > ground - hang) & seen[sy, np.broadcast_to(sx, y.shape)] & (e["floor"][c] >= top)
     pic = np.where(leaf[..., None], green[sy, np.broadcast_to(sx, y.shape)], pic)
-    light = np.where(kind == SEA, 1 - .35 * d, (1 - .6 * d ** 1.1) * ledge * (1 + (r - .5) * .1))
+    # крупные пятна света и тени. К дну сходят на нет: там стену продолжает map-air.js
+    spots = 1 + ((y - low - 2) / 20).clip(0, 1) * (.5 * (cloud(c + 3300, y, 61) - .5) + .3 * (cloud(c + 4100, y, 25) - .5))
+    light = np.where(kind == SEA, 1 - .35 * d, (1 - .4 * d ** 1.1) * spots * ledge * (1 + (r - .5) * .1))
     pic = pic * (light * np.array(LIGHT)[side])[..., None]
     pic[y < low] = Image.new("RGB", (1, 1), config()["renders"][RENDER]["bgcolor"]).getpixel((0, 0))
     img.paste(Image.fromarray(pic.clip(0, 255).astype(np.uint8)), (0, 0), Image.fromarray(mask.astype(np.uint8) * 255))
