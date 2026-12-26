@@ -29,7 +29,7 @@ var toastTimer; function toast(t) { var e = document.querySelector('.tc-toast');
 
 /* ---------- Движок: куски карты, перетаскивание, масштаб, метки и линии. Точки в единицах самого крупного масштаба Overviewer ---------- */
 function TMap(box, opt) {
-  opt = opt || {}; box.classList.add('mp'); var me = this, L = el('div', { className: 'mp-l' }), T = el('div', { className: 'mp-l' }), NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), base = el('div', { className: 'mp-b' }), pins = [], lines = [], tiles = {}, raf = 0;
+  opt = opt || {}; box.classList.add('mp'); var me = this, L = el('div', { className: 'mp-l' }), T = el('div', { className: 'mp-l' }), NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), P = el('div', { className: 'mp-p' }), base = el('div', { className: 'mp-b' }), pins = [], lines = [], tiles = {}, raf = 0;
   svg.setAttribute('class', 'ln'); L.appendChild(base);
   function url(z, x, y) { var u = ''; for (var n = z - 1; n >= 0; n--) u += '/' + ((x >> n & 1) + 2 * (y >> n & 1)); return opt.tiles + u + opt.ext; }
   /* Дальний край мира: над землёй картинка залита фоном. Вырезаем его по точкам один раз при загрузке, и за деревьями и горами видно космос (map-air.js) */
@@ -46,17 +46,24 @@ function TMap(box, opt) {
     }; i.src = u;
   }
   /* Подложка: весь мир крупными кусками, всегда под картой. Пока грузится чёткое, видно её, а не пустоту */
-  for (var bx = 1; bx <= 6; bx++) for (var by = 2; by <= 5; by++) base.appendChild(el('img', { alt: '', style: 'opacity:0;left:' + bx * 12.5 + '%;top:' + by * 12.5 + '%', on: { load: function () { this.style.opacity = 1; }, error: function () { this.remove(); } } })), put(base.lastChild, 3, bx, by, true); /* за краем мира картинок нет: оставляем пусто */ [L, T, svg].forEach(function (e) { box.appendChild(e); });
-  me.c = opt.c || [393216, 396198]; me.z = opt.z === undefined ? 2.4 : opt.z; var MIN = 1.6, MAX = 10;
+  for (var bx = 1; bx <= 6; bx++) for (var by = 2; by <= 5; by++) base.appendChild(el('img', { alt: '', style: 'opacity:0;left:' + bx * 12.5 + '%;top:' + by * 12.5 + '%', on: { load: function () { this.style.opacity = 1; }, error: function () { this.remove(); } } })), put(base.lastChild, 3, bx, by, true); /* за краем мира картинок нет: оставляем пусто */ [L, T, svg, P].forEach(function (e) { box.appendChild(e); });
+  me.s = [0, 0]; me.c = opt.c || [393216, 396198]; me.z = opt.z === undefined ? 2.4 : opt.z; var MIN = 1.6, MAX = 10;
   function k() { return Math.pow(2, me.z - 11); }
   me.screen = function (p) { return [(p[0] - me.c[0]) * k() + box.clientWidth / 2, (p[1] - me.c[1]) * k() + box.clientHeight / 2]; };
   me.at = function (sx, sy) { return [(sx - box.clientWidth / 2) / k() + me.c[0], (sy - box.clientHeight / 2) / k() + me.c[1]]; };
-  var lastZ, turned = -1e4, still = 0;
+  var lastZ, turned = -1e4, still = 0, from = null, full = true, home = null, homeZ, size = ''; function snap(v) { var d = window.devicePixelRatio || 1; return Math.round(v * d) / d; }
+  /* Перетаскивание: слои сдвигаются целиком, это делает видеокарта. Картинки, метки и линии расставляются заново, только когда сдвинулись дальше запаса STEP */
+  var STEP = 96; function slide() {
+    if (full || !from || me.z !== lastZ || size !== box.clientWidth + '_' + box.clientHeight) return false; var o = me.screen([0, 0]), dx = snap(o[0] - from[0]), dy = snap(o[1] - from[1]); if (Math.abs(dx) > STEP || Math.abs(dy) > STEP) return false;
+    me.s = [dx, dy]; shift(); return true;
+  }
+  function shift() { var h = me.screen(home), t = 'translate3d(' + snap(h[0]) + 'px,' + snap(h[1]) + 'px,0)', o = me.screen([0, 0]), q = 'translate3d(' + me.s[0] + 'px,' + me.s[1] + 'px,0)'; L.style.transform = T.style.transform = t; svg.style.transform = P.style.transform = q; box.view = { x: o[0], y: o[1], k: k(), lx: snap(h[0]), ly: snap(h[1]) }; if (box.onview) box.onview(); }
   function draw() {
     raf = 0; var w = box.clientWidth, h = box.clientHeight, q = k(); if (!w) return;
-    me.c[0] = Math.max(153216, Math.min(633216, me.c[0])); me.c[1] = Math.max(274598, Math.min(517798, me.c[1]));
-    var o = me.screen([0, 0]); base.style.cssText = 'left:' + o[0] + 'px;top:' + o[1] + 'px;width:' + 786432 * q + 'px;height:' + 786432 * q + 'px';
-    var tz = Math.max(0, Math.min(11, Math.ceil(me.z - .35))), seen = {}, a = me.at(0, 0), b = me.at(w, h);
+    me.c[0] = Math.max(153216, Math.min(633216, me.c[0])); me.c[1] = Math.max(274598, Math.min(517798, me.c[1])); if (slide()) return; full = false; me.s = [0, 0]; size = w + '_' + h;
+    /* Картинки стоят относительно точки home, она меняется только с масштабом или далеко от неё */
+    var o = me.screen([0, 0]), far = home && me.screen(home), again = !home || homeZ !== me.z || Math.abs(far[0]) > 6000 || Math.abs(far[1]) > 6000; from = o; if (again) { home = me.c.slice(); homeZ = me.z; base.style.cssText = 'left:' + -home[0] * q + 'px;top:' + -home[1] * q + 'px;width:' + 786432 * q + 'px;height:' + 786432 * q + 'px'; }
+    var tz = Math.max(0, Math.min(11, Math.ceil(me.z - .35))), seen = {}, a = me.at(-STEP - 32, -STEP - 32), b = me.at(w + STEP + 32, h + STEP + 32);
     /* Сначала вид в четыре раза крупнее: его картинок две-четыре, приходят сразу и видно, что где. Поверх ложится чёткий, но только когда масштаб остановился: иначе колесо запрашивает картинки всех масштабов по пути */
     var now = performance.now(); if (me.z !== lastZ) { turned = lastZ === undefined ? -1e4 : now; lastZ = me.z; clearTimeout(still); still = setTimeout(me.draw, 130); }
     (now - turned < 120 ? [tz - 2] : [tz - 2, tz]).forEach(function (lv) {
@@ -67,10 +74,10 @@ function TMap(box, opt) {
     });
     /* Проскочили масштаб или место, а картинка ещё в пути: отменяем, чтобы не задерживала нужные */
     Object.keys(tiles).forEach(function (id) { var t = tiles[id]; if (!seen[id] && !t.dataset.ok) { if (t.wait) { t.wait.onload = null; t.wait.src = 'data:,'; t.wait = null; } t.src = 'data:,'; t.remove(); delete tiles[id]; } });
-    Object.keys(tiles).forEach(function (id) { var g = id.split('_').map(Number), S2 = 384 * Math.pow(2, 11 - g[0]), p = me.screen([g[1] * S2, g[2] * S2]), t = tiles[id]; t.dataset.on = seen[id] ? 1 : ''; t.style.left = p[0] + 'px'; t.style.top = p[1] + 'px'; t.style.width = t.style.height = S2 * q + .6 + 'px'; });
+    Object.keys(tiles).forEach(function (id) { var g = id.split('_').map(Number), S2 = 384 * Math.pow(2, 11 - g[0]), p = [(g[1] * S2 - home[0]) * q, (g[2] * S2 - home[1]) * q], t = tiles[id], on = seen[id] ? '1' : ''; if (t.dataset.on !== on) t.dataset.on = on; if (!again && t.placed) return; t.placed = 1; t.style.left = p[0] + 'px'; t.style.top = p[1] + 'px'; t.style.width = t.style.height = S2 * q + .6 + 'px'; });
     clearTimeout(clean); clean = setTimeout(sweep, 400);
-    pins.forEach(function (n) { var p = me.screen(n.p); n.e.style.left = p[0] + 'px'; n.e.style.top = p[1] - 5 + 'px'; n.e.style.display = p[0] < -90 || p[1] < -10 || p[0] > w + 90 || p[1] > h + 40 || (n.min && me.z < n.min) ? 'none' : ''; });
-    if (opt.after) opt.after(w, h); svg.textContent = ''; lines.forEach(function (l) {
+    pins.forEach(function (n) { var p = me.screen(n.p); n.e.style.left = p[0] + 'px'; n.e.style.top = p[1] - 5 + 'px'; n.e.style.display = p[0] < -90 - STEP || p[1] < -10 - STEP || p[0] > w + 90 + STEP || p[1] > h + 40 + STEP || (n.min && me.z < n.min) ? 'none' : ''; });
+    shift(); if (opt.after) opt.after(w, h); svg.textContent = ''; lines.forEach(function (l) {
       if (l.ring) { var g = document.createElementNS(NS, 'polygon'); [['points', l.ring.map(function (p) { return me.screen(p).join(','); }).join(' ')], ['stroke', '#f2c14e'], ['stroke-width', 3], ['stroke-dasharray', '9 7'], ['fill', '#f2c14e'], ['fill-opacity', .13]].forEach(function (z) { g.setAttribute(z[0], z[1]); }); svg.appendChild(g); return; }
       if (l.path) { [['rgba(12,12,13,.6)', l.w + 3], [l.c, l.w]].forEach(function (y) { var g = document.createElementNS(NS, 'polyline'); [['points', l.path.map(function (p) { return me.screen(p).map(Math.round).join(','); }).join(' ')], ['fill', 'none'], ['stroke', y[0]], ['stroke-width', y[1]], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['stroke-dasharray', l.dash || 'none']].forEach(function (z) { g.setAttribute(z[0], z[1]); }); svg.appendChild(g); }); return; }
       var A = me.screen(l[0]), B = me.screen(l[1]), s = l[3]; (s ? [['rgba(12,12,13,.6)', s.w + 3], [l[2], s.w]] : [[l[2] || '#ffd36b', 3]]).forEach(function (y) { // [откуда, куда, цвет, {w: толщина, dash: штрих}], с тёмной обводкой, чтобы читалась на любой земле
@@ -79,9 +86,9 @@ function TMap(box, opt) {
     });
   }
   var clean; function sweep() { var wait = performance.now() - turned < 200 || Object.keys(tiles).some(function (i) { return tiles[i].dataset.on && !tiles[i].dataset.ok; }); if (!wait) Object.keys(tiles).forEach(function (i) { if (!tiles[i].dataset.on) { tiles[i].remove(); delete tiles[i]; } }); }
-  me.draw = function () { if (!raf) raf = requestAnimationFrame(draw); };
-  me.pin = function (p, text, cls, fn, min) { var e = el('button', { type: 'button', className: 'pin ' + (cls || '') }, text), n = { p: p, e: e, min: min }; e.addEventListener('click', function (v) { v.stopPropagation(); if (fn) fn(v); }); box.appendChild(e); pins.push(n); me.draw(); return n; };
-  me.put = function (n) { var p = me.screen(n.p); n.e.style.left = p[0] + 'px'; n.e.style.top = p[1] - 5 + 'px'; }; // сдвинуть одну метку, не перерисовывая карту
+  me.pan = function () { if (!raf) raf = requestAnimationFrame(draw); }; me.draw = function () { full = true; if (!raf) raf = requestAnimationFrame(draw); };
+  me.pin = function (p, text, cls, fn, min) { var e = el('button', { type: 'button', className: 'pin ' + (cls || '') }, text), n = { p: p, e: e, min: min }; e.addEventListener('click', function (v) { v.stopPropagation(); if (fn) fn(v); }); P.appendChild(e); pins.push(n); me.draw(); return n; };
+  me.put = function (n) { var p = me.screen(n.p); n.e.style.left = p[0] - me.s[0] + 'px'; n.e.style.top = p[1] - me.s[1] - 5 + 'px'; }; // сдвинуть одну метку, не перерисовывая карту
   me.drop = function (n) { if (!n) return; n.e.remove(); pins = pins.filter(function (x) { return x !== n; }); }; me.line = function (l) { lines = l; me.draw(); };
   var fly = 0; me.stop = function () { cancelAnimationFrame(fly); };
   me.fly = function (p, z, ms, done) {
@@ -92,7 +99,7 @@ function TMap(box, opt) {
   function zoom(d, sx, sy) { me.stop(); var p = me.at(sx, sy); me.z = Math.max(MIN, Math.min(MAX, me.z + d)); var q = me.at(sx, sy); me.c = [me.c[0] + p[0] - q[0], me.c[1] + p[1] - q[1]]; me.draw(); }
   box.addEventListener('wheel', function (e) { e.preventDefault(); var r = box.getBoundingClientRect(); zoom(-Math.sign(e.deltaY) * .5, e.clientX - r.left, e.clientY - r.top); if (opt.moved) opt.moved(); }, { passive: false });
   var pt = {}, moved = 0, gap = 0, wait = 0, undo = null; box.addEventListener('pointerdown', function (e) { if (e.button || e.target.closest('button,.tour')) return; me.stop(); pt[e.pointerId] = [e.clientX, e.clientY]; if (Object.keys(pt).length === 1) moved = 0; gap = 0; try { box.setPointerCapture(e.pointerId); } catch (x) {} });
-  box.addEventListener('pointermove', function (e) { var o = pt[e.pointerId]; if (!o) return; var ids = Object.keys(pt), n = [e.clientX, e.clientY], dx = n[0] - o[0], dy = n[1] - o[1]; pt[e.pointerId] = n; moved += Math.abs(dx) + Math.abs(dy); if (moved > 5) box.classList.add('drag'); me.c = [me.c[0] - dx / ids.length / k(), me.c[1] - dy / ids.length / k()]; if (ids.length === 2) { var a = pt[ids[0]], b = pt[ids[1]], g = Math.hypot(a[0] - b[0], a[1] - b[1]), r = box.getBoundingClientRect(); if (gap) zoom(Math.log2(g / gap), (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top); gap = g; } me.draw(); if (moved > 5 && opt.moved) opt.moved(); });
+  box.addEventListener('pointermove', function (e) { var o = pt[e.pointerId]; if (!o) return; var ids = Object.keys(pt), n = [e.clientX, e.clientY], dx = n[0] - o[0], dy = n[1] - o[1]; pt[e.pointerId] = n; moved += Math.abs(dx) + Math.abs(dy); if (moved > 5) box.classList.add('drag'); me.c = [me.c[0] - dx / ids.length / k(), me.c[1] - dy / ids.length / k()]; if (ids.length === 2) { var a = pt[ids[0]], b = pt[ids[1]], g = Math.hypot(a[0] - b[0], a[1] - b[1]), r = box.getBoundingClientRect(); if (gap) zoom(Math.log2(g / gap), (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top); gap = g; } me.pan(); if (moved > 5 && opt.moved) opt.moved(); });
   function up(e) { if (!pt[e.pointerId]) return; delete pt[e.pointerId]; gap = 0; box.classList.remove('drag'); if (e.type === 'pointerup' && moved < 6 && opt.click) { var r = box.getBoundingClientRect(); if (!opt.dbl) { opt.click(me.at(e.clientX - r.left, e.clientY - r.top)); return; } var sx = e.clientX - r.left, sy = e.clientY - r.top, p = me.at(sx, sy); if (wait) { clearTimeout(wait); wait = 0; if (undo) undo(); undo = null; zoom(1, sx, sy); return; } undo = opt.now ? opt.now(p, e.pointerType) : null; wait = setTimeout(function () { wait = 0; if (!undo) opt.click(p, e.pointerType); undo = null; }, 230); } } // двойное нажатие приближает, как на живой карте
   box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
   box.appendChild(el('div', { className: 'mp-z' }, [['+', 'Приблизить', 1], ['−', 'Отдалить', -1]].map(function (b) { return el('button', { type: 'button', title: b[1], 'aria-label': b[1], on: { click: function () { zoom(b[2], box.clientWidth / 2, box.clientHeight / 2); if (opt.moved) opt.moved(); } } }, b[0]); })));
