@@ -386,6 +386,20 @@ function install(mv, bot) {
   // плавания), воздух кончается - всплывает. Глубже поверхности - дороже, чтобы без нужды не нырял.
   // Вниз по лестнице на суше (23.11: второй этаж, лаз с лестницей в полу - ходил вокруг дыры). Столб лестницы под ногами
   // или рядом - сойти в него и спуститься до пола. Ведёт обычная ходьба: в столбе лестницы тело само сползает вниз
+  /**
+   * Боковой шаг у лестницы: не стоит ли на грани между клетками створка открытого люка, двери или калитки (своя клетка тоже).
+   * Тело ростом выше шага 0,6 сквозь неё не пройдёт. Мешает - вернуть, что переключить; переключить не поможет - false, чисто - null.
+   * 24.12, игра: открытый люк у верха лестницы, путь вёл сквозь створку, и бот минуту стоял у неё.
+   */
+  function leafBetween(x0, z0, x1, z1, y) {
+    const hits = new Map(), at = (t, flip) => body(x0 + 0.5 + (x1 - x0) * t, y + STEP, z0 + 0.5 + (z1 - z0) * t, flip, H - STEP).hit;
+    const T = [0, 0.25, 0.5, 0.75, 1];
+    for (const t of T) for (const c of at(t)) if (c.open) hits.set(c.k, c);
+    if (!hits.size) return null;
+    const flip = new Set(hits.keys()); for (const c of hits.values()) { const p = pairKey(c); if (p) flip.add(p); }
+    if (hits.size > 2 || T.some((t) => at(t, flip).some((c) => c.open))) return false;
+    return [...hits.values()].map((c) => { const o = c.b.getProperties().open; return { x: c.at[0], y: c.at[1], z: c.at[2], want: !(o === true || o === 'true') }; });
+  }
   function ladderDownMoves(node, have) {
     const out = [];
     const CL = /^(vine|ladder|weeping_vines|twisting_vines|cave_vines|cave_vines_plant|weeping_vines_plant|twisting_vines_plant|scaffolding)$/;
@@ -408,8 +422,9 @@ function install(mv, bot) {
         while (n < 40 && free(y) && free(y - 1)) { y--; n++; }
         if (n < 1 || !free(y) || cell(x, y - 1, z).bad || !cell(x, y - 1, z).boxes.length) continue;
         const k = `${x},${y},${z}`; if (have.has(k)) continue;
-        have.add(k); const m = new Move(x, y, z, node.remainingBlocks, 2 + n * 0.6 + (hatch !== null ? 1 : 0), [], []);
-        if (hatch !== null) m.opens = [{ x, y: hatch, z, want: true }];
+        const leaf = ax || az ? leafBetween(node.x, node.z, x, z, node.y) : null; if (leaf === false) continue;
+        have.add(k); const m = new Move(x, y, z, node.remainingBlocks, 2 + n * 0.6 + (hatch !== null ? 1 : 0) + (leaf ? 1 : 0), [], []);
+        if (hatch !== null || leaf) m.opens = [...(leaf || []), ...(hatch !== null ? [{ x, y: hatch, z, want: true }] : [])];
         out.push(m);
       }
     // верх лестницы (выше лестницы нет): прыжком на пол рядом - на уровне ног, +1 или +2 (встать на верх лестницы и
@@ -425,10 +440,12 @@ function install(mv, bot) {
             const x = node.x + ax, z = node.z + az;
             const fl = cell(x, ly - 1, z);
             const roomy = (c) => !c.boxes.length || /ladder|vine|_button$|torch|_sign$|carpet|pressure_plate|^lever$/.test((c.b || {}).name || '');
-            if (!fl.boxes.length || fl.bad || CL.test((fl.b || {}).name || '') || !roomy(cell(x, ly, z)) || !roomy(cell(x, ly + 1, z))) continue;
+            const flatHatch = (c) => openHatch(c) && c.b.getProperties().half === 'bottom';   // закрыть - ляжет на пол ступенькой 0,19
+            if (!fl.boxes.length || fl.bad || openHatch(fl) || CL.test((fl.b || {}).name || '') || !(roomy(cell(x, ly, z)) || flatHatch(cell(x, ly, z))) || !roomy(cell(x, ly + 1, z))) continue;
             if (ly === node.y + 2 && (!topHere || (cell(node.x, node.y + 2, node.z).boxes.length && !openHatch(cell(node.x, node.y + 2, node.z))))) continue;   // +2 - только прыжком с верха   // низко над головой - не прыгнуть
             const k = `${x},${ly},${z}`; if (have.has(k)) continue;
-            have.add(k); const m = new Move(x, ly, z, node.remainingBlocks, 2.5, [], []); m.ladderTop = true; out.push(m);
+            const leaf = leafBetween(node.x, node.z, x, z, ly); if (leaf === false) continue;
+            have.add(k); const m = new Move(x, ly, z, node.remainingBlocks, leaf ? 3.5 : 2.5, [], []); m.ladderTop = true; if (leaf) { m.opens = leaf; m.feet = ly + (openHatch(cell(x, ly, z)) ? 0.1875 : 0); m.cell = [x, z]; } out.push(m);
             break;
           }
         }
@@ -1151,6 +1168,22 @@ function install(mv, bot) {
       // открытый люк над лестницей - в игре тоже лестница (по нему лезут дальше вверх)
       const onLadder = /^(ladder|vine|scaffolding)$/.test(fbn);
       const ladUp = onLadder || (/_trapdoor$/.test(fbn) && fb.getProperties && (fb.getProperties().open === true || fb.getProperties().open === 'true') && (() => { const l = bot.blockAt(p.offset(0, -1, 0)); return l && l.name === 'ladder' && l.getProperties().facing === fb.getProperties().facing; })());
+      // с верха лестницы вбок на пол, который чуть выше неё (закрытый люк, ковёр): модуль пути такой шаг не считает и отпускает
+      // «вперёд», бот качался на лестнице вверх-вниз. Как игрок - лицом к полу, вперёд с прыжком (стенд 26.12)
+      if (m.ladderTop && !bot.getControlState('forward') && (onLadder || /^(ladder|vine)$/.test((bot.blockAt(p.offset(0, -1, 0)) || {}).name || ''))) {
+        const dx = Math.floor(m.x) + 0.5 - p.x, dz = Math.floor(m.z) + 0.5 - p.z, d = Math.hypot(dx, dz);
+        const ready = (m.opens || []).every((o) => { const q = bot.blockAt(new Vec3(o.x, o.y, o.z)), v = q && OPENABLE.test(q.name) && q.getProperties().open; return !q || v === undefined || (v === true || v === 'true') === o.want; });
+        if (ready && d > 0.3 && d < 1.6 && m.y - p.y < 1.3 && p.y - m.y < 1) { 
+          const l = [0, -1].map((dy) => bot.blockAt(p.offset(0, dy, 0))).find((q) => q && q.name === 'ladder'), top = l ? l.position.y + 1 : m.y;
+          bot.setControlState('sprint', false); bot.setControlState('forward', true);
+          // лазанием выше верха лестницы - только 0,15 бл. Пол выше: прижаться к стене с лестницей, встать на её верх и прыгнуть
+          if (m.y - top > 0.1 && !(bot._topJump > Date.now() - 600)) {
+            if (e.onGround && p.y > top - 0.05) bot._topJump = Date.now();
+            else { const [wx, wz] = { north: [0, 1], south: [0, -1], west: [1, 0], east: [-1, 0] }[l.getProperties().facing]; bot.look(Math.atan2(-wx, -wz), 0, true); bot.setControlState('jump', p.y < top); return; }
+          }
+          bot.look(Math.atan2(-dx, -dz), 0, true); bot.setControlState('jump', p.y < m.y + 0.1); return;
+        }
+      }
       if (ladUp && m.y > p.y + 0.3) {
         const same = Math.abs(m.x + 0.5 - p.x) < 0.45 && Math.abs(m.z + 0.5 - p.z) < 0.45;
         bot.setControlState('jump', true); bot.setControlState('sprint', false);
