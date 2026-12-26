@@ -7,15 +7,15 @@
   var WORLD = 786432, CX = 393216, CY = 396198, RX = 240000, RY = 120000, calm = matchMedia('(prefers-reduced-motion: reduce)');
   function px(x, y, z) { return [393216 + 12 * (x - z), 396966 + 6 * (x + z) - 12 * y]; }
   function canvas(css) { var c = document.createElement('canvas'); c.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;' + css; return c; }
-  var back = canvas(''), slab = canvas(''), ghost = canvas('display:none'), haze = canvas(''), water = canvas('mix-blend-mode:screen'), sky2 = canvas(''), fall = canvas(''), shade = canvas('mix-blend-mode:multiply'), glow = canvas('mix-blend-mode:screen');
-  mp.insertBefore(ghost, mp.firstChild); mp.insertBefore(slab, ghost); mp.insertBefore(back, slab); mp.insertBefore(water, svg); mp.insertBefore(haze, svg); mp.insertBefore(shade, svg); mp.insertBefore(fall, svg); mp.insertBefore(glow, svg); mp.insertBefore(sky2, svg);
+  var back = canvas(''), slab = canvas(''), ghost = canvas('display:none'), haze = canvas(''), water = canvas('mix-blend-mode:screen'), sky2 = canvas(''), fall = canvas(''), shade = canvas('mix-blend-mode:multiply'), living = canvas('opacity:0;transition:opacity 1s'), glow = document.createElement('div'); glow.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none';
+  mp.insertBefore(ghost, mp.firstChild); mp.insertBefore(slab, ghost); mp.insertBefore(back, slab); mp.insertBefore(water, svg); mp.insertBefore(haze, svg); mp.insertBefore(shade, svg); mp.insertBefore(living, svg); mp.insertBefore(fall, svg); mp.insertBefore(glow, svg); mp.insertBefore(sky2, svg);
   /* Слои, привязанные к земле, больше экрана на запас PAD: при перетаскивании они просто сдвигаются вместе с картой */
-  var ground = [slab, ghost, haze, water, shade, fall, glow, sky2], PAD = 0, drawnAt = null, dragAt = -1e4, zoomAt = -1e4; ground.forEach(function (c) { c.style.willChange = 'transform'; c.style.transformOrigin = '0 0'; });
+  var ground = [slab, ghost, haze, water, shade, living, fall, sky2], PAD = 0, drawnAt = null, dragAt = -1e4, zoomAt = -1e4; ground.forEach(function (c) { c.style.willChange = 'transform'; c.style.transformOrigin = '0 0'; });
   /* Сколько движения тянет устройство: 0 всё, 1 без бликов и реже, 2 движется только сама карта. Начинаем с догадки, дальше смотрим на настоящие кадры и запоминаем на сутки */
   var slow = matchMedia('(pointer: coarse)').matches || (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4 ? 1 : 0;
   try { var kept = JSON.parse(localStorage.getItem('tcAir2') || 'null'); if (kept && Date.now() - kept.at < 864e5) slow = Math.max(slow, kept.slow); } catch (e) {}
   function level(n, keep) { slow = n; drawn = lit = ''; if (keep) try { localStorage.setItem('tcAir2', JSON.stringify({ slow: n, at: Date.now() })); } catch (e) {} }
-  function pad(zoom) { var w = mp.clientWidth, v = Math.round(zoom ? Math.max(w, mp.clientHeight) * .22 : Math.min(96, w * .12)); if (v === PAD) return; PAD = v; ground.forEach(function (c) { c.style.left = c.style.top = -v + 'px'; c.style.width = c.style.height = 'calc(100% + ' + 2 * v + 'px)'; }); }
+  function pad(zoom) { var w = mp.view.w, v = Math.round(zoom ? Math.max(w, mp.view.h) * .22 : Math.min(96, w * .12)); if (v === PAD) return; PAD = v; ground.forEach(function (c) { c.style.left = c.style.top = -v + 'px'; c.style.width = c.style.height = 'calc(100% + ' + 2 * v + 'px)'; }); }
   var layers = [].slice.call(mp.querySelectorAll('.mp-l'));
 
   /* Бесшовный узор облаков: белый цвет, меняется только прозрачность */
@@ -54,6 +54,19 @@
   var spot = document.createElement('canvas'); spot.width = spot.height = 128; (function (x) { var g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(255,206,130,1)'); g.addColorStop(.35, 'rgba(255,180,95,.5)'); g.addColorStop(1, 'rgba(255,150,60,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); })(spot.getContext('2d'));
 
   var shape = [], clipped = '', place = '', drawn = '', baseAt = null, fade = null, lvl = null, lit = '', turn = 0, painted = 0, hour = 13, wind = 0, raf = 0, last = 0, soft = null; /* soft: масштаб с задержкой. Узоры выбирают размер по нему, поэтому после приближения перетекают, а не сменяются рывком */
+  /* Огни места: готовая картинка, её только двигает и растягивает видеокарта. Размер верный в каждом кадре, ничего не раздувается и не догоняет масштаб. Обычное наложение, без сложения света: соседние огни не сливаются в белое пятно */
+  lamps.forEach(function (l) {
+    var c = document.createElement('canvas'), x, W = 128; c.width = 256; c.height = 154; x = c.getContext('2d'); x.globalAlpha = .45; x.drawImage(spot, 0, 0, 256, 154); x.globalCompositeOperation = 'lighter';
+    l.d.forEach(function (d) { var e = 4 + 2 * d[2]; x.globalAlpha = d[2] * .75; x.drawImage(spot, W + d[0] * W * .85 - e, 77 + d[1] * W - e, e * 2, e * 2); });
+    c.style.cssText = 'position:absolute;left:0;top:0;display:none;transform-origin:0 0;will-change:transform'; glow.append(c); l.c = c; l.on = false;
+  });
+  function lights(V, w, h, power) {
+    var on = power > .02; if (on !== glow.on) { glow.on = on; glow.style.display = on ? '' : 'none'; } if (!on) return; var o = power.toFixed(2); if (glow.o !== o) glow.style.opacity = glow.o = o;
+    lamps.forEach(function (l) {
+      var X = V.x + l.p[0] * V.k, Y = V.y + l.p[1] * V.k, R = Math.max(l.city ? 62 : 26, (l.city ? 110 : 45) * 12 * V.k), see = X > -R && Y > -R && X < w + R && Y < h + R; if (see !== l.on) { l.on = see; l.c.style.display = see ? '' : 'none'; } if (!see) return;
+      l.c.style.transform = 'translate3d(' + (X - R).toFixed(1) + 'px,' + (Y - R * .6).toFixed(1) + 'px,0) scale(' + (R / 128).toFixed(4) + ')'; var a = (1 - .65 * ramp(R, 70, 420)).toFixed(2); if (l.a !== a) l.c.style.opacity = l.a = a;
+    });
+  }
   function fit(c, w, h, d) { w = Math.ceil(w * d); h = Math.ceil(h * d); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } var x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, w, h); x.setTransform(d, 0, 0, d, 0, 0); return x; }
   /* Узор одним куском, без стыков: размер в единицах мира, поэтому при приближении он растёт вместе с землёй */
   function pattern(x, img, ox, oy, k, w, h, W, power, dx, dy, op) {
@@ -114,14 +127,14 @@
     var x = over.getContext('2d'); x.globalCompositeOperation = 'source-over'; x.putImageData(sheet, 0, 0); var y = ink.getContext('2d'); y.globalCompositeOperation = 'copy'; y.drawImage(over, 0, 0, ink.width, ink.height); y.globalCompositeOperation = 'source-in'; y.fillStyle = 'rgb(10,16,34)'; y.fillRect(0, 0, ink.width, ink.height);
     /* над метками облака бледнеют, постепенно */
     var z = holes.getContext('2d'), q = holes.width / (WIDE * RX * V.k), P = spotOn(V, w, h), sh = V.s === 1 ? new DOMMatrix(svg.style.transform) : { e: 0, f: 0 }; z.globalCompositeOperation = 'destination-out'; z.globalAlpha = .2; z.fillRect(0, 0, holes.width, holes.height); z.globalCompositeOperation = 'source-over'; z.globalAlpha = .17;
-    [].forEach.call(mp.querySelectorAll('.mp-p > *'), function (e) { if (e.style.display === 'none') return; var X = (parseFloat(e.style.left) + sh.e - P[0]) * q, Y = (parseFloat(e.style.top) + sh.f - P[1]) * q; z.drawImage(blot, X - 75 * q, Y - 60 * q, 150 * q, 110 * q); });
+    [].forEach.call(mp.querySelectorAll('.mp-p > *'), function (e) { if (e.style.display === 'none' || !e.xy) return; var X = (e.xy[0] + sh.e - P[0]) * q, Y = (e.xy[1] + sh.f - P[1]) * q; z.drawImage(blot, X - 75 * q, Y - 60 * q, 150 * q, 110 * q); });
     x.globalCompositeOperation = 'destination-out'; x.drawImage(holes, 0, 0, FW, FH); x.globalCompositeOperation = 'source-over';
   }
   var blot = (function () { var c = document.createElement('canvas'), x, g; c.width = c.height = 64; x = c.getContext('2d'); g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#000'); g.addColorStop(.5, 'rgba(0,0,0,.8)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return c; })();
   function spotOn(V, w, h) { var k = V.k; return [w / 2 + (V.x + CX * k - w / 2) * FAR - WIDE * RX * k / 2, h / 2 + (V.y + CY * k - h / 2) * FAR - WIDE * RY * k / 2 - .06 * RY * k]; }
   function drift(V, w, h, S) {
     /* Приближаем: облака растворяются постепенно, вместе с масштабом, а не в один миг */
-    var k = V.k, high = ((1 - ramp(Math.log2(k) + 11, 2, 3.4)) * .85).toFixed(2), now = performance.now(); if (over.high !== high) { over.high = high; over.style.opacity = high; over.gone = +high ? 0 : now + 900; }
+    var k = V.k, high = ((1 - ramp(Math.log2(k) + 11, 2, 3.4)) * .85).toFixed(2), now = performance.now(); if (live) high = '0.00'; if (over.high !== high) { over.high = high; over.style.opacity = high; over.gone = +high ? 0 : now + 900; }
     if (over.gone !== undefined && over.gone && now > over.gone) return;
     var P = spotOn(V, w, h); over.style.transform = 'translate3d(' + P[0].toFixed(2) + 'px,' + P[1].toFixed(2) + 'px,0) scale(' + (WIDE * RX * k / FW).toFixed(5) + ')';
     if (+high && (part || now - puffAt > (slow ? 600 : 320)) && now - Math.max(dragAt, zoomAt) > 200) { if (!part) { var tone = S.l.join(); if (puffKey && (slow > 1 || calm.matches) && tone === puffKey) return; puffKey = tone; if (slow < 2 && !calm.matches) sail += Math.min(.8, (now - puffAt) / 1000); puffAt = now; } do weather(S, V, w, h); while (part && !level0); }
@@ -157,17 +170,32 @@
 
   /* Вода: общая маска всего мира с подложки и точная для видимого места. Новая точная плавно сменяет прежнюю, поэтому блики не гаснут */
   var world0 = null, M = null, old = null, settle = 0, tmp = document.createElement('canvas'), acc = document.createElement('canvas');
-  function toMask(x, W, H, sc, X0, Y0) { var im; try { im = x.getImageData(0, 0, W, H); } catch (e) { return false; } var a = im.data; for (var i = 0; i < a.length; i += 4) { var ok = isWater(a, i); a[i] = a[i + 1] = a[i + 2] = 255; a[i + 3] = ok ? 255 : 0; } x.putImageData(im, 0, 0); return true; }
+  /* Разбор картинки стоит до десяти миллисекунд на слабом процессоре, а их на экране десятки: берём по одной, когда браузер свободен и карта стоит. Маску храним на самой картинке */
+  var WET = 128, dry = [], drying = false, hunt = 0, idle = window.requestIdleCallback ? function (f) { requestIdleCallback(f, { timeout: 500 }); } : function (f) { setTimeout(f, 30); };
+  function mask(i) {
+    var c = document.createElement('canvas'), x, im, a, o; c.width = c.height = WET; x = c.getContext('2d', { willReadFrequently: true }); try { x.drawImage(i, 0, 0, WET, WET); im = x.getImageData(0, 0, WET, WET); } catch (e) { return; }
+    a = im.data; for (o = 0; o < a.length; o += 4) { var ok = isWater(a, o); a[o] = a[o + 1] = a[o + 2] = 255; a[o + 3] = ok ? 255 : 0; } x.putImageData(im, 0, 0); i.wet = c;
+  }
+  function dryNext() {
+    if (!dry.length) { drying = false; return; } drying = true; if (performance.now() - Math.max(dragAt, zoomAt) < 250) return setTimeout(dryNext, 120);
+    idle(function () { var d = dry[0], i = d.list.shift(); if (i && i.isConnected && !i.wet) mask(i); if (!d.list.length) { dry.shift(); d.done(); } dryNext(); });
+  }
+  function soak(list, done) { list = list.filter(function (i) { return !i.wet && i.naturalWidth; }); if (!list.length) return done(); dry.push({ list: list, done: done }); if (!drying) dryNext(); }
   function whole() {
-    var I = [].slice.call(base.querySelectorAll('img')); if (!I.length || I.some(function (i) { return !i.complete || !i.getAttribute('src'); })) return setTimeout(whole, 400);
-    var c = document.createElement('canvas'), x; c.width = 2304; c.height = 1536; x = c.getContext('2d', { willReadFrequently: true }); I.forEach(function (i) { if (i.naturalWidth) x.drawImage(i, (parseFloat(i.style.left) - 12.5) / 12.5 * 384, (parseFloat(i.style.top) - 25) / 12.5 * 384, 384, 384); });
-    if (toMask(x, 2304, 1536, 1 / 256, WORLD / 8, WORLD / 4)) world0 = { c: c, x: WORLD / 8, y: WORLD / 4, w: 2304 * 256, h: 1536 * 256 };
+    if (slow) return; var I = [].slice.call(base.querySelectorAll('img')); if (!I.length || I.some(function (i) { return !i.complete || !i.getAttribute('src'); })) return setTimeout(whole, 400);
+    soak(I, function () { var c = document.createElement('canvas'), x; c.width = 6 * WET; c.height = 4 * WET; x = c.getContext('2d'); I.forEach(function (i) { if (i.wet) x.drawImage(i.wet, (parseFloat(i.style.left) - 12.5) / 12.5 * WET, (parseFloat(i.style.top) - 25) / 12.5 * WET); }); world0 = { c: c, x: WORLD / 8, y: WORLD / 4, w: 2304 * 256, h: 1536 * 256 }; });
   } whole();
   function findWater() {
-    var w = mp.clientWidth, h = mp.clientHeight, d = Math.min(.5, 520 / Math.max(w, h)), box = mp.getBoundingClientRect(), c = document.createElement('canvas'), late = false, x; c.width = Math.ceil(w * d); c.height = Math.ceil(h * d); x = c.getContext('2d', { willReadFrequently: true });
-    [].slice.call(mp.querySelectorAll('.mp-l img')).sort(function (a, b) { return (+a.style.zIndex || 0) - (+b.style.zIndex || 0); }).forEach(function (i) { if (!i.complete || !i.getAttribute('src')) { late = true; return; } if (!i.naturalWidth) return; var r = i.getBoundingClientRect(); if (r.right < box.left || r.bottom < box.top || r.left > box.right || r.top > box.bottom) return; x.drawImage(i, (r.left - box.left) * d, (r.top - box.top) * d, r.width * d + .5, r.height * d + .5); });
-    var k = mp.view.k, X0 = -mp.view.x / k, Y0 = -mp.view.y / k; if (late) settle = setTimeout(findWater, 500);
-    if (toMask(x, c.width, c.height, d * k, X0, Y0)) { old = M; M = { c: c, x: X0, y: Y0, w: c.width / d / k, h: c.height / d / k, t: performance.now() }; }
+    if (slow || !past || calm.matches) return; var V = mp.view, w = V.w, h = V.h, k = V.k, d = Math.min(.5, 520 / Math.max(w, h)), X0 = -V.x / k, Y0 = -V.y / k, late = false, my = ++hunt, list = [];
+    [].forEach.call(mp.querySelectorAll('.mp-l img'), function (i) {
+      if (!i.at) return; var S = 384 * Math.pow(2, 11 - i.at[0]), a = i.at[1] * S - X0, b = i.at[2] * S - Y0; if (a * k > w || b * k > h || a + S < 0 || b + S < 0) return;
+      if (!i.complete || !i.getAttribute('src')) late = true; else if (i.naturalWidth) list.push([i, a * k * d, b * k * d, S * k * d]);
+    });
+    if (late) { settle = setTimeout(findWater, 500); return; } list.sort(function (a, b) { return a[0].at[0] - b[0].at[0]; });
+    soak(list.map(function (l) { return l[0]; }), function () {
+      if (my !== hunt) return; var c = document.createElement('canvas'), x; c.width = Math.ceil(w * d); c.height = Math.ceil(h * d); x = c.getContext('2d');
+      list.forEach(function (l) { if (!l[0].wet) return; x.clearRect(l[1], l[2], l[3], l[3]); x.drawImage(l[0].wet, l[1], l[2], l[3] + .5, l[3] + .5); }); old = M; M = { c: c, x: X0, y: Y0, w: c.width / d / k, h: c.height / d / k, t: performance.now() };
+    });
   }
   /* Узоры закреплены за миром: у каждого свой постоянный размер, рисунок растёт вместе с землёй и живёт четыре ступени масштаба, плавно проступая и тая. Поэтому формы не подменяются */
   function octaves(size, k, fn) { var lv = Math.log2(size) - soft + 11, n = 2 * Math.floor(lv / 2), f = Math.cos((lv - n) * Math.PI / 4); f *= f; fn(Math.pow(2, n), f); fn(Math.pow(2, n + 2), 1 - f); }
@@ -279,27 +307,36 @@
     });
   }
   /* Небо и облачка: только сдвиг готовых картинок, поэтому на каждом кадре */
-  function move(S) { var V = mp.view, w = mp.clientWidth, h = mp.clientHeight; if (!V) return; if (space.style.display !== 'none') { skyMove(V.x + CX * V.k, V.y + CY * V.k, w, h); sun(V.x + CX * V.k, V.y + CY * V.k, RX * V.k, RY * V.k); } drift(V, w, h, S || sky(hour)); }
-  /* Обрезка картинок карты, в координатах их слоя. Слой пересобран (V.lay сменился): обрезка меняется в том же кадре, иначе видны щели и чужие углы */
+  function move(S) { var V = mp.view; if (!V) return; var w = V.w, h = V.h; if (space.style.display !== 'none') { skyMove(V.x + CX * V.k, V.y + CY * V.k, w, h); sun(V.x + CX * V.k, V.y + CY * V.k, RX * V.k, RY * V.k); } S = S || sky(hour); drift(V, w, h, S); lights(V, w, h, S.f * (past + (1 - past) * (1 - ramp(soft, 5, 7)) * .8)); }
+  /* Обрезка картинок карты по краю мира, в точках экрана. Края не видно: обрезки нет, видеокарте не нужна маска */
   function trim() {
-    var V = mp.view; if (clipped === V.lay) return; clipped = V.lay; var half = RX - SIDE, side = CY + RY - half / 2 + LOW, roof = CY - RY - 3000 - 50 / V.k;
-    var clip = 'polygon(' + [[CX - half, roof], [CX + half, roof], [CX + half, side], [CX, CY + RY + LOW], [CX - half, side]].map(function (p) { return ((V.x + p[0] * V.k - V.lx) / V.s).toFixed(2) + 'px ' + ((V.y + p[1] * V.k - V.ly) / V.s).toFixed(2) + 'px'; }).join(',') + ')'; layers.forEach(function (l) { l.style.clipPath = clip; });
+    var V = mp.view, k = V.k, w = V.w, h = V.h, cx = V.x + CX * k, cy = V.y + CY * k, half = (RX - SIDE) * k, roof = cy - RY * k - 3000 * k - 50, side = cy + RY * k - half / 2 + LOW * k;
+    var clip = !edge(cx, cy, w, h, k) ? '' : 'polygon(' + [[cx - half, roof], [cx + half, roof], [cx + half, side], [cx, cy + (RY + LOW) * k], [cx - half, side]].map(function (p) { return p[0].toFixed(2) + 'px ' + p[1].toFixed(2) + 'px'; }).join(',') + ')'; if (clip !== clipped) { clipped = clip; layers.forEach(function (l) { l.style.clipPath = clip; }); }
+  }
+  function edge(cx, cy, w, h, k) { return [[0, 0], [w, 0], [0, h], [w, h]].some(function (p) { return Math.abs(p[0] - cx) / RX / k + Math.abs(p[1] - cy) / RY / k > .985; }); }
+  /* Живая карта (map-world.js): рисует землю, воду, свет, погоду и облака вместо бликов, теней, огней и облаков отсюда. live: она уже на экране, past: сколько от прежнего вида осталось (уходит плавно).
+     Включается, когда на сервере есть данные мира. Не вышло: всё остаётся как без неё */
+  var world = null, live = false, past = 1, lived = 0; living.style.display = 'none';
+  if (window.tcWorld && window.createImageBitmap) fetch('/livemap/world/world.json').then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (j) { living.style.display = ''; world = window.tcWorld(mp, living, j, function () { world = null; live = false; past = 1; living.style.display = 'none'; lit = ''; }); if (!world) living.style.display = 'none'; }).catch(function () {});
+  function alive(V, w, h, sw, sh, moved, now) {
+    if (!world) return; world.draw({ x: V.x + PAD, y: V.y + PAD, k: V.k, w: w, h: h, sw: sw, sh: sh, pad: PAD, lvl: soft, hour: hour, wx: day && day.w || 0, t: flow, moved: moved, slow: slow, calm: calm.matches });
+    if (world && world.ready && !live) { live = true; lived = now; living.style.opacity = 1; } if (live && past) { past = Math.max(0, 1 - (now - lived) / 1200); if (!past) lit = ''; }
   }
   function ease(d) { if (!mp.view) return; var z = Math.log2(mp.view.k) + 11; if (soft === null || Math.abs(z - soft) < .01) soft = z; else soft += (z - soft) * (1 - Math.exp(-d / 450)); }
   function paint() {
-    raf = 0; var V = mp.view, sw = mp.clientWidth, sh = mp.clientHeight; if (!sw || !V) return; if (soft === null) ease(0); pad(V.zoom); var w = sw + 2 * PAD, h = sh + 2 * PAD;
+    raf = 0; var V = mp.view; if (!V || !V.w) return; var sw = V.w, sh = V.h; if (soft === null) ease(0); pad(V.zoom); var w = sw + 2 * PAD, h = sh + 2 * PAD;
     var ox = V.x + PAD, oy = V.y + PAD, k = V.k, S = sky(hour);
     if (!k) return; var cx = ox + CX * k, cy = oy + CY * k, rx = RX * k, ry = RY * k, x;
     /* Обрезка простая и всегда одна: бока и низ каменной стены. Дальний край вырезан в самих картинках (put в map-nav.js) */
     var half = RX - SIDE, side = cy + ry - half * k / 2 + LOW * k; var roof = cy - ry - 3000 * k - 50; shape = [[cx - half * k, roof], [cx + half * k, roof], [cx + half * k, side], [cx, cy + ry + LOW * k], [cx - half * k, side]];
     trim();
     function outline(x) { x.beginPath(); (corner ? shape.slice(0, 2).concat(low[1].slice().reverse(), low[0]) : shape).forEach(function (p, i) { if (i) x.lineTo(p[0], p[1]); else x.moveTo(p[0], p[1]); }); x.closePath(); }
-    var corner = [[0, 0], [w, 0], [0, h], [w, h]].some(function (p) { return Math.abs(p[0] - cx) / rx + Math.abs(p[1] - cy) / ry > .985; });
+    var corner = edge(cx, cy, w, h, k);
 
     var now = performance.now(), key = [ox, oy, k, w, h].join(), moved = key !== place; if (moved) { place = key; clearTimeout(settle); settle = setTimeout(findWater, 450); }
     drawnAt = [V.x, V.y, k, sw, sh]; ground.forEach(function (c) { c.style.transform = 'translate3d(0,0,0)'; });
     space.style.display = slab.style.display = corner ? '' : 'none'; if (!corner) { ghost.style.display = 'none'; baseAt = null; } if (corner) { skyPaint(sw, sh); if (!calm.matches && now > nextStar && !slow) { nextStar = now + 14000 + Math.random() * 20000; comet.style.left = Math.random() * sw + 'px'; comet.style.top = Math.random() * sh * .5 + 'px'; comet.animate([{ transform: 'rotate(23deg) translateX(0)', opacity: 0 }, { opacity: .8, offset: .5 }, { transform: 'rotate(23deg) translateX(280px)', opacity: 0 }], 900); } }
-    turn++; move(S);
+    turn++; alive(V, w, h, sw, sh, moved, now); move(S);
     /* Толща мира. Перерисовывается, только когда сдвинулась карта или солнце */
     var dep = ry * .5, len = half * k, N = COLS, low = [[], []], skin; if (!V.zoom || lvl === null) lvl = Math.log2(k) + 11; skin = key + grown + '_' + lvl; /* пока масштаб едет, рисунок прежний */
     [-1, 1].forEach(function (z, n) { for (var i = 0; i < N; i++) { var e = LOW * k + ry * ROOT[n][i]; [i, i + 1].forEach(function (q) { low[n].push([cx + z * len * q / N, cy + ry - len * q / N / 2 + e]); }); } });
@@ -314,25 +351,20 @@
     }
     fall.style.display = corner ? '' : 'none'; if (corner) shore(); if (corner && (moved || slow !== 1 || turn % 2)) falls(w, h, cx, cy, ry, k, now, S.l);
     /* Блики на воде */
-    var rip = !calm.matches && !slow; water.style.display = rip ? '' : 'none'; if (rip && (moved || turn % 2)) ripples(w, h, ox, oy, k, now, S.f > .5 ? .08 : .1);
+    var rip = !calm.matches && !slow && past; water.style.display = rip ? '' : 'none'; if (rip && (moved || turn % 2)) ripples(w, h, ox, oy, k, now, S.f > .5 ? .08 : .1);
 
     /* Тени облаков: размытые, хватает четверти точек. На самом слабом устройстве стоят */
-    if (moved || !(turn % 4) || Math.abs(soft - Math.log2(k) - 11) > .01) shadows(); function shadows() {
+    haze.style.display = past ? '' : 'none'; if (past && (moved || !(turn % 4) || Math.abs(soft - Math.log2(k) - 11) > .01)) shadows(); function shadows() {
     x = fit(haze, w, h, .25); x.save(); outline(x); if (corner) { x.clip(); x.beginPath(); x.moveTo(cx, cy - ry + 700 * k); x.lineTo(cx + rx, cy + 700 * k); x.lineTo(cx + rx, h + 9); x.lineTo(cx - rx, h + 9); x.lineTo(cx - rx, cy + 700 * k); x.closePath(); } x.clip(); var power = S.s * .6, far = 1 - ramp(soft, 2, 3.4); /* один узор на всех масштабах, закреплён за землёй. Издали к нему добавляются тени самих облаков и тают вместе с ними */
     inky(x, cx, cy, k, power * far); pattern(x, dark, ox, oy, k, w, h, 70000, power * (1 - .5 * far), wind * .3, wind * .18);
     x.restore(); }
     /* Цвет света и огни стоят на месте: рисуем, только когда сдвинулась карта, прошло время или догрузился край */
-    var plain = S.l.every(function (v) { return v > 253; }), rims = corner ? [].filter.call(mp.querySelectorAll('.mp-l img[data-rim]'), function (i) { return i.complete && i.naturalWidth; }) : [], glows = key + Math.round(hour * 30) + '_' + rims.length + (S.f > .02 ? '_' + Math.round(soft * 12) : '');
-    shade.style.display = plain ? 'none' : ''; glow.style.display = S.f > .02 ? '' : 'none'; if (glows !== lit) { lit = glows; if (!plain) light(); }
+    var plain = S.l.every(function (v) { return v > 253; }), /* с живой картой огни мест видны издалека, вблизи их сменяют настоящие лампы */ lampy = S.f > .02 && past > .01, rims = corner ? [].filter.call(mp.querySelectorAll('.mp-l img[data-rim]'), function (i) { return i.complete && i.naturalWidth; }) : [], glows = key + Math.round(hour * 30) + '_' + rims.length + (lampy ? '_' + Math.round(past * 20) : '');
+    shade.style.display = plain || !past && !corner ? 'none' : ''; if (glows !== lit) { lit = glows; if (!plain) light(); }
     function light() {
     x = fit(shade, w, h, .5); x.save(); outline(x); x.clip(); x.fillStyle = 'rgb(' + S.l + ')'; x.fillRect(0, 0, w, h);
-    var y = S.f > .02 ? fit(glow, w, h, .6) : null;
-    if (S.f > .02) lamps.forEach(function (l) {
-      var X = ox + l.p[0] * k, Y = oy + l.p[1] * k, R = Math.max(onScreen(l.city ? 62 : 26, k), (l.city ? 110 : 45) * 12 * k); if (X < -R || Y < -R || X > w + R || Y > h + R) return;
-      x.globalCompositeOperation = 'lighter'; x.globalAlpha = S.f * .85; x.drawImage(spot, X - R * 1.25, Y - R * .75, R * 2.5, R * 1.5);
-      y.globalCompositeOperation = 'lighter'; y.globalAlpha = S.f * Math.max(.12, Math.min(.5, 34 / R)); y.drawImage(spot, X - R, Y - R * .6, R * 2, R * 1.2);
-      var e = onScreen(Math.min(9, Math.max(3, R / 22)), k); l.d.forEach(function (d) { y.globalAlpha = S.f * d[2] * .8; y.drawImage(spot, X + d[0] * R * .85 - e, Y + d[1] * R - e, e * 2, e * 2); });
-    });
+    /* земля у огней светлее. Пятно закреплено за миром и растёт вместе с картой, поэтому при зуме перерисовывать его не нужно */
+    if (lampy) { x.globalCompositeOperation = 'lighter'; x.globalAlpha = S.f * .85 * past; lamps.forEach(function (l) { var X = ox + l.p[0] * k, Y = oy + l.p[1] * k, R = (l.city ? 140 : 60) * 12 * k; if (R > 2 && X > -R && Y > -R && X < w + R && Y < h + R) x.drawImage(spot, X - R, Y - R * .6, R * 2, R * 1.2); }); }
     x.restore();
     if (corner) { /* у дальнего края свет ложится на деревья и горы, но не на космос за ними */
       var box = mp.getBoundingClientRect(), m = fit(tmp, w, h, .5), any = false; rims.forEach(function (i) { var q = i.getBoundingClientRect(); if (q.right < box.left || q.left > box.right || q.bottom < box.top || q.top > box.bottom) return; any = true; m.drawImage(i, q.left - box.left + PAD, q.top - box.top + PAD, q.width, q.height); });
@@ -345,7 +377,7 @@
   function ask() { if (!raf) raf = requestAnimationFrame(paint); }
   /* Карта сдвинулась: пока хватает запаса, двигаем готовые слои. Сменился масштаб или запас кончился: рисуем сразу */
   mp.onview = function () {
-    trim(); var V = mp.view, d = drawnAt, w = mp.clientWidth, h = mp.clientHeight; if (!d || d[3] !== w || d[4] !== h) return paint();
+    trim(); var V = mp.view, d = drawnAt, w = V.w, h = V.h; if (!d || d[3] !== w || d[4] !== h) return paint();
     var s = V.k / d[2], q = s === 1 ? window.devicePixelRatio || 1 : 1e3, X, Y, full = function (o, n) { return o <= 1 && o + s * (n + 2 * PAD) >= n - 1; }; X = V.x + PAD - s * (d[0] + PAD); Y = V.y + PAD - s * (d[1] + PAD);
     if ((s !== 1 && !V.zoom && V.s === 1) || s < .7 || s > 1.45 || !full(X - PAD, w) || !full(Y - PAD, h)) return paint();
     dragAt = performance.now(); if (s !== 1) zoomAt = dragAt; var t = 'translate3d(' + Math.round(X * q) / q + 'px,' + Math.round(Y * q) / q + 'px,0)' + (s === 1 ? '' : ' scale(' + s + ')'); ground.forEach(function (c) { c.style.transform = t; }); move();
@@ -365,7 +397,7 @@
   var seen = 0, late = 0, prev = 0, bad = 0, sum = 0, trial = null, done = false;
   (function tick(t) {
     requestAnimationFrame(tick); if (document.hidden || !t) { prev = 0; return; } if (!document.hasFocus() || t - prev > 250) { prev = seen = late = bad = sum = 0; }
-    if (prev) { seen++; sum += t - prev; if (t - prev > 38) late++; if (seen >= 45) { bad = late > 15 && t > 6000 ? bad + 1 : 0; var avg = sum / seen; if (trial) { if (++trial.n > 1) { if (avg > trial.avg * .8) { level(trial.slow); done = true; } else level(slow, true); trial = null; bad = 0; } } else if (bad > 1 && slow < 2 && !done) { trial = { slow: slow, avg: avg, n: 0 }; bad = 0; level(slow + 1); } seen = late = sum = 0; } } prev = t;
+    if (prev) { seen++; sum += t - prev; if (t - prev > 38) late++; if (seen >= 45) { bad = late > 15 && t > 6000 ? bad + 1 : 0; var avg = sum / seen; if (trial) { if (++trial.n > 1) { if (avg > trial.avg * .8) { level(trial.slow); done = true; } else level(slow, true); trial = null; bad = 0; } } else if (bad > 1 && live && world.worse()) bad = 0; else if (bad > 1 && slow < 2 && !done) { trial = { slow: slow, avg: avg, n: 0 }; bad = 0; level(slow + 1); } seen = late = sum = 0; } } prev = t;
     var busy = t - dragAt < 150; if (t - last < ((calm.matches || slow > 1) && mp.view && soft !== null && Math.abs(Math.log2(mp.view.k) + 11 - soft) < .02 ? 1000 : busy ? (slow ? 120 : 64) : slow ? 50 : 32)) return; var d = Math.min(1000, t - last); last = t; sync(d); clock(); if (!calm.matches && slow < 2) { wind += d / 170000; flow += d / 1000; } if (performance.now() - painted > 20 && performance.now() - zoomAt > 160) { ease(d); paint(); }
   })(0);
 })();
