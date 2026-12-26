@@ -6,7 +6,7 @@
 require_once __DIR__ . '/home-store.php';
 define('TC_WHO', getenv('TC_WHO') ?: 'https://totemcraft.net/livemap/who'); // отвечает этот же сервер, наружу запрос не идёт
 const TC_ME = '__Host-tc_me';
-const TC_ME_HOURS = 12;   // кука живёт до закрытия браузера, но не дольше
+const TC_ME_DAYS = 30;    // столько помним вход. Срок идёт от последнего захода; смена пароля, бан и «Выйти» закрывают сразу
 const TC_ME_TRIES = 10;   // неудачных попыток с одного адреса за 15 минут. На один ник столько же считает игровой сервер
 
 function tc_game_key(): string {
@@ -65,11 +65,21 @@ function tc_player_enter(array $me, string $v): void {
 	tc_players(function (array $a) use ($me, $v, $key, $who, $old) {
 		$a['fails'] = array_values(array_filter($a['fails'] ?? [], fn($f) => $f['w'] !== $who));
 		$s = array_values(array_filter($a['sessions'] ?? [], fn($s) => $s['exp'] > time() && $s['t'] !== ($old['t'] ?? '')));
-		$s[] = ['t' => hash('sha256', $key), 'exp' => time() + TC_ME_HOURS * 3600, 'v' => $v] + tc_player_card($me);
+		$s[] = ['t' => hash('sha256', $key), 'exp' => time() + TC_ME_DAYS * 86400, 'v' => $v] + tc_player_card($me);
 		$a['sessions'] = array_slice($s, -3000);
 		return $a;
 	});
-	tc_me_cookie($key);
+	tc_me_cookie($key, time() + TC_ME_DAYS * 86400);
+}
+/* Заходит: отодвигаем срок, не чаще раза в сутки. Старые входы на 12 часов тоже становятся долгими */
+function tc_player_renew(array $p): void {
+	$exp = time() + TC_ME_DAYS * 86400;
+	if ($p['exp'] > $exp - 86400) return;
+	$ok = tc_players(function (array $a) use ($p, $exp) {
+		foreach ($a['sessions'] ?? [] as $i => $s) if ($s['t'] === $p['t']) $a['sessions'][$i]['exp'] = $exp;
+		return $a;
+	});
+	if ($ok) tc_me_cookie($_COOKIE[TC_ME], $exp);
 }
 function tc_player_card(array $me): array {
 	return ['nick' => (string) $me['nick'], 'clan' => (string) ($me['clan'] ?? ''), 'skin' => (string) ($me['skin'] ?? ''), 'admin' => !empty($me['admin'])];

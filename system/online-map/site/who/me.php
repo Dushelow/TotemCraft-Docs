@@ -33,5 +33,5 @@ $p = tc_player(); $panel = tc_session() !== '';
 if (!$p && !$panel) tc_out(200, ['me' => null]);
 $r = tc_game_ask(['do' => 'seen', 'nick' => $p['nick'] ?? null, 'v' => $p['v'] ?? null, 'panel' => $panel]);
 if (!empty($r['gone'])) { tc_player_leave(); tc_out(200, ['me' => tc_me(), 'seen' => []]); } // сменили пароль или забанили: вход закрыт
-if ($p && isset($r['me'])) tc_player_update($p, $r['me']);
+if ($p && isset($r['me'])) { tc_player_update($p, $r['me']); tc_player_renew($p); } // продлеваем, только когда игровой сервер подтвердил вход
 tc_out(200, ['me' => tc_me(), 'seen' => is_array($r['seen'] ?? null) ? $r['seen'] : null]);

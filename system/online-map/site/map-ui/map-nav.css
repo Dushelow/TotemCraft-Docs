@@ -6,7 +6,7 @@
 /* Движок: слои карты и метки */
 .mp { position: relative; overflow: hidden; background: #1a1a1a; touch-action: none; cursor: grab; user-select: none; } .mp.drag { cursor: grabbing; } .mp.pick { cursor: crosshair; }
 .mp-l { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; } .mp-p { position: absolute; inset: 0; z-index: 4; pointer-events: none; will-change: transform; } :where(.mp-p > *) { pointer-events: auto; } .mp img { position: absolute; max-width: none; pointer-events: none; -webkit-user-drag: none; }
-.mp svg.ln { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.mp svg.ln { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; transform-origin: 0 0; pointer-events: none; }
 .pin { position: absolute; z-index: 2; transform: translate(-50%, -100%); padding: 2px 8px; border: 0; background: rgba(18, 16, 15, .88); color: #fff; font: 13px/19px Roboto-Bold, Arial, sans-serif; white-space: nowrap; } .pin::after { content: ""; position: absolute; left: 50%; top: 100%; margin-left: -4px; border: 4px solid transparent; border-top-color: rgba(18, 16, 15, .88); }
 .pin.a, .pin.b, .pin.my { z-index: 3; } .pin.a { background: #2f8f46; } .pin.a::after { border-top-color: #2f8f46; } .pin.b { background: #b8472a; } .pin.b::after { border-top-color: #b8472a; } .pin.my { background: #c68642; color: #1c1108; } .pin.my::after { border-top-color: #c68642; }
 .mp-z { position: absolute; z-index: 5; right: 12px; bottom: 12px; display: grid; } .mp-z button { width: 44px; height: 44px; border: 0; background: #171513; color: #fff; font-size: 24px; line-height: 1; } .mp-z button:hover { background: #3a3029; }

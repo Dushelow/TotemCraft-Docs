@@ -24,6 +24,8 @@ BLOCK = 12                                 # ширина и высота бло
 BELOW = 3750                               # насколько блок 0 0 0 ниже середины карты
 LIGHT = (0.9, 0.8)                         # яркость южной и восточной граней, как у блоков на карте
 WATER = (0x3f, 0x76, 0xe4)                 # цвет воды в игре, текстура воды в файле серая
+DIRT, STONE, ANDESITE, COBBLE, TUFF, SLATE, RUBBLE, SEA, MOSS = range(9)
+NAMES = ("dirt", "stone", "andesite", "cobblestone", "tuff", "deepslate", "cobbled_deepslate", "water_still", "moss_block")
 _cache = {}
 
 
@@ -66,14 +68,22 @@ def line():
 
 @once
 def blocks():
-    """Текстуры из самой игры, уменьшенные до размера блока на карте: земля, камень, сланец, бедрок, вода"""
+    """Текстуры из самой игры, уменьшенные до размера блока на карте, по порядку NAMES"""
     out = []
     with zipfile.ZipFile(config()["texturepath"]) as jar:
-        for n in ("dirt", "stone", "deepslate", "bedrock", "water_still"):
+        for n in NAMES:
             t = Image.open(io.BytesIO(jar.read("assets/minecraft/textures/block/%s.png" % n))).convert("RGBA").convert("RGB")
             out.append(np.asarray(t.crop((0, 0, t.width, t.width)).resize((BLOCK, BLOCK), Image.LANCZOS), float))
-    out[4] = out[4] * np.array(WATER) / 255 * .65 + 26        # приглушаем: на карте вода полупрозрачная
+    out[SEA] = out[SEA] * np.array(WATER) / 255 * .65 + 26        # приглушаем: на карте вода полупрозрачная
     return np.stack(out)
+
+
+@once
+def vine():
+    """Лиана: цвет и где она непрозрачная. В игре текстура серая, зелень даёт биом"""
+    with zipfile.ZipFile(config()["texturepath"]) as jar:
+        t = np.asarray(Image.open(io.BytesIO(jar.read("assets/minecraft/textures/block/vine.png"))).convert("RGBA").resize((BLOCK, BLOCK), Image.NEAREST), float)
+    return t[..., :3] * np.array((0x5c, 0x96, 0x30)) / 255 * 1.25, t[..., 3] > 100
 
 
 def noise(a, b):
@@ -81,6 +91,18 @@ def noise(a, b):
     h = (a * 374761393 + b * 668265263) & 0xffffffff
     h = ((h ^ (h >> 13)) * 1274126177) & 0xffffffff
     return ((h ^ (h >> 16)) & 0xffff) / 65536
+
+
+def cloud(a, b, n):
+    """Плавный шум 0..1 с пятнами в n блоков"""
+    x, y = np.floor_divide(a, n), np.floor_divide(b, n); u, v = (a % n) / n, (b % n) / n
+    u, v = u * u * (3 - 2 * u), v * v * (3 - 2 * v); k = 7919 * n
+    return (noise(x + k, y) * (1 - u) + noise(x + 1 + k, y) * u) * (1 - v) + (noise(x + k, y + 1) * (1 - u) + noise(x + 1 + k, y + 1) * u) * v
+
+
+def bumps(c, y):
+    """Неровности скалы: крупные, средние и мелкие вместе, вытянуты по высоте"""
+    return .45 * cloud(c + y // 3, y, 46) + .3 * cloud(c - y // 4, y, 19) + .17 * cloud(c, y, 7) + .08 * cloud(c, y, 3)
 
 
 def cut(img, deep, tx, ty):
@@ -99,13 +121,29 @@ def cut(img, deep, tx, ty):
     # глубина от нулевой высоты вдоль наклонной грани: на юге низ уходит вправо, на востоке влево
     down = v - e["edge"][c] - np.where(side, -(sx // 2), sx // 2 - BLOCK // 2) - BLOCK // 2
     y = -np.floor_divide(down, BLOCK) - 1; sy = down % BLOCK
-    r = noise(c, y); top, low = e["top"][c], e["low"]
-    kind = np.where(y > np.minimum(top, e["floor"][c]) - 4 - (noise(c, np.zeros_like(c)) > .5), 0, 1)
-    kind = np.where((kind == 1) & (y < 8 * r), 2, kind)
-    kind = np.where(y < low + 1 + 4 * r, 3, kind)
-    kind = np.where((y > e["floor"][c]) & (y <= top), 4, kind)
-    deepness = ((top - y) / (top - low + 1)).clip(0, 1)
-    pic = blocks()[kind, sy, np.broadcast_to(sx, y.shape)] * (np.array(LIGHT)[side] * (1 - .35 * deepness))[..., None]
+    c = np.broadcast_to(c, y.shape); r = noise(c, y); top, low = e["top"][c], e["low"]; ground = np.minimum(top, e["floor"][c])
+    d = ((top - y) / (top - low + 1)).clip(0, 1); h = bumps(c, y); patch = cloud(c + 900, y, 23)
+    # породы переходят друг в друга неровно и вперемешку, поэтому слоёв нет. У самого дна один сланец: дальше его продолжает map-air.js
+    m = d + (h - .5) * .8 + (r - .5) * .1
+    kind = np.select([y < low + 3 + 3 * r, m < .40, m < .56], [SLATE, STONE, TUFF], SLATE)
+    kind = np.where((kind == STONE) & (patch > .64), ANDESITE, kind)
+    kind = np.where((kind == STONE) & (cloud(c + 500, y, 9) > .74), COBBLE, kind)
+    kind = np.where((kind == SLATE) & (patch > .66) & (y > low + 6), RUBBLE, kind)
+    kind = np.where(y > ground - 3 - 14 * cloud(c, np.zeros_like(y), 9) ** 2 - 2 * noise(c, np.zeros_like(y)), DIRT, kind)     # земля свисает языками
+    kind = np.where((y > ground - 34 + 20 * r) & (cloud(c + 1700, y, 13) + .12 * r > .76), MOSS, kind)
+    kind = np.where((y > e["floor"][c]) & (y <= top), SEA, kind)
+    pic = blocks()[kind, sy, np.broadcast_to(sx, y.shape)]; rock = (kind != DIRT) & (kind != SEA) & (kind != MOSS)
+    mean = blocks().mean((1, 2, 3))[kind]; pic = pic * np.where(rock, 1 + .5 * ((122 - 44 * d) / mean - 1), 1)[..., None]     # соседние породы ближе по яркости
+    # уступы: выступающий блок светлее, сверху у него кромка, под ним и справа от него тень
+    step = lambda a, b: np.floor(bumps(a, b) * 15)
+    q, over, side_ = step(c, y), step(c, y + 1), step(c - 1, y); ledge = 1 + .035 * (q - 7)
+    ledge = ledge * np.where(over < q, np.where(sy < 3, 1.3, 1.04), np.where(over > q, np.where(sy < 5, .62, .8), 1)) * np.where(side_ > q, .86, np.where(side_ < q, 1.07, 1))
+    # лианы: пучками от кромки земли, у каждого столбика своя длина
+    zero = np.zeros_like(y); hang = (cloud(c + 2600, zero, 17) - .5) * 70 * (.35 + .65 * noise(c + 40, zero)); green, seen = vine()
+    leaf = (y <= ground) & (y > ground - hang) & seen[sy, np.broadcast_to(sx, y.shape)] & (e["floor"][c] >= top)
+    pic = np.where(leaf[..., None], green[sy, np.broadcast_to(sx, y.shape)], pic)
+    light = np.where(kind == SEA, 1 - .35 * d, (1 - .6 * d ** 1.1) * ledge * (1 + (r - .5) * .1))
+    pic = pic * (light * np.array(LIGHT)[side])[..., None]
     pic[y < low] = Image.new("RGB", (1, 1), config()["renders"][RENDER]["bgcolor"]).getpixel((0, 0))
     img.paste(Image.fromarray(pic.clip(0, 255).astype(np.uint8)), (0, 0), Image.fromarray(mask.astype(np.uint8) * 255))
     return True

@@ -83,7 +83,7 @@ ok "вход игрока с чужого сайта" 403 'Обновите' -H 
 me "чужой пароль" 403 'Неверный ник или пароль' '{"do":"login","nick":"Ann","password":"nope"}'; me "незнакомый ник: тот же ответ" 403 'Неверный ник или пароль' '{"do":"login","nick":"Nobody","password":"ann-pass"}'
 me "забаненный" 403 'забанен' '{"do":"login","nick":"Ban","password":"x"}'; me "много попыток на ник" 429 'Подождите' '{"do":"login","nick":"Wait","password":"x"}'; me "мусор вместо ника" 403 error '{"do":"login","nick":["Ann"],"password":{"a":1}}'
 C=$(curl -s -D - -o "$T/r" "${J[@]}" -d '{"do":"login","nick":"Ann","password":"ann-pass"}' "$B/me" | grep -i '^set-cookie'); PK=$(sed -E 's/^[^:]*: *([^;]*);.*/\1/' <<< "$C" | tr -d '\r')
-yes "игрок вошёл" 'grep -q "\"nick\":\"Ann\"" "$T/r" && grep -q "\"panel\":false" "$T/r"'; yes "кука защищена и живёт до закрытия браузера" 'grep -qi "; secure" <<< "$C" && grep -qi httponly <<< "$C" && ! grep -qi "expires\|max-age" <<< "$C"'
+yes "игрок вошёл" 'grep -q "\"nick\":\"Ann\"" "$T/r" && grep -q "\"panel\":false" "$T/r"'; yes "кука защищена, вход помнится 30 дней" 'grep -qi "; secure" <<< "$C" && grep -qi httponly <<< "$C" && grep -qi "max-age=2592000" <<< "$C"'
 yes "пароля и самой куки в файлах нет" '! grep -rq "ann-pass" "$TC_MAP_DIR" "$T/log" && ! grep -rq "${PK#*=}" "$TC_MAP_DIR"'
 see "видит себя" '"rel":"me"'; yes "чужих не видит" '! grep -q Zed "$T/r"'; ok "в шапке его ник" 200 '&quot;nick&quot;:&quot;Ann&quot;' -H "Cookie: $PK" "$B/"
 ok "игроку админ-панель закрыта" 401 error "${J[@]}" -H "Cookie: $PK" -d '{"do":"state"}' "$B/admin"; ok "и правки на карте нет" 200 'admin: false' -H "Cookie: $PK" "$B/map"
@@ -92,6 +92,9 @@ touch "$W/moved"; see "сменил клан" '"clan":"blue"'; ok "шапка з
 touch "$W/silent"; see "игровой сервер молчит" '"seen":null'; rm "$W/silent"; see "сразу после сбоя не дёргаем" '"seen":null'; me "но войти можно" 403 'Неверный' '{"do":"login","nick":"Ann","password":"z"}'; rm -f "$TC_MAP_DIR/cache/who.down"; see "снова отвечает" '"rel":"me"'
 touch "$W/gone"; see "сменили пароль в игре" '{"me":null,"seen":[]}'; rm "$W/gone"; see "вход закрыт насовсем" '{"me":null}'
 C=$(curl -s -D - -o /dev/null "${J[@]}" -d '{"do":"login","nick":"Ann","password":"ann-pass"}' "$B/me" | grep -i '^set-cookie'); PK=$(sed -E 's/^[^:]*: *([^;]*);.*/\1/' <<< "$C" | tr -d '\r'); see "вошёл снова" '"nick":"Ann"'
+yes "свежий вход лишний раз не продлевается" '! curl -s -D - -o /dev/null -H "Cookie: $PK" "$B/me" | grep -qi "^set-cookie"'
+php -r '$f=$argv[1]; $a=json_decode(file_get_contents($f),true); foreach ($a["sessions"] as &$s) $s["exp"]=time()+3600; file_put_contents($f,json_encode($a));' "$TC_MAP_DIR/players.json"
+C=$(curl -s -D - -o "$T/r" -H "Cookie: $PK" "$B/me" | grep -i '^set-cookie'); yes "старый вход продлился, кука та же" 'grep -q "${PK#*=}" <<< "$C" && grep -qi "max-age=2592000" <<< "$C" && grep -q "\"nick\":\"Ann\"" "$T/r"'
 say() { ok "$1" "$2" "$3" "${J[@]}" -H "Cookie: $PK" -d "{\"do\":\"say\",\"text\":\"$4\"}" "$B/me"; }
 say "сообщение с карты" 200 '{"text":"привет"}' "привет"; say "мут" 403 "закрыт чат" "тихо"; say "ссылка" 403 "запрещены" "ссылка"; say "часто" 429 "Подождите" "часто"; ok "без входа писать нельзя" 401 "Войдите" "${J[@]}" -d '{"do":"say","text":"привет"}' "$B/me"
 ok "писать с чужого сайта" 403 "Обновите" -H "Origin: https://evil.example" -H "Content-Type: application/json" -H "Cookie: $PK" -d '{"do":"say","text":"привет"}' "$B/me"
