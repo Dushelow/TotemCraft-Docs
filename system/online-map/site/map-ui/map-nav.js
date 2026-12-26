@@ -64,7 +64,7 @@ function TMap(box, opt) {
     if (scaled) return false; var o = me.screen([0, 0]), dx = snap(o[0] - from[0]), dy = snap(o[1] - from[1]); if (Math.abs(dx) > STEP || Math.abs(dy) > STEP) return false;
     me.s = [dx, dy]; shift(1); return true;
   }
-  function setPins() { var w = box.clientWidth, h = box.clientHeight; pins.forEach(function (n) { var p = me.screen(n.p); n.e.style.left = p[0] + 'px'; n.e.style.top = p[1] - 5 + 'px'; var d = p[0] < -90 - STEP || p[1] < -10 - STEP || p[0] > w + 90 + STEP || p[1] > h + 40 + STEP || (n.min && me.z < n.min) ? 'none' : '';  if (n.d !== d) { n.d = d; n.e.style.display = d; } }); }
+  function setPins() { var w = box.clientWidth, h = box.clientHeight, q = k(); /* размер экрана читаем один раз: если читать между сдвигами меток, браузер пересчитывает страницу на каждую метку */ pins.forEach(function (n) { var p = [(n.p[0] - me.c[0]) * q + w / 2, (n.p[1] - me.c[1]) * q + h / 2]; var d = p[0] < -90 - STEP || p[1] < -10 - STEP || p[0] > w + 90 + STEP || p[1] > h + 40 + STEP || (n.min && me.z < n.min) ? 'none' : ''; if (!d || n.d !== d) { n.e.style.left = p[0] + 'px'; n.e.style.top = p[1] - 5 + 'px'; } if (n.d !== d) { n.d = d; n.e.style.display = d; } }); }
   function shift(s) {
     var h = me.screen(home), o = me.screen([0, 0]), sc = s === 1 ? '' : ' scale(' + s + ')', X = s === 1 ? snap(h[0]) : h[0], Y = s === 1 ? snap(h[1]) : h[1]; L.style.transform = T.style.transform = 'translate3d(' + X + 'px,' + Y + 'px,0)' + sc;
     P.style.transform = 'translate3d(' + me.s[0] + 'px,' + me.s[1] + 'px,0)'; svg.style.transform = s === 1 ? P.style.transform : 'translate3d(' + (o[0] - s * from[0]) + 'px,' + (o[1] - s * from[1]) + 'px,0)' + sc;
